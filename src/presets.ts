@@ -38,7 +38,7 @@ export const PRESETS: PresetDef[] = [
     name: { en: "H.264 for editing", ar: "H.264 للمونتاج" },
     desc: {
       en: "Always re-encodes to H.264 at a constant frame rate. Opens everywhere and fixes phone VFR sync issues.",
-      ar: "يعيد الترميز دائمًا إلى H.264 بمعدل إطارات ثابت. يفتح في كل البرامج ويصلح مشاكل تزامن فيديو الجوال.",
+      ar: "يعيد الترميز دائمًا إلى H.264 بمعدل إطارات ثابت. يفتح في كل البرامج ويصلح مشاكل تزامن فيديو الهاتف.",
     },
     mbps1080: { high: 16, balanced: 11, small: 6 },
   }),
@@ -80,7 +80,7 @@ export const PRESETS: PresetDef[] = [
     name: { en: "ProRes LT", ar: "ProRes LT" },
     desc: {
       en: "Lighter ProRes for long timelines. On Windows it opens in Premiere and Resolve but not in the built-in video player.",
-      ar: "ProRes أخف للتايملاين الطويل. على Windows يُفتح في Premiere وResolve لكن لا يعمل في مشغّل الفيديو المدمج.",
+      ar: "ProRes أخف للتايم لاين الطويل. على Windows يُفتح في Premiere وResolve لكن لا يعمل في مشغّل الفيديو المدمج.",
     },
     mbps1080: 102,
   }),
@@ -284,7 +284,7 @@ export const PRESETS: PresetDef[] = [
     ext: "wav",
     quality: false,
     hw: false,
-    name: { en: "Voice and music apart (AI)", ar: "الحوار والموسيقى منفصلين (ذكاء اصطناعي)" },
+    name: { en: "Voice and music apart (AI)", ar: "الحوار والموسيقى منفصلان (ذكاء اصطناعي)" },
     desc: {
       en: "One pass, both parts: a video gets two audio tracks, an audio file becomes two WAVs.",
       ar: "مرور واحد يُخرج الجزأين: الفيديو بمسارين صوتيين، والملف الصوتي ملفّا WAV.",
@@ -469,7 +469,7 @@ export const PRESETS: PresetDef[] = [
     name: { en: "Find silences", ar: "كشف الصمت" },
     desc: {
       en: "Finds pauses of 0.6 s or longer, measured against each file’s own background noise (or a level you pick), lists them under the file in the jobs list, and can cut them out. Handy for talking-head videos.",
-      ar: "يجد فترات السكوت من 0.6 ث فأكثر، مقيسة على ضجيج الخلفية في الملف نفسه (أو مستوى تختاره)، ويكتبها تحت الملف في قائمة المهام، ويحذفها إن أردت. مفيد لفيديوهات الكلام.",
+      ar: "يجد فترات الصمت من 0.6 ث فأكثر، مقيسة على ضجيج الخلفية في الملف نفسه (أو مستوى تختاره)، ويكتبها تحت الملف في قائمة المهام، ويحذفها إن أردت. مفيد لفيديوهات الكلام.",
     },
   }),
   P({

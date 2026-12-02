@@ -70,7 +70,7 @@ export function EditorExport({ actions }: { actions: EditorAction[] }) {
       ))}
       {saved && "paths" in saved && (
         <span className="faint" dir="auto">
-          {t.timelineSaved(...savedSummary(saved.paths))}{" "}
+          {t.timelineSaved(...savedSummary(saved.paths, t.listSep))}{" "}
           <button className="btn btn-sm btn-ghost" onClick={() => api.revealFile(saved.paths[0]).catch(() => {})}>
             {t.showInFolder}
           </button>
