@@ -24,6 +24,7 @@ import { SlideSwitch } from "../motion";
 import { isMobile, mobileSaveDir } from "../platform";
 import { logError } from "../log";
 import { convertMinutes, estimateDownload } from "../estimate";
+import { memoView } from "../stable";
 import type { Range } from "./TrimRange";
 import { ClipEditor } from "./ClipEditor";
 import { PlaylistPanel } from "./PlaylistPanel";
@@ -79,7 +80,7 @@ export interface StartMeta {
   lastError?: AppError;
 }
 
-export function DownloadView(props: {
+export const DownloadView = memoView(function DownloadView(props: {
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
   outputDir: string;
@@ -976,4 +977,4 @@ export function DownloadView(props: {
       </div>
     </div>
   );
-}
+});

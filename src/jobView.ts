@@ -1,0 +1,82 @@
+import type { SourceFile } from "./components/ConvertView";
+import type { Job, TopicRow } from "./components/JobCard";
+import { keptLengthOf, planTopic, type Range, type TopicPlan } from "./reels";
+import { REEL_MAX, REEL_MIN, silenceCuts, topicRows } from "./topics";
+
+/** ما تعرضه البطاقة محسوبًا من مهمتها: فترات الحذف والمدد، وصفوف المواضيع وأجزاؤها */
+
+export type RemovalView = { cuts: [number, number][]; range: [number, number]; video: boolean; black: boolean } | null;
+
+/**
+ * نتيجة مشتقة من مهمة تُحسب مرة لكل نسخة منها: المهمة المنتهية لا تتغيّر نسختها (mergeUpdate يبدّل المهمة المعنية وحدها).
+ * تقسيم مواضيع محاضرة ساعة كان يأخذ نحو ثانية في كل رسم، وفترات الحذف الجديدة في كل رسم كانت توقف قفز معاينة «بعد الحذف».
+ */
+function perJob<V>(make: (j: Job, info: SourceFile["info"]) => V) {
+  const cache = new WeakMap<Job, { info: SourceFile["info"]; v: V }>();
+  return (j: Job, info?: SourceFile["info"]): V => {
+    const hit = cache.get(j);
+    if (hit && hit.info === info) return hit.v;
+    const v = make(j, info);
+    cache.set(j, { info, v });
+    return v;
+  };
+}
+
+/** ما يبقى بعد الكلام وقبله عند حذف الصمت */
+const silencePad = (j: Job) => Math.max(0, j.convert?.options.silencePad ?? 0.15);
+const silencePadBefore = (j: Job) => Math.max(0, j.convert?.options.silencePadBefore ?? silencePad(j));
+
+/** كل فترات الصمت التي تُحذف في الملف (بالهامشين) */
+export const allCuts = (j: Job) => silenceCuts(j.markers ?? [], silencePad(j), 0, Infinity, silencePadBefore(j));
+
+/** الفترات التي ستُحذف: الصمت يُبقي من طرفيه ما اختير حتى لا يلتصق الكلام */
+export const removalCuts = (j: Job): [number, number][] =>
+  j.convert?.preset === "detect_silence" ? allCuts(j) : (j.markers ?? []).filter(([s, e]) => e - s > 0.01);
+
+/** كشف صمت أو سواد: نتيجته فترات تُحذف */
+export const isRemoval = (j: Job) => ["detect_silence", "detect_black"].includes(j.convert?.preset ?? "");
+
+/** المدة قبل الحذف وبعده (للصمت والسواد) */
+export const removalLengths = perJob((j, info): [number, number] | null => {
+  if (!j.convert || !isRemoval(j) || !info?.duration) return null;
+  const lo = j.convert.options.start ?? 0;
+  const hi = j.convert.options.end ?? info.duration;
+  const removed = removalCuts(j).reduce((sum, [s, e]) => sum + Math.max(0, Math.min(e, hi) - Math.max(s, lo)), 0);
+  return [hi - lo, Math.max(0, hi - lo - removed)];
+});
+
+/** للعرض المرئي لنتيجة كشف الصمت أو السواد: ما سيُحذف والمدى المحلَّل */
+export const removalView = perJob((j, info): RemovalView => {
+  if (!j.convert || !isRemoval(j) || !j.markers) return null;
+  const lo = j.convert.options.start ?? 0;
+  const lastMarker = j.markers.reduce((m, [, e]) => Math.max(m, e), 0);
+  const envEnd = j.levels?.envelope?.length ? (j.levels.envStart ?? 0) + j.levels.envelope.length * (j.levels.envStep ?? 0) : 0;
+  const hi = j.convert.options.end ?? info?.duration ?? Math.max(lastMarker, envEnd);
+  if (!(hi > lo)) return null;
+  return {
+    cuts: removalCuts(j),
+    range: [lo, hi],
+    video: info ? !!info.video : !/\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(j.convert.inputs[0]),
+    black: j.convert.preset === "detect_black",
+  };
+});
+
+/** تحليل المواضيع: مدة الريل المختارة، والصفوف بمدتها بعد حذف الصمت، والأجزاء المقترحة، وطول أي جزء */
+export interface TopicsView {
+  range: [number, number];
+  rows: TopicRow[];
+  plans: TopicPlan[];
+  partLength: (r: Range) => number;
+}
+export const topicsView = perJob((j): TopicsView | null => {
+  if (!j.topics) return null;
+  const range: [number, number] = [j.convert?.options.reelMin ?? REEL_MIN, j.convert?.options.reelMax ?? REEL_MAX];
+  const cuts = allCuts(j);
+  const kept = keptLengthOf(cuts);
+  return {
+    range,
+    rows: topicRows(j.topics, j.markers ?? [], silencePad(j), range, silencePadBefore(j)),
+    plans: j.topics.map((tp) => planTopic(tp.start, tp.end, j.cues ?? [], j.markers ?? [], cuts, range)),
+    partLength: (r) => kept(r[0], r[1]),
+  };
+});

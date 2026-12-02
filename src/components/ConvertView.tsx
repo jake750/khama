@@ -24,6 +24,7 @@ import { Segmented, Toggle } from "./Segmented";
 import { TrimRange } from "./TrimRange";
 import { isMobile, mobileSaveDir } from "../platform";
 import { logError } from "../log";
+import { memoView } from "../stable";
 
 /**
  * يختار ملفات. على الهاتف يعطينا أندرويد روابط content:// بلا اسم ملف حقيقي،
@@ -383,7 +384,7 @@ interface Step {
   then?: { preset: string; options: ConvertOptions; meta: string };
 }
 
-export function ConvertView(props: {
+export const ConvertView = memoView(function ConvertView(props: {
   settings: Settings;
   session: ConvertSession;
   update: (patch: Partial<Settings>) => void;
@@ -1556,7 +1557,7 @@ export function ConvertView(props: {
       )}
     </>
   );
-}
+});
 
 function enhanceName(t: Dict, v: string) {
   return ({ light: t.enhanceLight, strong: t.enhanceStrong, sharpen: t.enhanceSharpen } as Record<string, string>)[v] ?? v;

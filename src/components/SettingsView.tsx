@@ -27,6 +27,7 @@ import { Segmented, Toggle } from "./Segmented";
 import { isMobile, isWindows, MOBILE_BASES, mobileSaveDir, type MobileBase } from "../platform";
 import { logError } from "../log";
 import { RATES } from "../downloadPlan";
+import { memoView } from "../stable";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -91,7 +92,7 @@ function AboutLinks() {
 const isMac = navigator.userAgent.includes("Mac");
 const BROWSERS = ["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium", ...(isMac ? ["safari"] : [])];
 
-export function SettingsView(props: {
+export const SettingsView = memoView(function SettingsView(props: {
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
   outputDir: string;
@@ -320,7 +321,7 @@ export function SettingsView(props: {
       {confirmNode}
     </div>
   );
-}
+});
 
 function Section(props: { id: string; title: string; intro?: string; children: ReactNode }) {
   return (

@@ -7,6 +7,11 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.50",
+    en: ["Long download lists: the window stays light while downloads run, even with hundreds of cards."],
+    ar: ["قوائم التنزيل الطويلة: النافذة تبقى خفيفة أثناء التنزيل ولو كانت فيها مئات البطاقات."],
+  },
+  {
     version: "0.3.49",
     en: [
       "The silence preview keeps skipping silences while other downloads run.",

@@ -5,9 +5,10 @@ import { isMobile } from "../platform";
 import { GuideArt } from "./GuideArt";
 import { Icon } from "./Icon";
 import { matches } from "../search";
+import { memoView } from "../stable";
 
 /** الدليل: مدخل قصير لكل خاصية، يُفتح ليعرض رسمًا توضيحيًا وخطوات وزر «أرني» */
-export function GuideView(props: { onGo: (tab: GuideTab, section?: string) => void; onTour: () => void }) {
+export const GuideView = memoView(function GuideView(props: { onGo: (tab: GuideTab, section?: string) => void; onTour: () => void }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = useState<string | null>(null);
   // بحث في العنوان والشرح والخطوات، بالتطبيع العربي نفسه الذي في السجل (R2-46)
@@ -97,7 +98,7 @@ export function GuideView(props: { onGo: (tab: GuideTab, section?: string) => vo
       )}
     </div>
   );
-}
+});
 
 const GLOSSARY = ["Preset", "H.264 / HEVC", "ProRes / DNxHR", "CFR / VFR", "HDR / SDR", "LUT", "LUFS", "Proxy", "Keyframe", "Cookies"];
 

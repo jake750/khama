@@ -171,14 +171,15 @@ export function AnimatedList(props: { children: ReactNode; className?: string })
 
   // نكتشف المحذوف قبل الرسم ونبقيه في مكانه حتى ينطوي
   const currentKeys = new Set(current.map((c) => c.key));
-  const removed = prev.current.filter((c) => !currentKeys.has(c.key) && !leaving.has(c.key!));
+  const removed = prev.current.map((el, index) => ({ el, index })).filter(({ el }) => !currentKeys.has(el.key) && !leaving.has(el.key!));
   if (removed.length) {
     const next = new Map(leaving);
-    for (const r of removed) next.set(r.key!, { el: r, index: prev.current.indexOf(r) });
+    for (const r of removed) next.set(r.el.key!, r);
     setLeaving(next);
   }
-  for (const c of current) {
-    if (mounted.current && !prev.current.some((p) => p.key === c.key)) fresh.current.add(c.key!);
+  if (mounted.current) {
+    const prevKeys = new Set(prev.current.map((p) => p.key));
+    for (const c of current) if (!prevKeys.has(c.key)) fresh.current.add(c.key!);
   }
 
   useEffect(() => {

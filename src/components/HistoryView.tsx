@@ -11,6 +11,7 @@ import { MoreMenu } from "./MoreMenu";
 import { Segmented } from "./Segmented";
 import { presetById } from "../presets";
 import { logError } from "../log";
+import { memoView } from "../stable";
 
 /** منسّق واحد لكل لغة، لا واحد لكل عنصر في كل رسم (R2-67) */
 const relFormats = new Map<string, Intl.RelativeTimeFormat>();
@@ -42,7 +43,7 @@ function dayLabel(lang: string, ms: number): string {
 }
 
 /** سجلّ التنزيلات: يبقى بعد إغلاق التطبيق، مع بحث وفتح المجلد وإعادة التنزيل */
-export function HistoryView(props: {
+export const HistoryView = memoView(function HistoryView(props: {
   /** يتغيّر بعد كل تنزيل مكتمل، فنعيد القراءة */
   version: number;
   onDownloadAgain: (e: HistoryEntry) => void;
@@ -394,4 +395,4 @@ export function HistoryView(props: {
       )}
     </div>
   );
-}
+});

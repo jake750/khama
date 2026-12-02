@@ -20,13 +20,14 @@ import { DownloadView, newDownloadSession, type StartMeta } from "./components/D
 import { Icon, type IconName } from "./components/Icon";
 import { Dialog, useConfirm } from "./components/Dialog";
 import type { ErrorFix } from "./components/ErrorBox";
-import { isActive, JobCard, mergeUpdate, overallPercent, type Job } from "./components/JobCard";
+import { isActive, mergeUpdate, overallPercent, type Job } from "./components/JobCard";
+import { JobList, type JobActions } from "./components/JobList";
 import { Tour, Welcome, type TourStep } from "./components/Tour";
 import { UpdateDialog } from "./components/UpdateDialog";
-import { CHAPTER_MIN_COUNT, chapterStarts, extractUrls, formatTimecode, youtubeChapters } from "./format";
+import { extractUrls, formatTimecode } from "./format";
 import { dictionaries, errorText, I18n, type Dict, type Lang } from "./i18n";
 import { isMixed, resolveDir } from "./layoutDir";
-import { AnimatedList, Presence, reducedMotion, SlideSwitch, usePresence, useSlidingIndicator } from "./motion";
+import { Presence, reducedMotion, SlideSwitch, usePresence, useSlidingIndicator } from "./motion";
 import { isMobile } from "./platform";
 import type { Toast, ToastAction } from "./toast";
 import { presetById } from "./presets";
@@ -35,33 +36,14 @@ import { nextTheme } from "./theme";
 import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
-import { REEL_MAX, REEL_MIN, silenceCuts, topicRows, topicsText } from "./topics";
-import { exportCues, fileStem, keptLength, keptSource, planTopic, savedSummary, toSrt, type Range } from "./reels";
+import { allCuts, removalCuts } from "./jobView";
+import { exportCues, fileStem, keptSource, savedSummary, toSrt, type Range } from "./reels";
 import type { ExportOptions } from "./components/TopicPanel";
 import { optionsFromMeta } from "./downloadPlan";
 
 /** تحليل الملفات المضافة للمحوّل: 4 في كل مرة (U-93) */
 const analyzeTurn = limiter(4);
 
-/**
- * نتيجة مشتقة من مهمة تُحسب مرة لكل نسخة منها: App يُعاد رسمه مع كل تقدّم أو تنبيه، والمهمة المنتهية
- * لا تتغيّر نسختها (mergeUpdate يبدّل المهمة المعنية وحدها). تقسيم مواضيع محاضرة ساعة كان يأخذ نحو ثانية في كل رسم،
- * وفترات الحذف الجديدة في كل رسم كانت توقف قفز معاينة «بعد الحذف».
- */
-function perJob<V>() {
-  const cache = new WeakMap<Job, { deps: unknown[]; v: V }>();
-  return (j: Job, deps: unknown[], make: () => V): V => {
-    const hit = cache.get(j);
-    if (hit && hit.deps.length === deps.length && hit.deps.every((d, i) => Object.is(d, deps[i]))) return hit.v;
-    const v = make();
-    cache.set(j, { deps, v });
-    return v;
-  };
-}
-type RemovalView = { cuts: [number, number][]; range: [number, number]; video: boolean; black: boolean } | null;
-const removalMemo = perJob<RemovalView>();
-const rowsMemo = perJob<ReturnType<typeof topicRows> | undefined>();
-const plansMemo = perJob<ReturnType<typeof planTopic>[] | undefined>();
 // الدليل (~35KB نصوص) لا يلزم عند الإقلاع: يُحمَّل أول مرة يُفتح تبويبه (FE25)
 const GuideView = lazy(() => import("./components/GuideView").then((m) => ({ default: m.GuideView })));
 // السجلّ والإعدادات خارج حزمة الإقلاع أيضًا (ميزانية الحجم 600 KB)، وتُحمَّل مسبقًا بعد الإقلاع بقليل
@@ -1042,11 +1024,6 @@ ${navigator.userAgent}`).catch(() => {})
     });
   };
   const failed = shown.filter((j) => j.state === "error");
-  // الطابور يأخذ الأقدم أولًا، والأرقام تصاعدية بترتيب البدء (U-55)
-  const queuedIds = shown
-    .filter((j) => j.state === "queued")
-    .map((j) => j.id)
-    .sort((a, b) => a - b);
   const activeShown = shown.filter((j) => isActive(j) || j.state === "scheduled");
 
   const retry = (j: Job) => {
@@ -1106,47 +1083,6 @@ ${navigator.userAgent}`).catch(() => {})
     ).catch(logError("splitHere"));
   };
 
-  /** ما يبقى بعد الكلام وقبله عند حذف الصمت */
-  const silencePad = (j: Job) => Math.max(0, j.convert?.options.silencePad ?? 0.15);
-  const silencePadBefore = (j: Job) => Math.max(0, j.convert?.options.silencePadBefore ?? silencePad(j));
-  /** الفترات التي ستُحذف: الصمت يُبقي من طرفيه ما اختير حتى لا يلتصق الكلام */
-  const removalCuts = (j: Job): [number, number][] => {
-    if (j.convert?.preset !== "detect_silence") return (j.markers ?? []).filter(([s, e]) => e - s > 0.01);
-    return silenceCuts(j.markers ?? [], silencePad(j), 0, Infinity, silencePadBefore(j));
-  };
-
-  /** المدة قبل الحذف وبعده (للصمت والسواد) */
-  const removalLengths = (j: Job): [number, number] | null => {
-    if (!j.convert || !["detect_silence", "detect_black"].includes(j.convert.preset)) return null;
-    const dur = files.find((f) => f.path === j.convert!.inputs[0])?.info?.duration;
-    if (!dur) return null;
-    const lo = j.convert.options.start ?? 0;
-    const hi = j.convert.options.end ?? dur;
-    const removed = removalCuts(j).reduce((sum, [s, e]) => sum + Math.max(0, Math.min(e, hi) - Math.max(s, lo)), 0);
-    return [hi - lo, Math.max(0, hi - lo - removed)];
-  };
-
-  /** للعرض المرئي لنتيجة كشف الصمت أو السواد: ما سيُحذف والمدى المحلَّل */
-  const removalView = (j: Job): RemovalView => {
-    if (!j.convert || !["detect_silence", "detect_black"].includes(j.convert.preset) || !j.markers) return null;
-    const info = files.find((f) => f.path === j.convert!.inputs[0])?.info;
-    return removalMemo(j, [info], () => removalOf(j, info));
-  };
-  const removalOf = (j: Job, info: SourceFile["info"]): RemovalView => {
-    if (!j.convert || !j.markers) return null;
-    const lo = j.convert.options.start ?? 0;
-    const lastMarker = j.markers.reduce((m, [, e]) => Math.max(m, e), 0);
-    const envEnd = j.levels?.envelope?.length ? (j.levels.envStart ?? 0) + j.levels.envelope.length * (j.levels.envStep ?? 0) : 0;
-    const hi = j.convert.options.end ?? info?.duration ?? Math.max(lastMarker, envEnd);
-    if (!(hi > lo)) return null;
-    return {
-      cuts: removalCuts(j),
-      range: [lo, hi] as [number, number],
-      video: info ? !!info.video : !/\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(j.convert.inputs[0]),
-      black: j.convert.preset === "detect_black",
-    };
-  };
-
   /** صيغة الناتج عند القص والحذف: بنفس عائلة المصدر (ملف من التنزيلات قد لا يكون في قائمة المحوّل) */
   const sameFamily = (input: string): string => {
     const info = files.find((f) => f.path === input)?.info;
@@ -1185,18 +1121,6 @@ ${navigator.userAgent}`).catch(() => {})
       `${label} · ${presetById(preset)?.name[lang] ?? preset}`,
     ).catch(logError("removeFound"));
   };
-
-  /** تحليل المواضيع: مدة الريل المختارة، والصفوف بمدتها بعد حذف الصمت */
-  const reelRange = (j: Job): [number, number] => [j.convert?.options.reelMin ?? REEL_MIN, j.convert?.options.reelMax ?? REEL_MAX];
-  const rowsOf = (j: Job) =>
-    rowsMemo(j, [], () => (j.topics ? topicRows(j.topics, j.markers ?? [], silencePad(j), reelRange(j), silencePadBefore(j)) : undefined));
-  /** كل فترات الصمت التي تُحذف في الملف (بالهامشين) */
-  const allCuts = (j: Job) => silenceCuts(j.markers ?? [], silencePad(j), 0, Infinity, silencePadBefore(j));
-  const plansOf = (j: Job) =>
-    plansMemo(j, [], () => {
-      const cuts = allCuts(j);
-      return j.topics?.map((tp) => planTopic(tp.start, tp.end, j.cues ?? [], j.markers ?? [], cuts, reelRange(j)));
-    });
 
   /**
    * يصدّر المواضيع والأجزاء المختارة: ملف لكل مقطع، أو فيديو واحد يصلها (ما بينها يُحذف كما يُحذف الصمت).
@@ -1401,6 +1325,29 @@ ${navigator.userAgent}`).catch(() => {})
     writeText(text)
       .then(() => toast(t.timesCopied))
       .catch(logError("copyMarkers"));
+  };
+
+  const jobActions: JobActions = {
+    cancel,
+    retry,
+    fix: fixJob,
+    cookies: cookiesAndRetry,
+    remove: (j) => setJobs((p) => p.filter((x) => x.id !== j.id)),
+    startNow: (j) => void api.startNow(j.id).catch(logError("startNow")),
+    reveal: (file) => void api.revealFile(file).catch(fileFailed),
+    open: (file) => void api.openFile(file).catch(fileFailed),
+    toConvert: (file) => {
+      // ينقلك للمحوّل؛ والإشعار يقول ما حدث ويعيدك بنقرة (U-54)
+      addFiles([file]);
+      toast(t.sentToConvert, { label: t.backToDownloads, run: () => setTab("download"), ms: 5000 });
+    },
+    dragOut: (file, thumbnail) => void dragOut(file, thumbnail),
+    copyText,
+    copyMarkers,
+    split,
+    removeFound,
+    findTopics,
+    exportTopics,
   };
 
   const tabs: { id: Tab; icon: IconName; label: string }[] = [
@@ -1649,61 +1596,7 @@ ${navigator.userAgent}`).catch(() => {})
                         {tab === "download" && !isMobile && <p className="faint">{t.jobsEmptyHint}</p>}
                       </div>
                     )}
-                    <AnimatedList className="job-list">
-                      {shown.map((j) => (
-                        <JobCard
-                          key={j.id}
-                          job={j}
-                          onCancel={() => cancel(j)}
-                          onReveal={isMobile ? undefined : () => j.file && api.revealFile(j.file).catch(fileFailed)}
-                          onOpen={isMobile ? undefined : () => j.file && api.openFile(j.file).catch(fileFailed)}
-                          onCopyPath={isMobile ? undefined : () => j.file && copyText(j.file, t.pathCopied)}
-                          onRetry={() => retry(j)}
-                          onFix={j.type === "download" ? (fix) => fixJob(j, fix) : undefined}
-                          onCookies={j.type === "download" ? (browser) => cookiesAndRetry(j, browser) : undefined}
-                          onRemove={() => setJobs((p) => p.filter((x) => x.id !== j.id))}
-                          onConvert={
-                            j.type === "download" && j.file
-                              ? () => {
-                                  // ينقلك للمحوّل؛ والإشعار يقول ما حدث ويعيدك بنقرة (U-54)
-                                  addFiles([j.file!]);
-                                  toast(t.sentToConvert, { label: t.backToDownloads, run: () => setTab("download"), ms: 5000 });
-                                }
-                              : undefined
-                          }
-                          onSplit={j.markers?.length && !j.topics ? () => split(j) : undefined}
-                          onRemoveFound={
-                            j.markers?.length && ["detect_silence", "detect_black"].includes(j.convert?.preset ?? "")
-                              ? () => removeFound(j)
-                              : undefined
-                          }
-                          removeLabel={j.convert?.preset === "detect_silence" ? t.removeSilence : t.removeBlack}
-                          lengths={j.markers?.length && !j.topics ? removalLengths(j) : null}
-                          removal={removalView(j)}
-                          queuePos={j.state === "queued" ? [queuedIds.indexOf(j.id) + 1, queuedIds.length] : undefined}
-                          onStartNow={j.type === "download" ? () => api.startNow(j.id).catch(logError("startNow")) : undefined}
-                          onCopyMarkers={j.markers?.length && !j.topics ? () => copyMarkers(j) : undefined}
-                          onCopyChapters={
-                            j.markers?.length && !j.topics
-                              ? () => {
-                                  const starts = j.markers!.map(([s, e]) => (s === e ? s : e));
-                                  // YouTube يتجاهل الفصول كلها إن قلّت عن 3 (R2-4)
-                                  const few = chapterStarts(starts).length < CHAPTER_MIN_COUNT;
-                                  copyText(youtubeChapters(starts, t.chapterName), few ? t.chaptersTooFew : t.chaptersCopied);
-                                }
-                              : undefined
-                          }
-                          onDragOut={!isMobile && j.file ? () => dragOut(j.file!, j.thumbnail) : undefined}
-                          topicRows={rowsOf(j)}
-                          reelRange={j.topics ? reelRange(j) : undefined}
-                          onCopyTopics={j.topics?.length ? () => copyText(topicsText(rowsOf(j)!, t.topicReel), t.topicsCopied) : undefined}
-                          topicPlans={j.topics ? plansOf(j) : undefined}
-                          partLength={(r) => keptLength(r[0], r[1], allCuts(j))}
-                          onExportTopics={j.topics?.length ? (secs, o) => exportTopics(j, secs, o) : undefined}
-                          onFindTopics={j.type === "download" && j.file ? () => findTopics(j) : undefined}
-                        />
-                      ))}
-                    </AnimatedList>
+                    <JobList jobs={shown} files={files} actions={jobActions} />
                   </>
                 )}
               </div>
