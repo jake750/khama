@@ -219,30 +219,42 @@ pub fn align(cues: &[Cue], heard: &[Word]) -> Vec<Word> {
         script.iter().map(|(w, _)| norm(w)).collect(),
         heard.iter().map(|w| norm(&w.w)).collect(),
     );
-    // LCS بالبرمجة الديناميكية (نص ساعة ≈ 9000 كلمة: نافذة حول القطر تكفي لأن النصين متقاربان)
+    // LCS بالبرمجة الديناميكية (نص ساعة ≈ 9000 كلمة: نافذة حول القطر تكفي لأن النصين متقاربان).
+    // تُخزَّن النافذة وحدها (صف بعرض النافذة) لا الجدول كله: ساعة كانت تحجز نحو 160 م.ب، والآن نحو 7.
     let (n, m) = (a.len(), b.len());
     let mut times: Vec<Option<(f64, f64)>> = vec![None; n];
     if n > 0 && m > 0 {
         let band = 200usize.max(n.abs_diff(m) + 50);
-        let mut dp = vec![vec![0u16; m + 1]; n + 1];
+        let width = (2 * band + 1).min(m);
+        let lo_of = |i: usize| (i * m / n).saturating_sub(band).max(1);
+        let mut dp = vec![0u16; (n + 1) * width];
+        // ما خارج نافذة صفه صفر، كما كان في الجدول الكامل
+        let at = |dp: &[u16], i: usize, j: usize| -> u16 {
+            if i == 0 || j == 0 {
+                return 0;
+            }
+            let lo = lo_of(i);
+            if j < lo || j - lo >= width { 0 } else { dp[i * width + (j - lo)] }
+        };
         for i in 1..=n {
             let center = i * m / n;
-            let (lo, hi) = (center.saturating_sub(band).max(1), (center + band).min(m));
+            let (lo, hi) = (lo_of(i), (center + band).min(m));
             for j in lo..=hi {
-                dp[i][j] = if similar(&a[i - 1], &b[j - 1]) {
-                    dp[i - 1][j - 1] + 1
+                let v = if similar(&a[i - 1], &b[j - 1]) {
+                    at(&dp, i - 1, j - 1) + 1
                 } else {
-                    dp[i - 1][j].max(dp[i][j - 1])
+                    at(&dp, i - 1, j).max(at(&dp, i, j - 1))
                 };
+                dp[i * width + (j - lo)] = v;
             }
         }
         let (mut i, mut j) = (n, m);
         while i > 0 && j > 0 {
-            if similar(&a[i - 1], &b[j - 1]) && dp[i][j] == dp[i - 1][j - 1] + 1 {
+            if similar(&a[i - 1], &b[j - 1]) && at(&dp, i, j) == at(&dp, i - 1, j - 1) + 1 {
                 times[i - 1] = Some((heard[j - 1].start, heard[j - 1].end));
                 i -= 1;
                 j -= 1;
-            } else if dp[i - 1][j] >= dp[i][j - 1] {
+            } else if at(&dp, i - 1, j) >= at(&dp, i, j - 1) {
                 i -= 1;
             } else {
                 j -= 1;
@@ -357,6 +369,50 @@ mod tests {
         // الكلمة التي لم تُسمع: بعد السابقة وقبل نهاية الجملة
         assert!(out[4].start >= out[3].end - 1e-9 && out[4].end <= 4.0 + 1e-9);
         assert!(out[4].last);
+    }
+
+    #[test]
+    fn aligns_long_lecture_inside_the_band() {
+        // محاضرة طويلة: كلمات مختلفة كلها، whisper فاتته كل كلمة سابعة وسمع كلمة زائدة كل 50
+        let vocab = ["علم", "صبر", "قلب", "نور", "باب", "درس", "خير", "وقت", "عمل", "حق", "فهم"];
+        let word = |k: usize| format!("{}{}", vocab[k % vocab.len()], k / vocab.len());
+        let n = 2000;
+        let cues: Vec<Cue> = (0..n / 10)
+            .map(|c| Cue {
+                start: c as f64 * 5.0,
+                end: c as f64 * 5.0 + 5.0,
+                text: (c * 10..c * 10 + 10).map(word).collect::<Vec<_>>().join(" "),
+            })
+            .collect();
+        let mut heard = Vec::new();
+        for k in 0..n {
+            if k % 50 == 0 {
+                heard.push(Word {
+                    w: "زائدة".into(),
+                    start: k as f64 * 0.5,
+                    end: k as f64 * 0.5 + 0.1,
+                    last: false,
+                });
+            }
+            if k % 7 != 3 {
+                heard.push(Word {
+                    w: word(k),
+                    start: k as f64 * 0.5,
+                    end: k as f64 * 0.5 + 0.4,
+                    last: false,
+                });
+            }
+        }
+        let out = align(&cues, &heard);
+        assert_eq!(out.len(), n);
+        for (k, w) in out.iter().enumerate() {
+            if k % 7 != 3 {
+                assert_eq!(w.start, k as f64 * 0.5, "الكلمة {k}");
+            } else {
+                // ما لم يُسمع يقع بين جارتيه
+                assert!(w.start >= out[k - 1].start && w.start <= (k + 1) as f64 * 0.5, "الكلمة {k}");
+            }
+        }
     }
 
     #[test]

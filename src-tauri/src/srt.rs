@@ -12,9 +12,12 @@ pub fn decode(bytes: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_owned();
     }
-    let mut det = chardetng::EncodingDetector::new();
+    let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     det.feed(bytes, true);
-    det.guess(None, true).decode_without_bom_handling(bytes).0.into_owned()
+    det.guess(None, chardetng::Utf8Detection::Allow)
+        .decode_without_bom_handling(bytes)
+        .0
+        .into_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
