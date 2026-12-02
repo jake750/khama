@@ -45,7 +45,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", if ar { "خروج" } else { "Quit" }, true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Khama")
+        .tooltip(if ar { "خامة" } else { "Khama" })
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -88,7 +88,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             let _ = app
                 .notification()
                 .builder()
-                .title("Khama")
+                .title(if ar { "خامة" } else { "Khama" })
                 .body(if ar {
                     "خامة ما زالت تعمل في الخلفية. افتحها من أيقونتها في شريط المهام."
                 } else {

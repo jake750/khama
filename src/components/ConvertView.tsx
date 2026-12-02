@@ -994,7 +994,7 @@ export function ConvertView(props: {
                 <button
                   className="icon-btn sm"
                   title={t.removeFile}
-                  aria-label={t.removeFile}
+                  aria-label={`${t.removeFile}: ${f.path.split(/[\\/]/).pop()}`}
                   onClick={() => props.onRemoveFiles([f.path])}
                 >
                   <Icon name="x" size={16} />

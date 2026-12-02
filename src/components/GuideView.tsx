@@ -39,6 +39,8 @@ export function GuideView(props: { onGo: (tab: GuideTab, section?: string) => vo
       <label className="search guide-search">
         <Icon name="search" size={16} />
         <input
+          autoComplete="off"
+          enterKeyHint="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {

@@ -7,6 +7,29 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.49",
+    en: [
+      "The silence preview keeps skipping silences while other downloads run.",
+      "Long lectures: topics no longer freeze the window, and matching subtitles to speech uses far less memory.",
+      "Smoother with many downloads at once, and waiting cards stay still until their turn.",
+      "Trim shortcuts act on the clip you touched last, not on every clip.",
+      "Switched-off toggles are visible in the light theme, and keyboard focus is clear everywhere.",
+      "Screen readers announce notifications, the chosen value of a menu, and which item a button removes.",
+      "Selecting text inside a window and releasing outside no longer closes it.",
+      "Arabic wording corrected, one name per thing, and file names, sizes and dates read in the right order.",
+    ],
+    ar: [
+      "معاينة «بعد حذف الصمت» تظل تقفز فوق الصمت وبقية التنزيلات تعمل.",
+      "المحاضرات الطويلة: المواضيع لا تجمّد النافذة، ومطابقة الترجمة مع الكلام بذاكرة أقل بكثير.",
+      "أسلس مع تنزيلات كثيرة معًا، والبطاقة المنتظرة ساكنة حتى يأتي دورها.",
+      "اختصارات القص للمقطع الذي لمسته آخر مرة، لا لكل المقاطع.",
+      "المفتاح المطفأ ظاهر في المظهر الفاتح، ومكان التركيز بلوحة المفاتيح واضح في كل مكان.",
+      "قارئ الشاشة يعلن التنبيهات، والقيمة المختارة في القائمة، وأي عنصر يحذفه الزر.",
+      "تحديد نص داخل نافذة ثم رفع الزر خارجها لا يغلقها.",
+      "تصحيح النصوص العربية، واسم واحد لكل شيء، وأسماء الملفات والأحجام والتواريخ بترتيبها الصحيح.",
+    ],
+  },
+  {
     version: "0.3.48",
     en: [
       "Export a timeline or markers for Premiere and DaVinci Resolve from silence removal, topics and scene detection, with no conversion.",

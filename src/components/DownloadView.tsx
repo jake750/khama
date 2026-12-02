@@ -630,7 +630,7 @@ export function DownloadView(props: {
                 )}
                 <button
                   className="icon-btn sm"
-                  aria-label={t.removeLink}
+                  aria-label={`${t.removeLink}: ${info?.title ?? u}`}
                   title={t.removeLink}
                   onClick={() => setUrl(urls.filter((x) => x !== u).join(" "))}
                 >

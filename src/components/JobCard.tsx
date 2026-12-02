@@ -433,7 +433,7 @@ export function JobCard(props: {
         )}
         <MoreMenu label={t.moreActions} items={extra} />
         {!active && j.state !== "scheduled" && (
-          <button className="icon-btn sm" title={t.remove} aria-label={t.remove} onClick={props.onRemove}>
+          <button className="icon-btn sm" title={t.remove} aria-label={`${t.remove}: ${j.title}`} onClick={props.onRemove}>
             <Icon name="x" size={16} />
           </button>
         )}

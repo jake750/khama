@@ -122,6 +122,8 @@ export function PlaylistPanel(props: {
           <input
             className="input pl-search"
             type="search"
+            autoComplete="off"
+            enterKeyHint="search"
             value={query}
             placeholder={t.plSearch}
             aria-label={t.plSearch}

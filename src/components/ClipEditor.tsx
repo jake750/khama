@@ -97,7 +97,7 @@ export function ClipEditor(props: {
                   props.onClips(clips.filter((_, j) => j !== i));
                 }}
                 title={t.removeClip}
-                aria-label={t.removeClip}
+                aria-label={`${t.removeClip}: ${t.clipN(i + 1)}`}
               >
                 <Icon name="trash" size={16} />
               </button>

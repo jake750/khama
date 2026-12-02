@@ -681,7 +681,12 @@ function ProjectsSection(props: { settings: Settings; update: (p: Partial<Settin
           <button className="btn btn-sm btn-ghost" onClick={() => setRenaming({ id: p.id, name: p.name })}>
             {t.renameProject}
           </button>
-          <button className="icon-btn sm" aria-label={t.remove} title={t.remove} onClick={() => removeProject(p.id, p.name)}>
+          <button
+            className="icon-btn sm"
+            aria-label={`${t.remove}: ${p.name}`}
+            title={t.remove}
+            onClick={() => removeProject(p.id, p.name)}
+          >
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -950,7 +955,7 @@ function WatchSection(props: { settings: Settings; update: (p: Partial<Settings>
           />
           <button
             className="icon-btn sm"
-            aria-label={t.remove}
+            aria-label={`${t.remove}: ${w.dir}`}
             title={t.remove}
             onClick={() => {
               // حذف بتراجع (R2-88)

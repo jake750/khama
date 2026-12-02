@@ -182,6 +182,8 @@ export function HistoryView(props: {
           <Icon name="search" size={16} />
           <input
             ref={searchBox}
+            autoComplete="off"
+            enterKeyHint="search"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -266,7 +268,8 @@ export function HistoryView(props: {
       )}
       {list === null && !loadError && (
         // هيكل بشكل السجل بدل صفحة فارغة أثناء القراءة (R2-32)
-        <div className="history-loading" aria-busy="true" aria-label={t.historyLoading}>
+        <div className="history-loading" role="status" aria-busy="true">
+          <span className="sr-only">{t.historyLoading}</span>
           {[0, 1, 2].map((i) => (
             <div key={i} className="history-item">
               <div className="history-thumb skeleton" />
@@ -375,7 +378,7 @@ export function HistoryView(props: {
                   >
                     <Icon name="copy" size={16} />
                   </button>
-                  <button className="icon-btn sm" title={t.remove} aria-label={t.remove} onClick={() => remove([e])}>
+                  <button className="icon-btn sm" title={t.remove} aria-label={`${t.remove}: ${e.title}`} onClick={() => remove([e])}>
                     <Icon name="x" size={16} />
                   </button>
                 </div>
