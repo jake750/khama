@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { GUIDE } from "./guide";
 import { dictionaries } from "./i18n";
+import { PRESETS } from "./presets";
 
 /** كل النصوص الثابتة في القاموس مع مساراتها (الدوال تُستثنى) */
 function strings(o: unknown, path = ""): [string, string][] {
@@ -31,6 +33,12 @@ describe("نصوص القاموس", () => {
         return s === en.get(k) && words.some((w) => !KEEP.has(w));
       })
       .map(([k, s]) => `${k}: ${s}`);
+    expect(bad).toEqual([]);
+  });
+
+  it("كلمة واحدة للشيء الواحد: «المظهر» لا «الثيم»، و«بدون» لا «بلا»", () => {
+    const all = [...ar, ...strings(GUIDE, "guide"), ...strings(PRESETS, "presets")];
+    const bad = all.filter(([, s]) => /ثيم/.test(s) || /(^|[^ء-ي])[وف]?بلا([^ء-ي]|$)/.test(s)).map(([k, s]) => `${k}: ${s}`);
     expect(bad).toEqual([]);
   });
 });

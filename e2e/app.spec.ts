@@ -72,7 +72,7 @@ test("المحوّل: إضافة ملف ثم اختيار إعداد ثم الب
   await expect(page.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
-test("اللغة والثيم يبقيان بعد إعادة التحميل", async ({ page }) => {
+test("اللغة والمظهر يبقيان بعد إعادة التحميل", async ({ page }) => {
   await open(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await tab(page, "Settings").click();
@@ -86,7 +86,7 @@ test("اللغة والثيم يبقيان بعد إعادة التحميل", as
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(page.getByRole("button", { name: "الثيم الفاتح. انقر للداكن" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "المظهر الفاتح. انقر للداكن" })).toBeVisible({ timeout: 15_000 });
 });
 
 test("نص عربي بتخطيط من اليسار لليمين يبقى بعد إعادة التحميل", async ({ page }) => {

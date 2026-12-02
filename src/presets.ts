@@ -274,7 +274,7 @@ export const PRESETS: PresetDef[] = [
     quality: false,
     hw: false,
     name: { en: "Remove voice (AI)", ar: "إزالة الصوت البشري (ذكاء اصطناعي)" },
-    desc: { en: "Keeps only the music — an instant instrumental.", ar: "يُبقي الموسيقى فقط، نسخة بلا غناء." },
+    desc: { en: "Keeps only the music — an instant instrumental.", ar: "يُبقي الموسيقى فقط، نسخة بدون غناء." },
   }),
   // R3-F21: مرور واحد للنموذج بدل اثنين. الفيديو بمسارين، والصوت ملفان
   P({
@@ -284,7 +284,7 @@ export const PRESETS: PresetDef[] = [
     ext: "wav",
     quality: false,
     hw: false,
-    name: { en: "Voice and music apart (AI)", ar: "الحوار والموسيقى منفصلان (ذكاء اصطناعي)" },
+    name: { en: "Split voice and music (AI)", ar: "فصل الصوت عن الموسيقى (ذكاء اصطناعي)" },
     desc: {
       en: "One pass, both parts: a video gets two audio tracks, an audio file becomes two WAVs.",
       ar: "مرور واحد يُخرج الجزأين: الفيديو بمسارين صوتيين، والملف الصوتي ملفّا WAV.",
@@ -324,7 +324,7 @@ export const PRESETS: PresetDef[] = [
     quality: false,
     hw: false,
     name: { en: "WAV", ar: "WAV" },
-    desc: { en: "Uncompressed. Best for editing and mixing.", ar: "بلا ضغط. الأفضل للمونتاج والمكس." },
+    desc: { en: "Uncompressed. Best for editing and mixing.", ar: "بدون ضغط. الأفضل للمونتاج والمكس." },
   }),
   P({
     id: "mp3",
@@ -356,7 +356,7 @@ export const PRESETS: PresetDef[] = [
     quality: false,
     hw: false,
     name: { en: "FLAC", ar: "FLAC" },
-    desc: { en: "Lossless and about half the size of WAV.", ar: "بلا فقدان وبنصف حجم WAV تقريبًا." },
+    desc: { en: "Lossless and about half the size of WAV.", ar: "بدون فقدان وبنصف حجم WAV تقريبًا." },
   }),
   P({
     id: "opus",
@@ -381,7 +381,7 @@ export const PRESETS: PresetDef[] = [
     name: { en: "Rewrap to MP4", ar: "تغيير الحاوية إلى MP4" },
     desc: {
       en: "No re-encoding, takes seconds. A trim lands on the nearest keyframe, which can be a few seconds off.",
-      ar: "بلا إعادة ترميز، ثوانٍ فقط. القص يقع على أقرب إطار مفتاحي، وقد يبتعد بضع ثوانٍ.",
+      ar: "بدون إعادة ترميز، ثوانٍ فقط. القص يقع على أقرب إطار مفتاحي، وقد يبتعد بضع ثوانٍ.",
     },
   }),
   P({
@@ -394,7 +394,7 @@ export const PRESETS: PresetDef[] = [
     name: { en: "Rewrap to MOV", ar: "تغيير الحاوية إلى MOV" },
     desc: {
       en: "Same streams in a MOV file, no re-encoding. A trim lands on the nearest keyframe.",
-      ar: "نفس المحتوى داخل ملف MOV بلا إعادة ترميز. القص يقع على أقرب إطار مفتاحي.",
+      ar: "نفس المحتوى داخل ملف MOV بدون إعادة ترميز. القص يقع على أقرب إطار مفتاحي.",
     },
   }),
   P({
@@ -407,7 +407,7 @@ export const PRESETS: PresetDef[] = [
     name: { en: "Rewrap to MKV", ar: "تغيير الحاوية إلى MKV" },
     desc: {
       en: "Holds any codec, no re-encoding. A trim lands on the nearest keyframe.",
-      ar: "يقبل أي كودك، بلا إعادة ترميز. القص يقع على أقرب إطار مفتاحي.",
+      ar: "يقبل أي كودك، بدون إعادة ترميز. القص يقع على أقرب إطار مفتاحي.",
     },
   }),
   P({
