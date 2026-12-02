@@ -48,6 +48,35 @@ export function keptLength(start: number, end: number, cuts: Range[]): number {
 }
 
 /**
+ * keptLength لمدى كثيرة على الفترات نفسها: ترتيب ودمج مرة واحدة، ثم كل سؤال ببحث ثنائي.
+ * planTopic يسأل عن كل زوج من نقاط التقسيم، فكان ينسخ الفترات ويرتبها آلاف المرات.
+ */
+export function keptLengthOf(cuts: Range[]): (start: number, end: number) => number {
+  const merged: Range[] = [];
+  for (const [s, e] of cuts.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0])) {
+    const last = merged[merged.length - 1];
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+    else merged.push([s, e]);
+  }
+  const pre = [0];
+  for (const [s, e] of merged) pre.push(pre[pre.length - 1] + (e - s));
+  // مجموع المحذوف قبل x
+  const covered = (x: number) => {
+    let lo = 0;
+    let hi = merged.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (merged[mid][0] <= x) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) return 0;
+    const [s, e] = merged[lo - 1];
+    return pre[lo - 1] + Math.min(x, e) - s;
+  };
+  return (start, end) => (end > start ? Math.max(0, end - start - (covered(end) - covered(start))) : 0);
+}
+
+/**
  * الخط الزمني للناتج: قطع المصدر المحفوظة بالترتيب، وكل قطعة بموضعها في الناتج.
  * `sections` = المقاطع المختارة (تُوصل متتالية)، و`cuts` = ما يُحذف داخلها.
  */
@@ -376,15 +405,16 @@ export function splitPoints(start: number, end: number, cues: Cue[], silences: R
  * وأمكن تقسيمه عند وقفات أو نهايات جمل إلى أجزاء كلها في المدى ولا يبدأ أحدها بكلمة وصل، وإلا «لا يصلح».
  */
 export function planTopic(start: number, end: number, cues: Cue[], silences: Range[], cuts: Range[], reel: [number, number]): TopicPlan {
-  const len = keptLength(start, end, cuts);
+  const kept = keptLengthOf(cuts);
+  const len = kept(start, end);
   if (len < reel[0]) return { kind: "no", parts: [], reason: "short" };
   if (len <= reel[1]) return { kind: "reel", parts: [] };
   const pts = [{ t: start, strength: 0 }, ...splitPoints(start, end, cues, silences), { t: end, strength: 0 }];
-  // يبدأ الجزء بعد الحد بكلمة وصل؟
-  const dangling = (t: number) => {
+  // يبدأ الجزء بعد الحد بكلمة وصل؟ (مرة لكل نقطة، لا لكل زوج)
+  const dangles = pts.map(({ t }) => {
     const c = cues.find((q) => q.start >= t - 0.3);
     return !!c && CONNECTIVES.has(firstWord(c.text));
-  };
+  });
   // أفضل تقسيم: أقل عدد من الأجزاء أولًا (موضوع يصلح بعد تقسيمه لا يُفتَّت)، ثم أقوى الحدود،
   // وعقوبة على كل جزء يبدأ بكلمة وصل
   const best: { score: number; prev: number }[] = pts.map(() => ({ score: -Infinity, prev: -1 }));
@@ -392,9 +422,9 @@ export function planTopic(start: number, end: number, cues: Cue[], silences: Ran
   for (let i = 1; i < pts.length; i++) {
     for (let j = 0; j < i; j++) {
       if (best[j].score === -Infinity) continue;
-      const l = keptLength(pts[j].t, pts[i].t, cuts);
+      const l = kept(pts[j].t, pts[i].t);
       if (l < reel[0] || l > reel[1]) continue;
-      const score = best[j].score + pts[i].strength - (j > 0 && dangling(pts[j].t) ? 3 : 0) - PART_COST;
+      const score = best[j].score + pts[i].strength - (j > 0 && dangles[j] ? 3 : 0) - PART_COST;
       if (score > best[i].score) best[i] = { score, prev: j };
     }
   }

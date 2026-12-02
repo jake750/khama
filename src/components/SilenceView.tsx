@@ -264,25 +264,37 @@ export function SilenceView(props: {
       .then(() => setSrc(convertFileSrc(props.path!)))
       .catch(() => setFailed(true));
   };
-  const skip = (el: HTMLMediaElement) => {
-    if (mode !== "after") return;
-    const c = props.cuts.find(([s, e]) => el.currentTime >= s - 0.01 && el.currentTime < e - 0.02);
-    if (c) el.currentTime = c[1];
-  };
+  // أحدث القيم في ref: لو كانت في اعتماديات التأثير لهدمته كل إعادة رسم أثناء التشغيل (تقدّم تنزيل آخر يكفي)،
+  // فيتوقف القفز فوق الصمت ومؤشر التشغيل ولا يتجدد لأن «play» لا يصل والملف يعمل
+  const live = useRef({ cuts: props.cuts, mode, lo, hi });
+  useEffect(() => {
+    live.current = { cuts: props.cuts, mode, lo, hi };
+  });
   useEffect(() => {
     const el = media.current;
     if (!el) return;
     // timeupdate يصل كل ~250 ms فقط: نراقب كل إطار أثناء التشغيل حتى لا يُسمع طرف الصمت المحذوف
     let raf = 0;
+    let shown = -1;
     const tick = () => {
-      skip(el);
+      const { cuts, mode, hi } = live.current;
+      if (mode === "after") {
+        const c = cuts.find(([s, e]) => el.currentTime >= s - 0.01 && el.currentTime < e - 0.02);
+        if (c) el.currentTime = c[1];
+      }
       if (el.currentTime >= hi) el.pause();
-      setNow(el.currentTime);
+      // المؤشر والوقت بخطوة 1/20 ث: إعادة رسم كل إطار ترسم مئات الفترات بلا داعٍ
+      if (Math.abs(el.currentTime - shown) >= 0.05) {
+        shown = el.currentTime;
+        setNow(shown);
+      }
       raf = requestAnimationFrame(tick);
     };
     const play = () => {
+      const { lo, hi } = live.current;
       setPlaying(true);
       if (el.currentTime < lo || el.currentTime >= hi) el.currentTime = lo;
+      cancelAnimationFrame(raf);
       raf = requestAnimationFrame(tick);
     };
     const stop = () => {
@@ -298,8 +310,7 @@ export function SilenceView(props: {
       el.removeEventListener("pause", stop);
       el.removeEventListener("ended", stop);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, mode, props.cuts, lo, hi]);
+  }, [src]);
   const seek = (sec: number, andPlay = true) => {
     load();
     setNow(sec);
@@ -325,6 +336,22 @@ export function SilenceView(props: {
     return `M0,${H} L${pts.join(" L")} L${W},${H} Z`;
   }, [lv, lo, span]);
   const x = (sec: number) => ((sec - lo) / span) * W;
+  // الفترات لا تتغيّر أثناء التشغيل: تُبنى مرة، فلا يعيد مؤشر التشغيل رسم مئات المستطيلات
+  const bands = useMemo(
+    () => (
+      <>
+        {props.found.map(([s, e], i) => (
+          <rect key={`f${i}`} className="sv-kept" x={x(s)} width={Math.max(1, x(e) - x(s))} y={0} height={H} />
+        ))}
+        {props.cuts.map(([s, e], i) => (
+          <rect key={`c${i}`} className="sv-cut" x={x(s)} width={Math.max(1, x(e) - x(s))} y={0} height={H} />
+        ))}
+      </>
+    ),
+    // x يُشتق من lo وspan
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [props.found, props.cuts, lo, span],
+  );
   const removed = total(props.cuts);
   const silent = total(props.found);
   const kept = Math.max(0, silent - removed);
@@ -421,12 +448,7 @@ export function SilenceView(props: {
             seek(lo + ((e.clientX - r.left) / r.width) * span);
           }}
         >
-          {props.found.map(([s, e], i) => (
-            <rect key={`f${i}`} className="sv-kept" x={x(s)} width={Math.max(1, x(e) - x(s))} y={0} height={H} />
-          ))}
-          {props.cuts.map(([s, e], i) => (
-            <rect key={`c${i}`} className="sv-cut" x={x(s)} width={Math.max(1, x(e) - x(s))} y={0} height={H} />
-          ))}
+          {bands}
           {area && <path className="sv-wave" d={area} />}
           {lv?.threshold != null && !props.black && (
             <line className="sv-limit" x1={0} x2={W} y1={yOf(lv.threshold)} y2={yOf(lv.threshold)} />

@@ -31,6 +31,9 @@ export function ClipEditor(props: {
   const [removed, setRemoved] = useState<{ clip: Range; at: number; from: Range[] } | null>(null);
   const undoable = removed && JSON.stringify(removed.from.filter((_, j) => j !== removed.at)) === JSON.stringify(clips) ? removed : null;
   const multi = clips.length > 1;
+  // الاختصارات لآخر مقطع لُمس: كانت تعمل على كل المقاطع معًا، فمسافة واحدة تشغّل ثم توقف مع مقطعين
+  const [active, setActive] = useState(0);
+  const keyClip = Math.min(active, clips.length - 1);
   // المقاطع المتداخلة في صفوف منفصلة على الخط الزمني الموحّد (D-103)
   const lanes = laneClips(clips);
   const preview: PreviewLink | null = props.previewUrl
@@ -77,7 +80,13 @@ export function ClipEditor(props: {
         </div>
       )}
       {clips.map((c, i) => (
-        <div className="clip" key={i}>
+        <div
+          className="clip"
+          key={i}
+          data-keys={multi && i === keyClip ? "" : undefined}
+          onFocusCapture={() => setActive(i)}
+          onPointerDownCapture={() => setActive(i)}
+        >
           {multi && (
             <div className="clip-head">
               <span className="clip-name">{t.clipN(i + 1)}</span>
@@ -99,6 +108,7 @@ export function ClipEditor(props: {
             value={c}
             onChange={(r) => props.onClips(clips.map((x, j) => (j === i ? r : x)))}
             preview={preview}
+            keys={i === keyClip}
           />
         </div>
       ))}
@@ -117,7 +127,13 @@ export function ClipEditor(props: {
         </div>
       )}
       <div className="clips-footer">
-        <button className="btn btn-sm" onClick={() => props.onClips([...clips, nextClip(duration, clips, preview?.now())])}>
+        <button
+          className="btn btn-sm"
+          onClick={() => {
+            setActive(clips.length);
+            props.onClips([...clips, nextClip(duration, clips, preview?.now())]);
+          }}
+        >
           <Icon name="plus" size={16} /> {t.addClip}
         </button>
         {multi && (

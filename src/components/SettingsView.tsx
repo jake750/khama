@@ -19,6 +19,7 @@ import { snapshotProject } from "../projects";
 import { errorText, useI18n } from "../i18n";
 import { browserName, ErrorBox } from "./ErrorBox";
 import { useConfirm } from "./Dialog";
+import { reducedMotion } from "../motion";
 import { Icon, type IconName } from "./Icon";
 import { Hint } from "./Hint";
 import { Select } from "./Select";
@@ -151,7 +152,7 @@ export function SettingsView(props: {
 
   const go = (id: string, smooth = true) => {
     setCurrent(id);
-    root.current?.querySelector(`#set-${id}`)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    root.current?.querySelector(`#set-${id}`)?.scrollIntoView({ behavior: smooth && !reducedMotion() ? "smooth" : "auto", block: "start" });
   };
 
   // الطلب نفسه يُنفّذ مرة واحدة: الشاشة تُبنى من جديد عند كل رجوع للإعدادات، فكان كل فتح لاحق
@@ -185,7 +186,11 @@ export function SettingsView(props: {
           .map((x) => (
             <button key={x.id} aria-current={current === x.id ? "true" : undefined} onClick={() => go(x.id)}>
               <Icon name={x.icon} size={16} /> <span>{x.label}</span>
-              {x.id === "about" && props.updateVersion && <span className="tab-dot update" title={t.appUpdateTitle} />}
+              {x.id === "about" && props.updateVersion && (
+                <span className="tab-dot update" title={t.appUpdateTitle}>
+                  <span className="sr-only">{t.appUpdateTitle}</span>
+                </span>
+              )}
             </button>
           ))}
       </nav>
@@ -199,8 +204,15 @@ export function SettingsView(props: {
               value={s.language}
               onChange={(language) => update({ language })}
               options={[
-                { value: "en", label: "English" },
-                { value: "ar", label: "العربية" },
+                { value: "en", label: <span lang="en">English</span> },
+                {
+                  value: "ar",
+                  label: (
+                    <span lang="ar" dir="rtl">
+                      العربية
+                    </span>
+                  ),
+                },
               ]}
             />
           </div>

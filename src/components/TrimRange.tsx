@@ -103,6 +103,8 @@ export function TrimRange(props: {
   value: Range;
   onChange: (r: Range) => void;
   preview?: PreviewLink | null;
+  /** تعمل الاختصارات (مسافة، I، O، الأسهم…) على هذا الشريط. مع عدة مقاطع واحد فقط، وإلا نفّذها كل شريط */
+  keys?: boolean;
   /** معدل الإطارات إن عُرف: الحقول بكود زمني HH:MM:SS:FF والخطوة إطار واحد (U-16) */
   fps?: number | null;
 }) {
@@ -135,7 +137,7 @@ export function TrimRange(props: {
     v = Math.max(minGap, Math.min(v, d));
     set(v - minGap < r.start ? Math.max(v - len, 0) : r.start, v);
   };
-  useTrimKeys(props.preview, props.fps ? 1 / props.fps : 0.1, d, here);
+  useTrimKeys(props.keys === false ? null : props.preview, props.fps ? 1 / props.fps : 0.1, d, here);
 
   return (
     <div className="trim">

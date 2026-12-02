@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
+import { useBackdropClose } from "../backdrop";
 import { EASE_OUT, reducedMotion } from "../motion";
 import { GuideArt, type ArtName } from "./GuideArt";
 import { Icon } from "./Icon";
@@ -203,8 +204,9 @@ export function Welcome(props: { onTour: () => void; onLater: () => void; onLang
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  const backdrop = useBackdropClose(props.onLater);
   return (
-    <div className="update-backdrop welcome-backdrop" onClick={(e) => e.target === e.currentTarget && props.onLater()}>
+    <div className="update-backdrop welcome-backdrop" {...backdrop}>
       <div
         className="update-card welcome-card motif"
         role="dialog"
@@ -226,8 +228,15 @@ export function Welcome(props: { onTour: () => void; onLater: () => void; onLang
           value={lang}
           onChange={props.onLang}
           options={[
-            { value: "en", label: "English" },
-            { value: "ar", label: "العربية" },
+            { value: "en", label: <span lang="en">English</span> },
+            {
+              value: "ar",
+              label: (
+                <span lang="ar" dir="rtl">
+                  العربية
+                </span>
+              ),
+            },
           ]}
         />
         <div className="update-actions">

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   exportCues,
   fileStem,
+  keptLength,
+  keptLengthOf,
   keptPieces,
   keptSource,
   planTopic,
@@ -137,6 +139,24 @@ describe("wordsToLines", () => {
     const words = [w("واحد", 0, 0.3), w("اثنان", 0.35, 0.6), w("ثلاثة", 0.65, 0.9), w("أربعة.", 0.95, 1.2)];
     const out = wordsToLines(words, { maxWords: 3 });
     expect(out.map((c) => c.text.split(" ").length)).toEqual([2, 2]);
+  });
+});
+
+describe("keptLengthOf", () => {
+  it("matches keptLength on overlapping and unsorted cuts", () => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 100;
+    const cuts = Array.from({ length: 40 }, () => {
+      const s = rnd();
+      return [s, s + rnd() / 10] as [number, number];
+    });
+    const kept = keptLengthOf(cuts);
+    for (let k = 0; k < 300; k++) {
+      const [a, b] = [rnd(), rnd()].sort((x, y) => x - y);
+      expect(kept(a, b)).toBeCloseTo(keptLength(a, b, cuts), 6);
+    }
+    expect(kept(5, 5)).toBe(0);
+    expect(kept(9, 3)).toBe(0);
   });
 });
 

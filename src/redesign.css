@@ -466,21 +466,6 @@ button.menu-item:hover {
   overflow: hidden;
 }
 
-.job::before {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  width: var(--fill, 0%);
-  background: linear-gradient(90deg, transparent, var(--accent-soft));
-  transition: width 0.4s var(--ease-out);
-  pointer-events: none;
-}
-
-[dir="rtl"] .job::before {
-  background: linear-gradient(270deg, transparent, var(--accent-soft));
-}
-
 .job > * {
   position: relative;
 }
@@ -766,7 +751,7 @@ button.menu-item:hover {
 }
 
 .app.compact .brand-name,
-.app.compact .tab span,
+.app.compact .tab > span:not(.tab-dot),
 .app.compact .card-head p,
 .app.compact .options-wrap,
 .app.compact .project-pick,
@@ -928,7 +913,12 @@ button.menu-item:hover {
   pointer-events: none;
   -webkit-mask-repeat: repeat-x;
   mask-repeat: repeat-x;
-  will-change: transform;
+}
+
+/* الموجتان تتوقفان حين لا يُرى الرأس (تحت قائمة طويلة، أو النافذة مخفية): لا عمل للـ GPU ساعات التنزيل */
+.motif[data-idle]::before,
+.motif[data-idle]::after {
+  animation-play-state: paused;
 }
 
 .motif::after {
@@ -1000,7 +990,7 @@ button.menu-item:hover {
 
 .hero .card-head p,
 .hero .url-note {
-  color: color-mix(in srgb, var(--on-hero) 78%, transparent);
+  color: color-mix(in srgb, var(--on-hero) 88%, transparent);
 }
 
 .hero .url-field {
@@ -1017,7 +1007,7 @@ button.menu-item:hover {
 }
 
 .hero .url-field.has-error {
-  border-color: var(--spark);
+  border-color: var(--on-hero-warn);
 }
 
 .hero .url-field .url-input {
@@ -1203,11 +1193,6 @@ button.menu-item:hover {
 }
 
 /* ---------- جولة المراجعة الأولى ---------- */
-/* التقدّم يظهر مرة واحدة: الشريط فقط، بلا تعبئة خلفية مكرّرة */
-.job::before {
-  content: none;
-}
-
 /* حالة الفراغ: نص هادئ بلا صندوق متقطّع (المتقطّع لمنطقة الإفلات فقط) */
 .empty-state {
   border: 0;

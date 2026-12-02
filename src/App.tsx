@@ -42,6 +42,26 @@ import { optionsFromMeta } from "./downloadPlan";
 
 /** تحليل الملفات المضافة للمحوّل: 4 في كل مرة (U-93) */
 const analyzeTurn = limiter(4);
+
+/**
+ * نتيجة مشتقة من مهمة تُحسب مرة لكل نسخة منها: App يُعاد رسمه مع كل تقدّم أو تنبيه، والمهمة المنتهية
+ * لا تتغيّر نسختها (mergeUpdate يبدّل المهمة المعنية وحدها). تقسيم مواضيع محاضرة ساعة كان يأخذ نحو ثانية في كل رسم،
+ * وفترات الحذف الجديدة في كل رسم كانت توقف قفز معاينة «بعد الحذف».
+ */
+function perJob<V>() {
+  const cache = new WeakMap<Job, { deps: unknown[]; v: V }>();
+  return (j: Job, deps: unknown[], make: () => V): V => {
+    const hit = cache.get(j);
+    if (hit && hit.deps.length === deps.length && hit.deps.every((d, i) => Object.is(d, deps[i]))) return hit.v;
+    const v = make();
+    cache.set(j, { deps, v });
+    return v;
+  };
+}
+type RemovalView = { cuts: [number, number][]; range: [number, number]; video: boolean; black: boolean } | null;
+const removalMemo = perJob<RemovalView>();
+const rowsMemo = perJob<ReturnType<typeof topicRows> | undefined>();
+const plansMemo = perJob<ReturnType<typeof planTopic>[] | undefined>();
 // الدليل (~35KB نصوص) لا يلزم عند الإقلاع: يُحمَّل أول مرة يُفتح تبويبه (FE25)
 const GuideView = lazy(() => import("./components/GuideView").then((m) => ({ default: m.GuideView })));
 // السجلّ والإعدادات خارج حزمة الإقلاع أيضًا (ميزانية الحجم 600 KB)، وتُحمَّل مسبقًا بعد الإقلاع بقليل
@@ -350,8 +370,31 @@ export default function App() {
   /** ما يُفعل بملف تنزيل حين يكتمل (رقم التنزيل ← الدالة) */
   const afterDownload = useRef(new Map<number, (file: string) => void>());
 
-  // نستمع لأحداث التقدّم القادمة من Rust
+  // نستمع لأحداث التقدّم القادمة من Rust.
+  // التقدّم وحده يُجمَع ويُطبَّق مرة كل 150 ms (كل مهمة ترسل 4-5 تحديثات في الثانية، وكل تحديث كان يعيد رسم App كله)،
+  // وتغيّر الحالة (بدأ، اكتمل، فشل، أُلغي) يُطبَّق فورًا مع ما قبله بترتيبه
   useEffect(() => {
+    let pending: JobUpdate[] = [];
+    let timer = 0;
+    const flush = () => {
+      clearTimeout(timer);
+      timer = 0;
+      const us = pending;
+      pending = [];
+      if (!us.length) return;
+      const byId = new Map<number, JobUpdate[]>();
+      for (const u of us) byId.set(u.id, [...(byId.get(u.id) ?? []), u]);
+      setJobs((prev) => {
+        let hit = false;
+        const next = prev.map((j) => {
+          const list = byId.get(j.id);
+          if (!list) return j;
+          hit = true;
+          return list.reduce((acc, u) => mergeUpdate(acc, u), j);
+        });
+        return hit ? next : prev;
+      });
+    };
     const unlisten = api.onJobUpdate((u) => {
       const job = jobsRef.current.find((j) => j.id === u.id);
       // تحديثا «done» متتاليان قبل الرسم التالي يريان الحالة القديمة نفسها: مرة واحدة لكل عملية
@@ -366,9 +409,19 @@ export default function App() {
         if (u.state === "done" && u.file) then(u.file);
       }
       // البطاقة تُضاف قبل أن يبدأ Rust (newJobId)، فلا تحديث يسبقها (T-18)
-      setJobs((prev) => prev.map((j) => (j.id === u.id ? mergeUpdate(j, u) : j)));
+      pending.push(u);
+      // الحالة قبل هذا التحديث: آخر ما ينتظر في الدفعة، وإلا ما رُسم
+      let before = job?.state ?? null;
+      for (let k = pending.length - 2; k >= 0; k--)
+        if (pending[k].id === u.id) {
+          before = pending[k].state;
+          break;
+        }
+      if (u.state !== before) flush();
+      else if (!timer) timer = window.setTimeout(flush, 150);
     });
     return () => {
+      flush();
       unlisten.then((f) => f());
     };
   }, [onFinished]);
@@ -1074,9 +1127,13 @@ ${navigator.userAgent}`).catch(() => {})
   };
 
   /** للعرض المرئي لنتيجة كشف الصمت أو السواد: ما سيُحذف والمدى المحلَّل */
-  const removalView = (j: Job) => {
+  const removalView = (j: Job): RemovalView => {
     if (!j.convert || !["detect_silence", "detect_black"].includes(j.convert.preset) || !j.markers) return null;
     const info = files.find((f) => f.path === j.convert!.inputs[0])?.info;
+    return removalMemo(j, [info], () => removalOf(j, info));
+  };
+  const removalOf = (j: Job, info: SourceFile["info"]): RemovalView => {
+    if (!j.convert || !j.markers) return null;
     const lo = j.convert.options.start ?? 0;
     const lastMarker = j.markers.reduce((m, [, e]) => Math.max(m, e), 0);
     const envEnd = j.levels?.envelope?.length ? (j.levels.envStart ?? 0) + j.levels.envelope.length * (j.levels.envStep ?? 0) : 0;
@@ -1132,10 +1189,14 @@ ${navigator.userAgent}`).catch(() => {})
   /** تحليل المواضيع: مدة الريل المختارة، والصفوف بمدتها بعد حذف الصمت */
   const reelRange = (j: Job): [number, number] => [j.convert?.options.reelMin ?? REEL_MIN, j.convert?.options.reelMax ?? REEL_MAX];
   const rowsOf = (j: Job) =>
-    j.topics ? topicRows(j.topics, j.markers ?? [], silencePad(j), reelRange(j), silencePadBefore(j)) : undefined;
+    rowsMemo(j, [], () => (j.topics ? topicRows(j.topics, j.markers ?? [], silencePad(j), reelRange(j), silencePadBefore(j)) : undefined));
   /** كل فترات الصمت التي تُحذف في الملف (بالهامشين) */
   const allCuts = (j: Job) => silenceCuts(j.markers ?? [], silencePad(j), 0, Infinity, silencePadBefore(j));
-  const plansOf = (j: Job) => j.topics?.map((tp) => planTopic(tp.start, tp.end, j.cues ?? [], j.markers ?? [], allCuts(j), reelRange(j)));
+  const plansOf = (j: Job) =>
+    plansMemo(j, [], () => {
+      const cuts = allCuts(j);
+      return j.topics?.map((tp) => planTopic(tp.start, tp.end, j.cues ?? [], j.markers ?? [], cuts, reelRange(j)));
+    });
 
   /**
    * يصدّر المواضيع والأجزاء المختارة: ملف لكل مقطع، أو فيديو واحد يصلها (ما بينها يُحذف كما يُحذف الصمت).
@@ -1378,7 +1439,11 @@ ${navigator.userAgent}`).catch(() => {})
                 title={x.label}
               >
                 <Icon name={x.icon} size={20} /> <span>{x.label}</span>
-                {x.id === "settings" && updateVersion && <span className="tab-dot update" title={t.appUpdateTitle} />}
+                {x.id === "settings" && updateVersion && (
+                  <span className="tab-dot update" title={t.appUpdateTitle}>
+                    <span className="sr-only">{t.appUpdateTitle}</span>
+                  </span>
+                )}
                 {(x.id === "download" || x.id === "convert") &&
                   jobs.some((j) => isActive(j) && (x.id === "convert") === (j.type === "convert")) && (
                     <span className="tab-dot">
@@ -1422,7 +1487,7 @@ ${navigator.userAgent}`).catch(() => {})
           </div>
           {overall != null && (
             <span className="topbar-progress" aria-hidden="true">
-              <span style={{ width: `${overall}%` }} />
+              <span style={{ transform: `scaleX(${overall / 100})` }} />
             </span>
           )}
         </header>
@@ -1657,10 +1722,13 @@ ${navigator.userAgent}`).catch(() => {})
           </div>
         </Presence>
 
+        {/* منطقة حية دائمة: الرسالة التي تُركَّب مع حاويتها لا يعلنها قارئ الشاشة غالبًا */}
+        <div className="sr-only" role="status" aria-live="polite">
+          {toastShown && !toastLeaving ? toastShown.msg : ""}
+        </div>
         {toastShown && (
           <div
             className={`toast ${toastLeaving ? "leaving" : ""}`}
-            role="status"
             onMouseEnter={holdToast}
             onMouseLeave={resumeToast}
             onFocus={holdToast}

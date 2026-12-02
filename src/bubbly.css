@@ -48,7 +48,6 @@
 .folder-btn,
 .menu-item,
 .more-menu-list button,
-.more-btn,
 .toast-action,
 .topbar-btn,
 .icon-choice,
@@ -73,7 +72,6 @@
 .segmented button:active:not(:disabled),
 .chip-btn:active:not(:disabled),
 .folder-btn:active,
-.more-btn:active,
 .toast-action:active,
 .topbar-btn:active,
 .icon-choice:active:not(:disabled),
@@ -118,7 +116,6 @@
   transform: scale(1.015);
 }
 
-.more-btn svg,
 .guide-chevron {
   transition: transform var(--d-bounce) var(--m-bounce);
 }

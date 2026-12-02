@@ -30,6 +30,9 @@ export function Segmented<T extends string>(props: { value: T; options: SegOptio
     const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
     btns[props.options.indexOf(next)]?.focus();
   };
+  // Tab يقف مرة واحدة على المجموعة (المختار، أو أول متاح)، والأسهم تتنقل داخلها
+  const open = props.options.filter((o) => !o.disabled);
+  const stop = (open.find((o) => o.value === props.value) ?? open[0])?.value;
   return (
     // أكثر من 3 خيارات: على الهاتف تصير شبكة من 3 أعمدة بدل سطر يخرج من الشاشة
     <div
@@ -46,6 +49,7 @@ export function Segmented<T extends string>(props: { value: T; options: SegOptio
           type="button"
           aria-pressed={props.value === o.value}
           disabled={o.disabled}
+          tabIndex={o.value === stop ? 0 : -1}
           title={o.title}
           onClick={() => props.onChange(o.value)}
         >

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
+import { useBackdropClose } from "../backdrop";
 
 /** نافذة حوار بسيطة: خلفية معتمة، Esc والنقر خارجها يغلقانها (إن سُمح)، والتركيز على أول زر أساسي */
 export function Dialog(props: { title: string; children: ReactNode; actions: ReactNode; onClose?: () => void }) {
@@ -21,10 +22,11 @@ export function Dialog(props: { title: string; children: ReactNode; actions: Rea
       if (opener?.isConnected) opener.focus();
     };
   }, []);
+  const backdrop = useBackdropClose(props.onClose);
   // في body لا مكان الاستدعاء: شاشة التبويب (will-change: transform) تصير حاويةً لـ position: fixed،
   // فكانت الخلفية المعتمة لا تغطّي الشريط العلوي، والنافذة تظهر في منتصف قائمة طويلة خارج الشاشة
   return createPortal(
-    <div className="update-backdrop" onClick={(e) => e.target === e.currentTarget && props.onClose?.()}>
+    <div className="update-backdrop" {...backdrop}>
       <div className="update-card" ref={card} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <h2 id={titleId}>{props.title}</h2>
         <div className="dialog-body">{props.children}</div>

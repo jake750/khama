@@ -468,9 +468,19 @@ export function DownloadView(props: {
     ? null
     : [formatName, s.kind === "video" && qualityLabel(effQuality), when === "later" && laterLabel].filter(Boolean).join(" · ");
 
+  // موجتا الرأس تتوقفان وهو خارج الشاشة (قائمة تنزيلات طويلة): لا تُرسم خلفية لا يراها أحد
+  const heroRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => el.toggleAttribute("data-idle", !e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   return (
     <div className="card download-card">
-      <div className="hero motif">
+      <div className="hero motif" ref={heroRef}>
         <div className="card-head">
           <h2>{t.pasteTitle}</h2>
           <p className="faint">{t.pasteSub}</p>
@@ -514,6 +524,12 @@ export function DownloadView(props: {
             placeholder={t.urlPlaceholder}
             value={url}
             spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            inputMode="url"
+            enterKeyHint="go"
+            aria-invalid={probe.status === "error" || !!startError || undefined}
             autoFocus={!isMobile}
             onChange={(e) => {
               setUrl(e.target.value);

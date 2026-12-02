@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import type { AppError, ConvertRequest, Cue, DownloadRequest, Word, JobState, JobUpdate, Retry, SilenceLevels, Topic } from "../api";
 import type { Range, TopicPlan } from "../reels";
 import { LevelsLine, TopicPanel, type ExportOptions } from "./TopicPanel";
@@ -209,11 +209,14 @@ export function JobCard(props: {
     return () => window.clearInterval(tm);
   }, [retryAt]);
   const priorError = j.retry?.error ?? j.lastError;
-  // نسبة مجهولة (انتظار/تحضير/معالجة) ← شريط متحرك بدل رقم
+  // نسبة مجهولة (تحضير/معالجة) ← شريط متحرك بدل رقم. المنتظر في الطابور شريطه ساكن: قائمة من 200
+  // كانت تحرّك 200 شريط بلا توقف، والحركة تعني «يعمل الآن» لا «ينتظر دوره»
+  const waiting = j.state === "queued" || j.state === "scheduled";
   const indeterminate =
     active &&
+    !waiting &&
     (j.percent == null ||
-      ["queued", "starting", "processing"].includes(j.state) ||
+      ["starting", "processing"].includes(j.state) ||
       (j.state === "separating" && !j.percent) ||
       (j.state === "analyzing" && !j.percent));
   const fileName = j.file?.split(/[\\/]/).pop();
@@ -239,13 +242,11 @@ export function JobCard(props: {
   // مرحلة شريط التقدّم: تنزيل، ثم معالجة، ثم ذكاء اصطناعي (D-93)
   const phase = j.state === "separating" ? "ai" : ["processing", "preparing", "converting"].includes(j.state) ? "proc" : "dl";
   const pct = overallPercent(j);
-  const fill = active && !indeterminate ? (pct ?? 0) : 0;
 
   return (
     <div
       className={`card job state-${j.state} ${draggable ? "draggable" : ""} ${celebrate ? "celebrate" : ""}`}
       data-job-id={j.id}
-      style={{ "--fill": `${fill}%` } as CSSProperties}
       draggable={draggable || undefined}
       onDragStart={
         draggable

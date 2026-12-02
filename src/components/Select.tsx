@@ -139,7 +139,7 @@ export function Select(props: {
         className={`select select-btn ${props.className ?? ""}`}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={props.label}
+        aria-label={current ? `${props.label}: ${current.text ?? current.label}` : props.label}
         data-open={open || undefined}
         onClick={() => {
           if (!open) setPos(HIDDEN);

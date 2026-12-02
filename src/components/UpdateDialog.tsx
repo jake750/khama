@@ -5,6 +5,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
+import { useBackdropClose } from "../backdrop";
 import { ANTICIPATE, BOUNCE, D_BOUNCE, EASE_IN, EASE_OUT, reducedMotion, usePresence } from "../motion";
 import { isMobile } from "../platform";
 import { Icon } from "./Icon";
@@ -186,6 +187,7 @@ export function UpdateDialog(props: {
   const close = () => {
     if (!busy) setUpdate(null);
   };
+  const backdropClose = useBackdropClose(close);
 
   const install = async () => {
     if (!update) return;
@@ -267,7 +269,7 @@ export function UpdateDialog(props: {
   const notes = shown.notes?.trim();
 
   return (
-    <div className="update-backdrop" ref={backdrop} onClick={(e) => e.target === e.currentTarget && close()}>
+    <div className="update-backdrop" ref={backdrop} {...backdropClose}>
       <div
         className="update-card motif"
         ref={card}
