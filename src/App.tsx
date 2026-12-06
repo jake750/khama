@@ -38,7 +38,8 @@ import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
 import { allCuts, packClips, removalCuts, wordsOf } from "./jobView";
 import { REELS_PACK } from "./studio";
-import { exportCues, fileStem, keptSource, savedSummary, toSrt, type Range } from "./reels";
+import { exportCues, fileStem, keptSource, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
+import { pausesFor, readSavedPauses, savePauses } from "./savedPauses";
 import type { ExportOptions } from "./components/TopicPanel";
 import { optionsFromMeta } from "./downloadPlan";
 
@@ -367,13 +368,19 @@ export default function App() {
       if (!us.length) return;
       const byId = new Map<number, JobUpdate[]>();
       for (const u of us) byId.set(u.id, [...(byId.get(u.id) ?? []), u]);
+      // مواضيع وصلت: تعديلات الوقفات المحفوظة لهذا الملف من تشغيل سابق ترجع
+      const saved = us.some((u) => u.topics) ? readSavedPauses() : null;
       setJobs((prev) => {
         let hit = false;
         const next = prev.map((j) => {
           const list = byId.get(j.id);
           if (!list) return j;
           hit = true;
-          return list.reduce((acc, u) => mergeUpdate(acc, u), j);
+          const out = list.reduce((acc, u) => mergeUpdate(acc, u), j);
+          const file = out.convert?.inputs[0];
+          if (!saved || j.topics || !out.topics || out.silenceEdits || !file || !out.markers?.length) return out;
+          const edits = pausesFor(saved, file, out.markers);
+          return edits ? { ...out, silenceEdits: edits } : out;
         });
         return hit ? next : prev;
       });
@@ -1182,6 +1189,7 @@ ${navigator.userAgent}`).catch(() => {})
         cues: j.cues?.map((c) => ({ ...c, start: c.start - from, end: c.end - from })),
         words: wordsOf(j)?.map((w) => ({ ...w, start: w.start - from, end: w.end - from })),
         editedWords: undefined,
+        silenceEdits: shiftEdits(j.silenceEdits, j.markers ?? [], -from),
       };
       const request: DownloadRequest = {
         url,
@@ -1386,7 +1394,12 @@ ${navigator.userAgent}`).catch(() => {})
     findTopics,
     exportTopics,
     editWords: (j, words) => setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, editedWords: words ?? undefined } : x))),
-    editSilences: (j, edits) => setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, silenceEdits: edits ?? undefined } : x))),
+    editSilences: (j, edits) => {
+      setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, silenceEdits: edits ?? undefined } : x)));
+      // تبقى بعد الإغلاق: تحليل الملف نفسه مرة أخرى يرجعها
+      const file = j.convert?.inputs[0];
+      if (file) savePauses(file, edits);
+    },
   };
 
   const tabs: { id: Tab; icon: IconName; label: string }[] = [

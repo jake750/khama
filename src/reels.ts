@@ -57,6 +57,22 @@ export function editedCuts(silences: Range[], after: number, before: number, edi
   return out;
 }
 
+/**
+ * تعديلات الوقفات بعد إزاحة الأوقات بـ by (ما نُزّل من رابط يبدأ من أول المدى): مفتاح كل وقفة
+ * من بدايتها بعد الإزاحة، كما تُبنى الوقفات المزاحة، فلا يضيع التعديل بفرق التقريب
+ */
+export function shiftEdits(edits: SilenceEdits | null | undefined, silences: Range[], by: number): SilenceEdits | undefined {
+  if (!edits) return undefined;
+  const out: SilenceEdits = {};
+  for (const sil of silences) {
+    const key = silenceKey(sil);
+    if (!(key in edits)) continue;
+    const cut = edits[key];
+    out[silenceKey([sil[0] + by, sil[1] + by])] = cut && [cut[0] + by, cut[1] + by];
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** ما يبقى من [start, end] بعد حذف `cuts` (مرتبة أو لا) */
 export function keptPieces(start: number, end: number, cuts: Range[]): Range[] {
   const out: Range[] = [];

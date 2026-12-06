@@ -12,12 +12,14 @@ import {
   planTopic,
   savedSummary,
   scenePieces,
+  shiftEdits,
   silenceCuts,
   timeline,
   toSrt,
   trimToSilences,
   wordsToLines,
   type Cue,
+  type Range,
   type Word,
 } from "./reels";
 
@@ -344,4 +346,15 @@ describe("edited cuts", () => {
     expect(editedCuts([[10, 12]], 0.15, 0.15, { [silenceKey([10, 12])]: [9, 13] })).toEqual([[10, 12]]);
     expect(editedCuts(silences, 0.15, 0.15, {})).toEqual(editedCuts(silences, 0.15, 0.15, null));
   });
+});
+
+it("shifted pause edits keep their pauses", () => {
+  const sil: Range[] = [
+    [100.123, 101.5],
+    [104.7, 106],
+  ];
+  const shifted = shiftEdits({ "100.123": null, "104.700": [104.9, 105.6] }, sil, -100.1);
+  const moved = sil.map(([s, e]) => [s - 100.1, e - 100.1] as Range);
+  expect(editedCuts(moved, 0.15, 0.15, shifted)).toEqual([[expect.closeTo(4.8, 6), expect.closeTo(5.5, 6)]]);
+  expect(shiftEdits(undefined, sil, 1)).toBeUndefined();
 });
