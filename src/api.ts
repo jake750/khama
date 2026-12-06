@@ -196,6 +196,12 @@ export interface ConvertOptions {
   outDir?: string | null;
   /** ملف بعدة مسارات صوت: ادمجها في مسار واحد (R3-F12). بدونه تبقى منفصلة في صيغ المونتاج والبروكسي */
   mixAudio?: boolean;
+  /** إزالة الموسيقى من مدى المقطع قبل قصه. وفي تحليل المواضيع مع reelsPack: من مقاطع الباقة */
+  removeMusic?: boolean;
+  /** تحليل المواضيع: تُصدَّر «باقة الريلز» حين يكتمل التحليل */
+  reelsPack?: boolean;
+  /** تحليل المواضيع: كلمات سطر ترجمة الباقة. فارغ = 4 */
+  lineWords?: number | null;
 }
 
 export interface ConvertRequest {

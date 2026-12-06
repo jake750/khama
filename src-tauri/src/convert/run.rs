@@ -161,6 +161,39 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         return run_stems(&c, &p, &infos[0], o, cancel).await;
     }
 
+    // ---- إزالة الموسيقى قبل القص (مقاطع الريلز) ----
+    // يُفصل مدى المقطع وحده [start, end] فيبدأ الصوت النظيف من صفره كالصورة المقصوصة، ثم يحلّ محلّ
+    // صوت الملف: الحذف (cut) وتوحيد الصوت يمرّان عليه بأوقات القص نفسها (args.rs، replace_idx)
+    let voiced;
+    let o = if wants_voice_only(&p, o, &infos) {
+        let start = o.start.filter(|v| *v > 0.0);
+        let model = separate::sep_model("voice");
+        let Some(wav) = separate::separate_wav(
+            app,
+            id,
+            &tools,
+            &first_path,
+            model,
+            separate::Keep::Voice,
+            start,
+            o.end,
+            infos[0].duration,
+            &work,
+            cancel,
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
+        voiced = ConvertOptions {
+            replace_audio: Some(wav.to_string_lossy().into_owned()),
+            ..o.clone()
+        };
+        &voiced
+    } else {
+        o
+    };
+
     let hw = if o.hw { hw_list(app, &tools).await } else { vec![] };
 
     // ---- توحيد الصوت: مرور أول للقياس ----

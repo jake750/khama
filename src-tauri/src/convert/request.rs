@@ -64,6 +64,13 @@ pub struct ConvertOptions {
     pub out_dir: Option<String>,
     /// ملف بعدة مسارات صوت (OBS، Zoom، كاميرا بمايكين): ادمجها في مسار واحد بدل إبقائها منفصلة (R3-F12)
     pub mix_audio: bool,
+    /// إزالة الموسيقى من الصوت قبل القص (نموذج Voc_FT على مدى المقطع وحده)، ثم يُقص الصوت النظيف مع الصورة.
+    /// وفي تحليل المواضيع مع reels_pack: تُزال الموسيقى من مقاطع الباقة
+    pub remove_music: bool,
+    /// تحليل المواضيع: بعد التحليل تُصدَّر «باقة الريلز» (كل ما يصلح، بدون صمت، مع SRT) (تستعمله الواجهة فقط)
+    pub reels_pack: bool,
+    /// تحليل المواضيع: أقصى عدد كلمات في سطر ترجمة الباقة. فارغ = 4 (تستعمله الواجهة فقط)
+    pub line_words: Option<u32>,
     /// داخلي: مسار الصوت الذي يقيسه مرور توحيد الصوت حين تبقى المسارات منفصلة
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
@@ -107,6 +114,9 @@ impl Default for ConvertOptions {
             reel_max: None,
             out_dir: None,
             mix_audio: false,
+            remove_music: false,
+            reels_pack: false,
+            line_words: None,
             audio_track: None,
         }
     }

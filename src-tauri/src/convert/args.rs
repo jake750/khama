@@ -533,6 +533,15 @@ fn source_tracks(o: &ConvertOptions, infos: &[MediaInfo]) -> usize {
 }
 
 /// هل يخرج كل مسار صوت مسارًا منفصلًا (OBS: سطح المكتب والمايك)؟ صيغة مونتاج، وأكثر من مسار، وبلا «ادمجها»
+/// «إزالة الموسيقى» قبل القص: لملف واحد فيه صوت، في صيغة فيديو أو صوت، ما لم يُكتم الصوت أو يُستبدل بملف آخر
+pub fn wants_voice_only(p: &Preset, o: &ConvertOptions, infos: &[MediaInfo]) -> bool {
+    o.remove_music
+        && matches!(p.kind, PKind::Video | PKind::Audio)
+        && !o.mute
+        && o.replace_audio.is_none()
+        && matches!(infos, [one] if !one.audio.is_empty())
+}
+
 pub fn keeps_all_audio(p: &Preset, o: &ConvertOptions, infos: &[MediaInfo]) -> bool {
     p.kind == PKind::Video && is_edit_preset(p.id) && source_tracks(o, infos) > 1 && !o.mix_audio && o.audio_track.is_none()
 }
@@ -750,7 +759,9 @@ pub fn build_plan_tracks(
             None
         };
         if let Some(src) = asrc {
-            graph.push(audio_graph(o, &src, keep_ts && replace_idx.is_none(), keep_ts, ln(0), "aout"));
+            // الصوت البديل يبدأ من صفر الناتج (بداية القص) لا بتوقيت المصدر: الحذف عليه بأوقات من بداية القص
+            let own_ts = keep_ts && replace_idx.is_none();
+            graph.push(audio_graph(o, &src, own_ts, own_ts, ln(0), "aout"));
             alabels.push("aout".to_string());
         }
     }

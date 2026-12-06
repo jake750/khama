@@ -1088,8 +1088,51 @@ pub async fn process_file(
     work: &Path,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<bool, AppError> {
-    let Some((lib, model)) = ensure_assets(app, m, id, cancel).await? else {
+    let Some(wav) = separate_wav(app, id, tools, input, m, keep, start, end, duration, work, cancel).await? else {
         return Ok(false);
+    };
+
+    // ---- الناتج النهائي ----
+    emit(
+        app,
+        JobUpdate {
+            id,
+            state: "processing",
+            ..Default::default()
+        },
+    );
+    let mut cmd = tools::command(&tools.ffmpeg);
+    cmd.args(final_args(input, &wav, output, start, end, keep));
+    let out = cmd.output().await?;
+    let _ = std::fs::remove_file(&wav);
+    let _ = std::fs::remove_file(music_companion(&wav));
+    if !out.status.success() {
+        return Err(AppError::with_detail(
+            "encodeFailed",
+            tail(&String::from_utf8_lossy(&out.stderr), 10),
+        ));
+    }
+    Ok(true)
+}
+
+/// يفصل الصوت في [start, end] إلى `work/stem.wav` (وموسيقاه بجانبه في «الاثنان») بتقدّم «separating».
+/// يبدأ الملف من `start`: صفره هو بداية المدى. None إن أُلغي
+#[allow(clippy::too_many_arguments)]
+pub async fn separate_wav(
+    app: &AppHandle,
+    id: u64,
+    tools: &Tools,
+    input: &Path,
+    m: &'static SepModel,
+    keep: Keep,
+    start: Option<f64>,
+    end: Option<f64>,
+    duration: Option<f64>,
+    work: &Path,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<Option<PathBuf>, AppError> {
+    let Some((lib, model)) = ensure_assets(app, m, id, cancel).await? else {
+        return Ok(None);
     };
     emit(
         app,
@@ -1137,35 +1180,11 @@ pub async fn process_file(
             _ = crate::download::canceled(cancel) => {
                 stop.store(true, Ordering::Relaxed);
                 let _ = (&mut handle).await;
-                return Ok(false);
+                return Ok(None);
             }
         }
     };
-    if !ok {
-        return Ok(false);
-    }
-
-    // ---- الناتج النهائي ----
-    emit(
-        app,
-        JobUpdate {
-            id,
-            state: "processing",
-            ..Default::default()
-        },
-    );
-    let mut cmd = tools::command(&tools.ffmpeg);
-    cmd.args(final_args(input, &wav, output, start, end, keep));
-    let out = cmd.output().await?;
-    let _ = std::fs::remove_file(&wav);
-    let _ = std::fs::remove_file(music_companion(&wav));
-    if !out.status.success() {
-        return Err(AppError::with_detail(
-            "encodeFailed",
-            tail(&String::from_utf8_lossy(&out.stderr), 10),
-        ));
-    }
-    Ok(true)
+    Ok(ok.then_some(wav))
 }
 
 // ======================= اختبارات =======================

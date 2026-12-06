@@ -933,3 +933,47 @@ fn light_jobs_run_beside_a_heavy_one() {
     assert!(q.lane(&p("frame_png")).try_acquire_owned().is_err(), "حتى LIGHT_JOBS خفيفين معًا");
     assert_eq!(LIGHT_JOBS, 2);
 }
+
+/// مقطع ريل بلا موسيقى: الصوت النظيف (يبدأ من بداية القص) يحلّ محلّ صوت الملف، والحذف عليه بأوقات القص نفسها
+#[test]
+fn clean_voice_replaces_audio_and_keeps_cut_times() {
+    let p = preset("edit_h264").unwrap();
+    let src = [video(1920, 1080)];
+    let o = ConvertOptions {
+        remove_music: true,
+        start: Some(100.0),
+        end: Some(130.0),
+        cut: vec![[110.0, 112.0]],
+        ..Default::default()
+    };
+    assert!(wants_voice_only(&p, &o, &src));
+    // لا يصح مع الكتم، ولا مع صوت بديل اختاره المستخدم، ولا في الدمج، ولا في الكشف
+    assert!(!wants_voice_only(&p, &ConvertOptions { mute: true, ..o.clone() }, &src));
+    assert!(!wants_voice_only(
+        &p,
+        &ConvertOptions {
+            replace_audio: Some("x.mp3".into()),
+            ..o.clone()
+        },
+        &src
+    ));
+    assert!(!wants_voice_only(&p, &o, &[video(1920, 1080), video(1920, 1080)]));
+    assert!(!wants_voice_only(&preset("topics").unwrap(), &o, &src));
+    assert!(!wants_voice_only(
+        &p,
+        &ConvertOptions {
+            remove_music: false,
+            ..o.clone()
+        },
+        &src
+    ));
+    // ما يفعله run.rs بعد الفصل
+    let voiced = ConvertOptions {
+        replace_audio: Some("stem.wav".into()),
+        ..o.clone()
+    };
+    let s = joined(&build_plan(&p, &voiced, &src, &[], Path::new("o.mp4"), None).unwrap());
+    assert!(s.contains("-ss 100.000 -to 130.000 -i in.mp4 -i stem.wav"), "{s}");
+    assert!(s.contains("[1:a:0]aselect='not(between(t,10.000,12.000))'"), "{s}");
+    assert!(s.contains("-map [aout]") && s.contains("-shortest"), "{s}");
+}
