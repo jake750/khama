@@ -37,9 +37,9 @@ import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
 import { allCuts, packClips, removalCuts, wordsOf } from "./jobView";
-import { REELS_PACK } from "./studio";
+import { REELS_PACK, editableWords } from "./studio";
 import { exportCues, fileStem, keptSource, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
-import { pausesFor, readSavedPauses, savePauses } from "./savedPauses";
+import { pausesFor, readSavedEdits, saveEdits, textDiff, textFor } from "./savedEdits";
 import type { ExportOptions } from "./components/TopicPanel";
 import { optionsFromMeta } from "./downloadPlan";
 
@@ -368,8 +368,8 @@ export default function App() {
       if (!us.length) return;
       const byId = new Map<number, JobUpdate[]>();
       for (const u of us) byId.set(u.id, [...(byId.get(u.id) ?? []), u]);
-      // مواضيع وصلت: تعديلات الوقفات المحفوظة لهذا الملف من تشغيل سابق ترجع
-      const saved = us.some((u) => u.topics) ? readSavedPauses() : null;
+      // مواضيع وصلت: تعديلات الوقفات والنص المحفوظة لهذا الملف من تشغيل سابق ترجع
+      const saved = us.some((u) => u.topics) ? readSavedEdits() : null;
       setJobs((prev) => {
         let hit = false;
         const next = prev.map((j) => {
@@ -378,9 +378,10 @@ export default function App() {
           hit = true;
           const out = list.reduce((acc, u) => mergeUpdate(acc, u), j);
           const file = out.convert?.inputs[0];
-          if (!saved || j.topics || !out.topics || out.silenceEdits || !file || !out.markers?.length) return out;
-          const edits = pausesFor(saved, file, out.markers);
-          return edits ? { ...out, silenceEdits: edits } : out;
+          if (!saved || j.topics || !out.topics || !file || !saved[file]) return out;
+          const silenceEdits = out.silenceEdits ?? (out.markers?.length ? pausesFor(saved, file, out.markers) : undefined);
+          const editedWords = out.editedWords ?? textFor(saved, file, editableWords(out.cues, out.words));
+          return silenceEdits || editedWords ? { ...out, silenceEdits, editedWords } : out;
         });
         return hit ? next : prev;
       });
@@ -1393,12 +1394,16 @@ ${navigator.userAgent}`).catch(() => {})
     removeFound,
     findTopics,
     exportTopics,
-    editWords: (j, words) => setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, editedWords: words ?? undefined } : x))),
+    // التعديلات تبقى بعد الإغلاق: تحليل الملف نفسه مرة أخرى يرجعها (النص فرقًا عن كلمات التحليل)
+    editWords: (j, words) => {
+      setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, editedWords: words ?? undefined } : x)));
+      const file = j.convert?.inputs[0];
+      if (file) saveEdits(file, { text: words ? textDiff(editableWords(j.cues, j.words), words) : null });
+    },
     editSilences: (j, edits) => {
       setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, silenceEdits: edits ?? undefined } : x)));
-      // تبقى بعد الإغلاق: تحليل الملف نفسه مرة أخرى يرجعها
       const file = j.convert?.inputs[0];
-      if (file) savePauses(file, edits);
+      if (file) saveEdits(file, { pauses: edits });
     },
   };
 
