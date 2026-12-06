@@ -106,6 +106,9 @@ export function TopicPanel(props: {
   reel?: [number, number];
   /** عنوان الملف (رأس الاستوديو) */
   title?: string;
+  /** نص الترجمة عُدّل باليد، وحفظ التعديل (الكلمات الجديدة، أو null للنص الأصلي) */
+  edited?: boolean;
+  onWords?: (words: Word[] | null) => void;
 }) {
   const { t } = useI18n();
   // المواضيع التي فُتح نصها كاملًا
@@ -401,6 +404,8 @@ export function TopicPanel(props: {
           levels={props.levels}
           cues={props.cues}
           words={props.words}
+          edited={props.edited}
+          onWords={props.onWords}
           reel={props.reel ?? [15, 90]}
           picked={picked}
           onToggle={toggle}

@@ -408,6 +408,8 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       };
       if (req.history)
         pending.set(id, { ...req.history, url: req.url ?? "", kind: cmd === "start_convert" ? "convert" : (req.kind ?? "video") });
+      // طلبات التحويل الأخيرة لفحصها من المتصفح (ملف SRT المرافق مثلًا)
+      if (cmd === "start_convert") ((globalThis as { __mockConverts?: unknown[] }).__mockConverts ??= []).push(args.request);
       const preset = (args.request as { preset?: string } | undefined)?.preset;
       // رابط فيه «private» يحتاج كوكيز حتى تُختار كوكيز متصفح (لتجربة زر الكوكيز على البطاقة الفاشلة)
       if (cmd === "start_download" && req.url?.includes("private") && settings.cookiesMode !== "browser")

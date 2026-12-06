@@ -23,6 +23,9 @@ function perJob<V>(make: (j: Job, info: SourceFile["info"]) => V) {
   };
 }
 
+/** وقت كل كلمة كما تُبنى منه الأسطر وتُصدَّر: بعد تعديل النص في الاستوديو إن عُدّل */
+export const wordsOf = (j: Job) => j.editedWords ?? j.words;
+
 /** ما يبقى بعد الكلام وقبله عند حذف الصمت */
 const silencePad = (j: Job) => Math.max(0, j.convert?.options.silencePad ?? 0.15);
 const silencePadBefore = (j: Job) => Math.max(0, j.convert?.options.silencePadBefore ?? silencePad(j));

@@ -39,6 +39,8 @@ export interface Job {
   /** تحليل المواضيع: النص بأوقاته، ووقت كل كلمة */
   cues?: Cue[];
   words?: Word[];
+  /** نص الترجمة بعد تعديله باليد في الاستوديو: يحلّ محلّ words في الأسطر والتصدير (wordsOf) */
+  editedWords?: Word[];
   /** تحويل بدأ من بطاقة تنزيل (تحليل المواضيع): يظهر في قائمة التنزيلات */
   inDownloads?: boolean;
   /** صورة الفيديو (من المعاينة) */
@@ -183,6 +185,8 @@ export function JobCard(props: {
   partLength?: (r: Range) => number;
   /** تصدير المواضيع والأجزاء المختارة */
   onExportTopics?: (sections: Range[], o: ExportOptions) => void;
+  /** يحفظ نص الترجمة المعدّل (null = النص الأصلي) */
+  onEditWords?: (words: Word[] | null) => void;
   /** بطاقة تنزيل مكتمل: حلّل مواضيعه */
   onFindTopics?: () => void;
   /** زر الإصلاح المقترح للخطأ (تحديث yt-dlp ثم إعادة، أو الكوكيز) (R2-2) */
@@ -343,7 +347,9 @@ export function JobCard(props: {
             path={j.convert?.inputs[0] && !/^https?:\/\//.test(j.convert.inputs[0]) ? j.convert.inputs[0] : null}
             cuts={topicCuts}
             silences={j.markers}
-            words={j.words}
+            words={j.editedWords ?? j.words}
+            edited={!!j.editedWords}
+            onWords={props.onEditWords}
             reel={props.reelRange}
             title={j.title}
           />

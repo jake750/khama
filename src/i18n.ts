@@ -874,7 +874,7 @@ const en = {
     `${topics === 1 ? "1 topic" : `${topics} topics`} · ${fit === 1 ? "1 clip fits a Reel" : `${fit} clips fit a Reel`}`,
   studioKeys: "Keys",
   studioKeysHint:
-    "Space play or pause · I start here · O end here · ← → one second (Shift: five) · ↑ ↓ previous or next clip · + − zoom · Ctrl + wheel zoom · Esc close",
+    "Space play or pause · I start here · O end here · ← → one second (Shift: five) · ↑ ↓ previous or next clip · + − zoom · Ctrl + wheel zoom · Ctrl+Z undo a text change · Esc close",
   studioClose: "Close the studio",
   studioLoading: "Loading the video…",
   studioCantPlay: "This file can't play here. The timeline and the export still work.",
@@ -893,6 +893,16 @@ const en = {
   studioSetOut: "End here",
   studioSetOutHint: "Moves the clip's end to the playhead (O)",
   studioLines: (n: number) => (n === 0 ? "No subtitles in this clip" : n === 1 ? "1 subtitle line" : `${n} subtitle lines`),
+  studioSide: "Side panel",
+  studioText: "Subtitle text",
+  studioTextHint:
+    "Edit a line and press Enter (Esc cancels). The change goes into the SRT, and the words are spread over lines by the words-per-line limit. Double-click a line on the timeline to edit it.",
+  studioLinePlay: "Play the line",
+  studioLineLabel: (n: number) => `Line ${n}`,
+  studioLineEditHint: "Double-click to edit the text",
+  studioTextUndoHint: "Undo the last text change (Ctrl+Z)",
+  studioTextReset: "Original text",
+  studioTextResetHint: "Drop every text change in this file",
   exportNone: "Export the picked clips",
   studioPick: "Pick a clip on the timeline or in the list.",
   studioClips: "Clips",
@@ -1860,7 +1870,7 @@ const ar: Dict = {
     `${arCount(topics, { one: "موضوع واحد", two: "موضوعان", few: "# مواضيع", many: "# موضوعًا", other: "# موضوع" })} · ${fit === 1 ? "مقطع واحد يصلح ريلًا" : fit === 2 ? "مقطعان يصلحان ريلًا" : `${arCount(fit, arClips)} تصلح ريلًا`}`,
   studioKeys: "الاختصارات",
   studioKeysHint:
-    "المسافة تشغيل أو إيقاف · I البداية هنا · O النهاية هنا · ← → ثانية (مع Shift خمس) · ↑ ↓ المقطع السابق أو التالي · + − تكبير وتصغير · Ctrl مع العجلة للتكبير · Esc إغلاق",
+    "المسافة تشغيل أو إيقاف · I البداية هنا · O النهاية هنا · ← → ثانية (مع Shift خمس) · ↑ ↓ المقطع السابق أو التالي · + − تكبير وتصغير · Ctrl مع العجلة للتكبير · Ctrl+Z تراجع عن تعديل النص · Esc إغلاق",
   studioClose: "أغلق الاستوديو",
   studioLoading: "جارٍ تحميل الفيديو…",
   studioCantPlay: "لا يعمل هذا الملف هنا. التايم لاين والتصدير يعملان.",
@@ -1886,6 +1896,16 @@ const ar: Dict = {
         : n === 2
           ? "سطرا ترجمة"
           : `${arCount(n, { one: "سطر", two: "سطران", few: "# أسطر", many: "# سطرًا", other: "# سطر" })} من الترجمة`,
+  studioSide: "اللوحة الجانبية",
+  studioText: "نص الترجمة",
+  studioTextHint:
+    "عدّل أي سطر واضغط Enter (وEsc يلغي). التعديل يدخل ملف SRT، وتتوزّع الكلمات على الأسطر بحد كلمات السطر. انقر مرتين على سطر في التايم لاين لتعدّله.",
+  studioLinePlay: "شغّل السطر",
+  studioLineLabel: (n: number) => `السطر ${n}`,
+  studioLineEditHint: "انقر مرتين لتعديل النص",
+  studioTextUndoHint: "يلغي آخر تعديل للنص (Ctrl+Z)",
+  studioTextReset: "النص الأصلي",
+  studioTextResetHint: "يلغي كل تعديلات النص في هذا الملف",
   exportNone: "صدّر المختار",
   studioPick: "اختر مقطعًا من التايم لاين أو من القائمة.",
   studioClips: "المقاطع",

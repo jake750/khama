@@ -5655,6 +5655,69 @@ body.studio-open {
   flex-wrap: wrap;
   gap: var(--s-2);
 }
+/* نص الترجمة في الاستوديو: سطر لكل حقل، والوقت يشغّله */
+.st-lines {
+  display: grid;
+  gap: var(--s-2);
+}
+.st-lines-actions {
+  display: flex;
+  gap: var(--s-1);
+}
+.st-lines-hint {
+  margin: 0;
+  font-size: var(--fs-meta);
+}
+.st-lines-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.st-lines-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-1);
+  padding: 3px;
+  border-radius: var(--r-sm);
+}
+.st-lines-list li.now {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.st-line-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+.st-line-time:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.st-line-time:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.input.st-line-text {
+  max-width: none;
+  height: auto;
+  min-height: 34px;
+  padding: 6px var(--s-2);
+  font: inherit;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
 .line-words-row {
   display: flex;
   align-items: center;

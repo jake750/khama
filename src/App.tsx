@@ -36,7 +36,7 @@ import { nextTheme } from "./theme";
 import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
-import { allCuts, packClips, removalCuts } from "./jobView";
+import { allCuts, packClips, removalCuts, wordsOf } from "./jobView";
 import { REELS_PACK } from "./studio";
 import { exportCues, fileStem, keptSource, savedSummary, toSrt, type Range } from "./reels";
 import type { ExportOptions } from "./components/TopicPanel";
@@ -1180,7 +1180,8 @@ ${navigator.userAgent}`).catch(() => {})
         ...j,
         markers: j.markers?.map(shift),
         cues: j.cues?.map((c) => ({ ...c, start: c.start - from, end: c.end - from })),
-        words: j.words?.map((w) => ({ ...w, start: w.start - from, end: w.end - from })),
+        words: wordsOf(j)?.map((w) => ({ ...w, start: w.start - from, end: w.end - from })),
+        editedWords: undefined,
       };
       const request: DownloadRequest = {
         url,
@@ -1224,7 +1225,8 @@ ${navigator.userAgent}`).catch(() => {})
     const preset = sameFamily(input);
     const silence = o.tight ? allCuts(j) : [];
     const lines = { maxWords: o.maxWords, maxSecs: o.maxSecs };
-    const cuesFor = (secs: Range[]) => (o.subs && j.cues?.length ? exportCues(j.cues, secs, silence, lines, j.words, j.markers ?? []) : []);
+    const cuesFor = (secs: Range[]) =>
+      o.subs && j.cues?.length ? exportCues(j.cues, secs, silence, lines, wordsOf(j), j.markers ?? []) : [];
     const srt = (secs: Range[]) => (o.subs && j.cues?.length ? toSrt(cuesFor(secs)) : null);
     // تايم لاين: المقاطع كلها متتالية بقطعها على الأصل، بلا تحويل
     if (o.as === "timeline") {
@@ -1245,7 +1247,7 @@ ${navigator.userAgent}`).catch(() => {})
       saveTimeline({
         input,
         pieces: [],
-        cues: o.subs && j.cues?.length ? exportCues(j.cues, whole, [], lines, j.words, j.markers ?? []) : [],
+        cues: o.subs && j.cues?.length ? exportCues(j.cues, whole, [], lines, wordsOf(j), j.markers ?? []) : [],
         name: `${fileStem(input)} markers`,
         keepCuts: false,
         markers: o.marks ?? [],
@@ -1383,6 +1385,7 @@ ${navigator.userAgent}`).catch(() => {})
     removeFound,
     findTopics,
     exportTopics,
+    editWords: (j, words) => setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, editedWords: words ?? undefined } : x))),
   };
 
   const tabs: { id: Tab; icon: IconName; label: string }[] = [

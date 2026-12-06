@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { TopicRow } from "./components/JobCard";
-import { exportCues, timeline, type Cue, type TopicPlan } from "./reels";
+import { exportCues, timeline, type Cue, type TopicPlan, type Word } from "./reels";
 import {
   clipStats,
   cueAt,
-  cuesOnSource,
+  editLine,
+  editableWords,
   fittingKeys,
+  lineSpans,
   outToSrc,
   parseLineWords,
   rulerStep,
@@ -42,10 +44,10 @@ describe("source ↔ output time", () => {
       [0, 2],
       [2, 6],
     ]);
-    const back = cuesOnSource(out, tl);
-    expect(back[0].start).toBe(10);
-    expect(back[1].start).toBe(14);
-    expect(back[1].end).toBeCloseTo(18, 2);
+    const back = lineSpans(out, tl);
+    expect(back[0]?.[0]).toBe(10);
+    expect(back[1]?.[0]).toBe(14);
+    expect(back[1]?.[1]).toBeCloseTo(18, 2);
   });
 });
 
@@ -166,5 +168,58 @@ describe("parseLineWords", () => {
     expect(parseLineWords("0")).toBeNull();
     expect(parseLineWords("99")).toBe(30);
     expect(parseLineWords("abc")).toBeNull();
+  });
+});
+
+describe("editing a subtitle line", () => {
+  const words: Word[] = [
+    { w: "قال", start: 10, end: 10.4 },
+    { w: "النبي", start: 10.4, end: 11 },
+    { w: "صلى", start: 11, end: 11.3 },
+    { w: "الله", start: 11.3, end: 11.6 },
+    { w: "عليه", start: 12, end: 12.4 },
+    { w: "وسلم.", start: 12.4, end: 13, last: true },
+  ];
+  it("keeps the times when the number of words stays the same", () => {
+    const out = editLine(words, [], [10, 11.6], "قال النبيّ صلّى الله");
+    expect(out.map((w) => w.w)).toEqual(["قال", "النبيّ", "صلّى", "الله", "عليه", "وسلم."]);
+    expect(out.map((w) => w.start)).toEqual(words.map((w) => w.start));
+    expect(out[0]).toBe(words[0]); // ما لم يتغيّر يبقى كما هو
+  });
+  it("spreads the line's time over a different number of words, keeping the sentence end", () => {
+    const out = editLine(words, [], [12, 13.25], "عليه الصلاة والسلام.");
+    expect(out.map((w) => w.w).slice(4)).toEqual(["عليه", "الصلاة", "والسلام."]);
+    expect(out[4].start).toBe(12);
+    expect(out[6].end).toBeCloseTo(13, 5);
+    expect(out[6].last).toBe(true);
+    expect(out[4].last).toBeUndefined();
+  });
+  it("deletes the line when emptied, and the export follows", () => {
+    const out = editLine(words, [], [12, 13.25], "  ");
+    expect(out.map((w) => w.w)).toEqual(["قال", "النبي", "صلى", "الله"]);
+    const lines = exportCues([], [[10, 14]], [], { maxWords: 4 }, out);
+    expect(lines.map((c) => c.text)).toEqual(["قال النبي صلى الله"]);
+  });
+  it("finds a word cut short by a silence, as the export sees it", () => {
+    // whisper يمدّ «الله» إلى بداية التالية، والصمت 11.6–12 يقصّها: السطر يرى نهايتها عند 11.6
+    const long: Word[] = [...words.slice(0, 3), { w: "الله", start: 11.3, end: 12 }, ...words.slice(4)];
+    const out = editLine(long, [[11.6, 12]], [10, 11.85], "قال النبي صلى الله تعالى");
+    expect(out.map((w) => w.w).slice(0, 5)).toEqual(["قال", "النبي", "صلى", "الله", "تعالى"]);
+    expect(out[5].w).toBe("عليه");
+  });
+  it("matches by the old text when a sentence crosses the clip edge", () => {
+    // بلا وقت للكلمات ولا حد للسطر: السطر نص الجملة كاملًا، والمقطع يبدأ في وسطها (11)
+    const cues: Cue[] = [{ start: 10, end: 12, text: "أهلا وسهلا بكم جميعا" }];
+    const base = editableWords(cues, []);
+    const [line] = exportCues(cues, [[11, 14]], []);
+    expect(line.text).toBe("أهلا وسهلا بكم جميعا");
+    const out = editLine(base, [], [11, 12], "أهلًا وسهلًا بكم جميعًا", line.text);
+    expect(out.map((w) => w.w)).toEqual(["أهلًا", "وسهلًا", "بكم", "جميعًا"]);
+    expect(out.map((w) => w.start)).toEqual(base.map((w) => w.start));
+  });
+  it("makes words from the sentences when there are no word times", () => {
+    const cues: Cue[] = [{ start: 0, end: 2, text: "أهلا بكم" }];
+    expect(editableWords(cues, []).map((w) => w.w)).toEqual(["أهلا", "بكم"]);
+    expect(editableWords(cues, words)).toBe(words);
   });
 });

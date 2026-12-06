@@ -2,7 +2,7 @@
 // المقاطع والصمت والترجمة كلها بثواني المصدر؛ «الناتج» = المقطع بعد حذف الصمت منه (كما يُصدَّر).
 
 import type { TopicRow } from "./components/JobCard";
-import { keptLength, type Cue, type Range, type TopicKind, type TopicPlan } from "./reels";
+import { estimateWords, keptLength, trimToSilences, type Cue, type Range, type TopicKind, type TopicPlan, type Word } from "./reels";
 
 /** قطع المصدر المحفوظة بموضعها في الناتج (من reels.timeline) */
 export type Piece = { src: Range; at: number };
@@ -33,15 +33,13 @@ export function cueAt(cues: Cue[], t: number): Cue | undefined {
   return c && t < c.end ? c : undefined;
 }
 
-/** أسطر الناتج على خط المصدر (لمسار الترجمة تحت الفيديو): سطر يقع كله في المحذوف يسقط */
-export function cuesOnSource(cues: Cue[], tl: Piece[]): Cue[] {
-  const out: Cue[] = [];
-  for (const c of cues) {
+/** مدى كل سطر من أسطر الناتج على خط المصدر (لمسار الترجمة تحت الفيديو ولتعديله)، وnull لسطر يقع كله في المحذوف */
+export function lineSpans(cues: Cue[], tl: Piece[]): (Range | null)[] {
+  return cues.map((c) => {
     const s = outToSrc(tl, c.start);
     const e = outToSrc(tl, Math.max(c.start, c.end - 1e-3));
-    if (s != null && e != null && e > s) out.push({ ...c, start: s, end: e });
-  }
-  return out;
+    return s != null && e != null && e > s ? [s, e] : null;
+  });
 }
 
 /** ما يُعرض عن المقطع المختار: حدّاه، وطوله، ووقفاته، وما يُحذف منه، وطوله بعد الحذف */
@@ -153,3 +151,64 @@ export function parseLineWords(text: string): number | null {
 
 /** باقة الريلز: ما يصلح كله، ملف لكل مقطع، بدون صمت، مع SRT بـ 4 كلمات في السطر، بصيغة المونتاج */
 export const REELS_PACK = { join: false, tight: true, subs: true, maxWords: 4, maxSecs: 3.5 } as const;
+
+// ======================= تعديل نص الترجمة =======================
+
+/** الكلمات التي يُعدَّل نصها: وقت كل كلمة إن وُجد، وإلا مقدّرة من الجمل (كما يبني التصدير أسطره) */
+export function editableWords(cues: Cue[] | undefined, words: Word[] | undefined): Word[] {
+  return words?.length ? words : (cues ?? []).flatMap(estimateWords);
+}
+
+/** نص السطر كما يُقارن: المسافات الزائدة لا تُعدّ تعديلًا */
+export const lineText = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
+
+/**
+ * يضع نص سطر عدّله المستخدم مكان كلماته، فيبقى التعديل حين تتغيّر حدود الأسطر (عدد الكلمات أو المدة)
+ * ويصل إلى ملف SRT. كلمات السطر: أقرب سلسلة كلمات نصها نص السطر القديم `old` وتتقاطع مع مداه [start, end]
+ * على خط المصدر، وإلا ما يقع منتصفه في المدى (بعد تصحيح الكلمات بالصمت كما في التصدير). بعدد الكلمات
+ * نفسه تبقى أوقاتها، وإلا تُوزَّع مدتها على الجديدة بطول حروفها. نص فارغ يحذف السطر.
+ */
+export function editLine(words: Word[], silences: Range[], [start, end]: Range, text: string, old = ""): Word[] {
+  const parts = lineText(text).split(" ").filter(Boolean);
+  const trimmed = trimToSilences(words, silences);
+  let first = -1;
+  let last = -1;
+  // بالنص أولًا: جملة تتجاوز حد المقطع يظهر نصها كاملًا في سطره، ومنتصف بعض كلماتها خارج المدى
+  const want = lineText(old).split(" ").filter(Boolean);
+  if (want.length) {
+    let best = Infinity;
+    for (let i = 0; i + want.length <= words.length; i++) {
+      if (!want.every((w, k) => words[i + k].w === w)) continue;
+      const a = trimmed[i].start;
+      const b = trimmed[i + want.length - 1].end;
+      if (b < start - 0.5 || a > end + 0.5) continue;
+      const d = Math.abs(a + b - start - end);
+      if (d < best) [best, first, last] = [d, i, i + want.length - 1];
+    }
+  }
+  if (first < 0)
+    trimmed.forEach((w, i) => {
+      const mid = (w.start + w.end) / 2;
+      if (mid >= start && mid < end) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    });
+  if (first < 0) {
+    // سطر بلا كلمات (لا يحدث عادة): يُدرج النص في مكانه
+    if (!parts.length) return words;
+    const at = words.findIndex((w) => w.start >= start);
+    const fresh = estimateWords({ start, end, text: parts.join(" ") });
+    return at < 0 ? [...words, ...fresh] : [...words.slice(0, at), ...fresh, ...words.slice(at)];
+  }
+  const was = words.slice(first, last + 1);
+  let fresh: Word[];
+  if (parts.length === was.length) fresh = was.map((w, k) => (w.w === parts[k] ? w : { ...w, w: parts[k] }));
+  else {
+    const endsSentence = was[was.length - 1].last;
+    fresh = estimateWords({ start: was[0].start, end: was[was.length - 1].end, text: parts.join(" ") }).map((w, k, a) =>
+      k === a.length - 1 ? { ...w, last: endsSentence } : { ...w, last: undefined },
+    );
+  }
+  return [...words.slice(0, first), ...fresh, ...words.slice(last + 1)];
+}

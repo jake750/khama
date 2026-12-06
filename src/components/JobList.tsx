@@ -4,7 +4,7 @@ import { useI18n } from "../i18n";
 import { isRemoval, removalLengths, removalView, topicsView } from "../jobView";
 import { AnimatedList } from "../motion";
 import { isMobile } from "../platform";
-import type { Range } from "../reels";
+import type { Range, Word } from "../reels";
 import { useActions } from "../stable";
 import { topicsText } from "../topics";
 import type { SourceFile } from "./ConvertView";
@@ -29,6 +29,7 @@ export interface JobActions {
   removeFound: (j: Job) => void;
   findTopics: (j: Job) => void;
   exportTopics: (j: Job, sections: Range[], o: ExportOptions) => void;
+  editWords: (j: Job, words: Word[] | null) => void;
 }
 
 /** بطاقات العمليات. App يُعاد رسمه مع كل تقدّم، ولا تُرسم من جديد إلا بطاقة تغيّرت مهمتها أو دورها */
@@ -109,6 +110,7 @@ const JobRow = memo(function JobRow(props: {
       topicPlans={topics?.plans}
       partLength={topics?.partLength}
       onExportTopics={j.topics?.length ? (secs, o) => a.exportTopics(j, secs, o) : undefined}
+      onEditWords={j.topics?.length ? (w) => a.editWords(j, w) : undefined}
       onFindTopics={download && file ? () => a.findTopics(j) : undefined}
     />
   );
