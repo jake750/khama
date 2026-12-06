@@ -21,6 +21,8 @@ import { Hint, splitHint } from "./Hint";
 import { Icon, type IconName } from "./Icon";
 import { AnimatedList, SlideSwitch } from "../motion";
 import { Segmented, Toggle } from "./Segmented";
+import { LineWords } from "./LineWords";
+import { REELS_PACK } from "../studio";
 import { TrimRange } from "./TrimRange";
 import { isMobile, mobileSaveDir } from "../platform";
 import { logError } from "../log";
@@ -546,7 +548,15 @@ export const ConvertView = memoView(function ConvertView(props: {
         silencePadBefore: opts.silencePadBefore ?? null,
       });
     if (p.id === "topics")
-      Object.assign(o, { reelMin: opts.reelMin ?? null, reelMax: opts.reelMax ?? null, alignSpeech: !!opts.alignSpeech });
+      Object.assign(o, {
+        reelMin: opts.reelMin ?? null,
+        reelMax: opts.reelMax ?? null,
+        alignSpeech: !!opts.alignSpeech,
+        // باقة الريلز بعد التحليل: كلمات السطر (0 = بلا حد) وإزالة الموسيقى من مقاطعها
+        reelsPack: !!opts.reelsPack,
+        lineWords: opts.reelsPack ? (opts.lineWords ?? null) : null,
+        removeMusic: !!opts.reelsPack && !!opts.removeMusic,
+      });
     if (kind === "stems" || kind === "detect") return o;
     if (["video", "gif", "frame", "sequence"].includes(kind)) {
       Object.assign(o, {
@@ -1382,6 +1392,36 @@ export const ConvertView = memoView(function ConvertView(props: {
                               title={t.alignSpeech}
                               hint={t.alignSpeechHint}
                             />
+                          </div>
+                        )}
+                        {/* باقة الريلز: التحليل ثم التصدير في خطوة واحدة */}
+                        {analysis.includes("topics") && (
+                          <div className="mt-2">
+                            <Toggle
+                              checked={!!opts.reelsPack}
+                              onChange={(reelsPack) => set({ reelsPack })}
+                              title={t.reelsPackAuto}
+                              hint={t.reelsPackAutoHint}
+                            />
+                            {opts.reelsPack && (
+                              <>
+                                <div className="pick-grid mt-2">
+                                  <LineWords
+                                    label={t.packLineWords}
+                                    value={opts.lineWords === 0 ? null : (opts.lineWords ?? REELS_PACK.maxWords)}
+                                    onChange={(n) => set({ lineWords: n ?? 0 })}
+                                  />
+                                </div>
+                                <div className="mt-2">
+                                  <Toggle
+                                    checked={!!opts.removeMusic}
+                                    onChange={(removeMusic) => set({ removeMusic })}
+                                    title={t.removeMusic}
+                                    hint={t.removeMusicHint}
+                                  />
+                                </div>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>

@@ -1,13 +1,16 @@
 import { useState } from "react";
-import type { Cue, SilenceLevels, TimelineMarker } from "../api";
+import type { Cue, SilenceLevels, TimelineMarker, Word } from "../api";
 import { formatDuration, formatTimecode } from "../format";
 import { useI18n } from "../i18n";
 import type { Range, TopicPlan } from "../reels";
 import { isMobile } from "../platform";
-import { adjusted, NUDGE, nudged, selectedClips, topicMarkers } from "../topics";
+import { REELS_PACK, fittingKeys, studioClips } from "../studio";
+import { adjusted, edgeAt, NUDGE, nudged, selectedClips, topicMarkers } from "../topics";
 import { Icon } from "./Icon";
 import type { TopicRow } from "./JobCard";
+import { LineWords } from "./LineWords";
 import { Pick } from "./Pick";
+import { ReelsStudio } from "./ReelsStudio";
 import { useRangePlayer } from "./SilenceView";
 
 export interface ExportOptions {
@@ -28,7 +31,12 @@ export interface ExportOptions {
   marks?: TimelineMarker[];
   /** اسم ملف كل مقطع بترتيب المقاطع (R3-U5): عنوان الموضوع، و«عنوانه · جزء n» للجزء. فارغ = الاسم المعتاد */
   names?: string[];
+  /** إزالة الموسيقى من صوت كل مقطع قبل قصه */
+  removeMusic?: boolean;
 }
+
+/** الخيارات الأولى للتصدير: كخيارات باقة الريلز (4 كلمات في السطر) */
+export const exportDefaults = (): ExportOptions => ({ ...REELS_PACK, removeMusic: false });
 
 /** حدّا المقطع، وحولهما أزرار التقديم والتأخير بنصف ثانية (R3-U5) */
 function RangeChip(props: { range: Range; onNudge?: (edge: 0 | 1, by: number) => void }) {
@@ -92,6 +100,12 @@ export function TopicPanel(props: {
   path?: string | null;
   /** الصمت الذي يُحذف: يُقفز فوقه في التشغيل إن اختير «بلا صمت» */
   cuts?: Range[];
+  /** الصمت المكتشف كما هو، ووقت كل كلمة، ومدة الريل: للاستوديو */
+  silences?: Range[];
+  words?: Word[];
+  reel?: [number, number];
+  /** عنوان الملف (رأس الاستوديو) */
+  title?: string;
 }) {
   const { t } = useI18n();
   // المواضيع التي فُتح نصها كاملًا
@@ -108,7 +122,8 @@ export function TopicPanel(props: {
       .map((c) => c.text)
       .join(" ");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [o, setO] = useState<ExportOptions>({ join: false, tight: true, subs: true, maxWords: 7, maxSecs: 3.5 });
+  const [o, setO] = useState<ExportOptions>(exportDefaults);
+  const [studio, setStudio] = useState(false);
   // R3-U5: حدود كل موضوع وجزء بعد التعديل (فرقها عن المقترح)، وعنوان كل موضوع (اسم ملفه عند التصدير)
   const [shift, setShift] = useState<Record<string, Range>>({});
   const [titles, setTitles] = useState<Record<number, string>>({});
@@ -159,13 +174,27 @@ export function TopicPanel(props: {
       }
       return next;
     });
-  const pickFitting = () => {
-    const next = new Set<string>();
-    props.plans.forEach((p, i) => {
-      if (p.kind === "reel") next.add(`${i}`);
-      if (p.kind === "split") p.parts.forEach((_, k) => next.add(`${i}.${k}`));
-    });
-    setPicked(next);
+  const pickFitting = () => setPicked(fittingKeys(props.plans));
+  // باقة الريلز: كل ما يصلح، ملف لكل مقطع، بدون صمت، مع الترجمة، بكلمات السطر المختارة (4 إن لم تُغيَّر)
+  const fitting = fittingKeys(props.plans);
+  const packClips = selectedClips(props.rows, props.plans, fitting, at, titleOf, t.topicPart);
+  const exportPack = () => {
+    if (!props.onExport || !packClips.length) return;
+    setPicked(fitting);
+    const pack: ExportOptions = { ...o, join: false, tight: true, subs: props.hasCues, maxWords: o.maxWords ?? REELS_PACK.maxWords };
+    setO(pack);
+    props.onExport(
+      packClips.map((c) => c.range),
+      { ...pack, names: packClips.map((c) => c.name) },
+    );
+  };
+  const clipsAll = () => studioClips(props.rows, props.plans, at, (i) => titleOf(i).trim() || t.markerTopic(i + 1), t.topicPart);
+  // طول الملف للتايم لاين: آخر ما يُعرف من المواضيع والترجمة والصوت المقيس
+  const duration = () => {
+    const lv = props.levels;
+    const env = lv?.envelope?.length ? (lv.envStart ?? 0) + lv.envelope.length * (lv.envStep ?? 0) : 0;
+    const lastCue = props.cues?.length ? props.cues[props.cues.length - 1].end : 0;
+    return Math.max(env, lastCue, ...props.rows.map((r) => r.end));
   };
 
   return (
@@ -174,6 +203,17 @@ export function TopicPanel(props: {
       {props.levels && <LevelsLine levels={props.levels} />}
       {props.onExport && (
         <div className="topic-tools">
+          <button className="btn btn-primary btn-sm" title={t.studioOpenHint} onClick={() => setStudio(true)}>
+            <Icon name="film" size={14} /> {t.studioOpen}
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={!packClips.length}
+            title={packClips.length ? t.reelsPackHint : t.reelsPackNone}
+            onClick={exportPack}
+          >
+            <Icon name="layers" size={14} /> {t.reelsPack(packClips.length)}
+          </button>
           <button className="btn btn-sm" onClick={pickFitting}>
             <Icon name="check" size={14} /> {t.selectReels}
           </button>
@@ -289,12 +329,7 @@ export function TopicPanel(props: {
             />
             {props.hasCues && (
               <>
-                <Pick<number | null>
-                  label={t.lineWords}
-                  value={o.subs ? o.maxWords : null}
-                  onChange={(v) => setO({ ...o, maxWords: v })}
-                  options={[{ value: null, label: t.noLimit }, ...[3, 5, 7, 10, 14].map((v) => ({ value: v, label: String(v) }))]}
-                />
+                <LineWords value={o.maxWords} disabled={!o.subs} onChange={(maxWords) => setO({ ...o, maxWords })} />
                 <Pick<number | null>
                   label={t.lineSecs}
                   value={o.maxSecs}
@@ -307,6 +342,10 @@ export function TopicPanel(props: {
           <div className="topic-toggles">
             <label>
               <input type="checkbox" checked={o.tight} onChange={(e) => setO({ ...o, tight: e.target.checked })} /> {t.exportTight}
+            </label>
+            <label title={t.removeMusicHint}>
+              <input type="checkbox" checked={!!o.removeMusic} onChange={(e) => setO({ ...o, removeMusic: e.target.checked })} />{" "}
+              {t.removeMusic}
             </label>
             {props.hasCues && (
               <label>
@@ -351,6 +390,35 @@ export function TopicPanel(props: {
         )}
       </div>
       {player.element}
+      {studio && props.onExport && (
+        <ReelsStudio
+          title={props.title ?? ""}
+          path={props.path ?? null}
+          duration={duration()}
+          clips={clipsAll()}
+          silences={props.silences ?? []}
+          cuts={props.cuts ?? []}
+          levels={props.levels}
+          cues={props.cues}
+          words={props.words}
+          reel={props.reel ?? [15, 90]}
+          picked={picked}
+          onToggle={toggle}
+          onPickFitting={pickFitting}
+          onEdge={(key, base, edge, time) => setShift((cur) => ({ ...cur, [key]: edgeAt(base, cur[key], edge, time) }))}
+          titleOf={titleOf}
+          onTitle={(i, v) => setTitles((cur) => ({ ...cur, [i]: v }))}
+          o={o}
+          setO={setO}
+          hasCues={props.hasCues}
+          exportCount={sections.length}
+          packCount={packClips.length}
+          onExport={() => props.onExport!(sections, { ...o, names })}
+          onPack={exportPack}
+          onTimeline={() => props.onExport!(sections, { ...o, join: true, as: "timeline", marks: marks(), names })}
+          onClose={() => setStudio(false)}
+        />
+      )}
     </div>
   );
 }

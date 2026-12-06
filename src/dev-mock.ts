@@ -198,8 +198,30 @@ function fakeSilence(id: number) {
   );
 }
 
-/** تحليل المواضيع: نتيجة حقيقية من khama-bench على فيديو كلام (مختصرة) */
+/** تحليل المواضيع: نتيجة حقيقية من khama-bench على فيديو كلام (مختصرة)، وموجة صوت مصطنعة بوقفاتها */
 function fakeTopics(id: number) {
+  const markers: [number, number][] = [
+    [9.2, 10.4],
+    [24, 24.9],
+    [37.5, 39.1],
+    [51, 52.2],
+    [60.2, 63.4],
+    [74.3, 75],
+    [89.8, 91],
+    [104, 105.3],
+    [120.5, 121.6],
+    [137.8, 139.5],
+    [160.2, 161],
+    [180.4, 181.6],
+    [205.5, 206.4],
+    [231.9, 282],
+    [300.1, 302.9],
+  ];
+  const step = 0.1;
+  const envelope = Array.from({ length: 3200 }, (_, i) => {
+    const t = i * step;
+    return markers.some(([s, e]) => t >= s && t < e) ? -62 + Math.sin(i) * 2 : -20 + Math.sin(i / 3) * 5 + Math.sin(i / 17) * 3;
+  });
   emit("job-update", { id, state: "analyzing", percent: 40 });
   setTimeout(
     () =>
@@ -208,16 +230,14 @@ function fakeTopics(id: number) {
         state: "done",
         percent: 100,
         transcript: "captions",
-        levels: { noise: -63.8, speech: -18.3, threshold: -50.1, manual: false },
-        markers: [
-          [60.2, 63.4],
-          [120.5, 121.6],
-          [180.4, 181.6],
-          [300.1, 302.9],
-        ],
+        levels: { noise: -63.8, speech: -18.3, threshold: -50.1, manual: false, envelope, envStart: 0, envStep: step },
+        markers,
         cues: [
           { start: 0.2, end: 4, text: "what are seven tips for presenting on camera?" },
           { start: 4.2, end: 9, text: "let's find out." },
+          { start: 10.5, end: 23.8, text: "the first tip is about energy, because the camera takes away about half of it." },
+          { start: 25, end: 37.4, text: "so whatever you feel inside, show a little more of it on the outside." },
+          { start: 39.2, end: 50.8, text: "and that is why people who look calm on camera are actually pushing hard." },
           { start: 140, end: 179.9, text: "it's not supposed to be in the middle." },
           { start: 182, end: 230, text: "this does not look good, so move it." },
           { start: 282, end: 290, text: "أن العلاقة مع الذات قائمة على التزكية." },
@@ -419,7 +439,8 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
       return id;
     },
     unregisterCallback: (id: number) => callbacks.delete(id),
-    convertFileSrc: (p: string) => p,
+    // لتجربة المشغّل في المتصفح: localStorage["khama.mockMedia"] = "/test-results/studio-sample.mp4"
+    convertFileSrc: (p: string) => localStorage.getItem("khama.mockMedia") ?? p,
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
   };
   (window as unknown as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };

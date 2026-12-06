@@ -36,7 +36,8 @@ import { nextTheme } from "./theme";
 import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
-import { allCuts, removalCuts } from "./jobView";
+import { allCuts, packClips, removalCuts } from "./jobView";
+import { REELS_PACK } from "./studio";
 import { exportCues, fileStem, keptSource, savedSummary, toSrt, type Range } from "./reels";
 import type { ExportOptions } from "./components/TopicPanel";
 import { optionsFromMeta } from "./downloadPlan";
@@ -966,6 +967,35 @@ export default function App() {
     setTouring(true);
   }, [update, compact]);
 
+  // «باقة الريلز» من المحوّل (reelsPack): حين ينتهي التحليل في هذه الجلسة تُصدَّر كل المقاطع الصالحة مرة واحدة.
+  // finishedIds = انتهت أمامنا الآن، فبطاقة مكتملة من السجلّ عند الإقلاع لا تُصدَّر من جديد
+  const packed = useRef(new Set<number>());
+  const exportTopicsRef = useRef<((j: Job, sections: Range[], o: ExportOptions) => void) | null>(null);
+  useEffect(() => {
+    for (const j of jobs) {
+      const opts = j.convert?.options;
+      if (j.state !== "done" || !opts?.reelsPack || !j.topics || packed.current.has(j.id) || !finishedIds.current.has(j.id)) continue;
+      packed.current.add(j.id);
+      const clips = packClips(j, tRef.current.topicPart);
+      if (!clips.length) {
+        toast(tRef.current.reelsPackNone);
+        continue;
+      }
+      exportTopicsRef.current?.(
+        j,
+        clips.map((c) => c.range),
+        {
+          ...REELS_PACK,
+          subs: !!j.cues?.length,
+          // 0 = بلا حد (الجملة كاملة)، وفارغ = 4
+          maxWords: opts.lineWords === 0 ? null : (opts.lineWords ?? REELS_PACK.maxWords),
+          removeMusic: !!opts.removeMusic,
+          names: clips.map((c) => c.name),
+        },
+      );
+    }
+  }, [jobs, toast]);
+
   if (bootError)
     return (
       <div className="boot-error" role="alert" dir="auto">
@@ -1233,7 +1263,9 @@ ${navigator.userAgent}`).catch(() => {})
         .map((s, i) => [secs[i][1], s[0]] as Range)
         .filter(([a, b]) => b - a > 0.01);
       const cut = [...gaps, ...silence.map(([a, b]) => [Math.max(a, start), Math.min(b, end)] as Range).filter(([a, b]) => b - a > 0.01)];
-      const label = `${o.tight ? t.topicClipTight : t.topicClip} ${o.join ? "" : n + 1}`.trim();
+      const label = [`${o.tight ? t.topicClipTight : t.topicClip} ${o.join ? "" : n + 1}`.trim(), o.removeMusic ? t.removeMusic : ""]
+        .filter(Boolean)
+        .join(" · ");
       const convert: ConvertRequest = {
         inputs: [input],
         preset,
@@ -1245,6 +1277,7 @@ ${navigator.userAgent}`).catch(() => {})
           end,
           cut: cut.sort((a, b) => a[0] - b[0]),
           sidecarSrt: srt(secs),
+          removeMusic: !!o.removeMusic,
         },
       };
       const name = exportName(o, n);
@@ -1269,6 +1302,8 @@ ${navigator.userAgent}`).catch(() => {})
       }).catch(logError("exportTopics"));
     });
   };
+
+  exportTopicsRef.current = exportTopics;
 
   /** اسم ملف المقطع n من عناوين المواضيع (R3-U5). المدمج يأخذ العنوان إن كان واحدًا. فارغ = الاسم المعتاد */
   const exportName = (o: ExportOptions, n: number): string => {

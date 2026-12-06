@@ -5167,3 +5167,539 @@ details.extras > .extras-memory {
   margin: var(--s-1) 0 0;
   font-size: var(--fs-meta);
 }
+
+/* ======================= استوديو الريلز ======================= */
+/* الفيديو، وتحته تايم لاين على طريقة برامج المونتاج، والمقطع المختار وقائمة المقاطع جانبًا، والتصدير أسفل */
+body.studio-open {
+  overflow: hidden;
+}
+.studio {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+  animation: fade-in 0.18s ease-out;
+}
+.studio .kind-reel {
+  --kind: var(--ok);
+}
+.studio .kind-split {
+  --kind: var(--warn);
+}
+.studio .kind-no {
+  --kind: var(--danger);
+}
+.st-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.st-top h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-card);
+  font-weight: var(--fw-semi);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-top > .faint {
+  white-space: nowrap;
+}
+.st-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  font-size: var(--fs-meta);
+  cursor: help;
+}
+.st-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: var(--s-3);
+  min-height: 0;
+}
+.st-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--s-2);
+  min-height: 0;
+}
+.st-video {
+  position: relative;
+  min-height: 180px;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: #000;
+}
+.st-video video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  cursor: pointer;
+}
+.st-video.audio-only video {
+  opacity: 0;
+}
+.st-novideo {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  color: #fffa;
+  text-align: center;
+  pointer-events: none;
+}
+/* السطر كما سيظهر في الريل: عريض، أبيض، على خلفية داكنة تتبع الكلمات */
+.st-caption {
+  position: absolute;
+  inset-inline: 6%;
+  inset-block-end: 9%;
+  text-align: center;
+  pointer-events: none;
+}
+.st-caption span {
+  padding: 0.08em 0.45em;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: clamp(16px, 3.4vh, 34px);
+  font-weight: var(--fw-bold);
+  line-height: 1.55;
+  text-shadow: 0 2px 4px rgb(0 0 0 / 0.6);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.st-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.st-time {
+  margin-inline: var(--s-2);
+  font-variant-numeric: tabular-nums;
+}
+.st-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.st-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.st-info {
+  display: grid;
+  gap: var(--s-2);
+}
+.st-info-head,
+.st-info-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+}
+.st-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-1);
+  margin: 0;
+}
+.st-stats > div {
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.st-stats dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+}
+.st-stats dd {
+  margin: 0;
+  font-weight: var(--fw-semi);
+}
+.st-stats .cut dd {
+  color: var(--danger);
+}
+.st-stats .ok dd {
+  color: var(--ok);
+}
+.st-stats .warn dd {
+  color: var(--warn);
+}
+.st-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+.st-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.st-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding-inline-start: 4px;
+  border-radius: var(--r-sm);
+}
+.st-list li.part {
+  padding-inline-start: 22px;
+}
+.st-list li.sel {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.st-list-btn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.st-list-btn:hover {
+  background: var(--surface-2);
+}
+.st-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.st-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--kind);
+}
+
+/* ---- التايم لاين ---- */
+.st-timeline {
+  display: grid;
+  gap: var(--s-1);
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.st-zoom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+}
+.st-legend {
+  display: flex;
+  gap: var(--s-3);
+  margin-inline-start: auto;
+  font-size: var(--fs-meta);
+}
+.st-sw {
+  display: inline-block;
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.st-sw.sil {
+  background: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.st-sw.cut {
+  background: color-mix(in srgb, var(--danger) 65%, transparent);
+}
+.st-tl {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.st-labels {
+  border-inline-end: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.st-labels > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 6px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+}
+.st-scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.st-canvas {
+  position: relative;
+  min-width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.st-ruler {
+  position: relative;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.st-tick {
+  position: absolute;
+  inset-block: 0;
+  padding-left: 4px;
+  border-left: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 24px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.st-track {
+  position: relative;
+  border-bottom: 1px solid var(--border);
+}
+.st-track:last-of-type {
+  border-bottom: 0;
+}
+.st-clip {
+  position: absolute;
+  inset-block: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 3px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--kind) 70%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--kind) 18%, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.st-clip:hover {
+  background: color-mix(in srgb, var(--kind) 32%, var(--surface));
+}
+.st-clip.on {
+  background: color-mix(in srgb, var(--kind) 42%, var(--surface));
+}
+.st-clip.sel {
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.st-clip-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.st-clip-len {
+  flex: none;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.st-audio svg {
+  display: block;
+}
+.st-wave {
+  fill: var(--accent);
+  opacity: 0.6;
+}
+.st-sil {
+  fill: var(--warn);
+  opacity: 0.2;
+}
+.st-cut {
+  fill: var(--danger);
+  opacity: 0.5;
+}
+.st-sub {
+  position: absolute;
+  inset-block: 4px;
+  overflow: hidden;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  font-size: 11px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* المقطع المختار: شريط عبر كل المسارات، وحدّاه يُسحبان */
+.st-band {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  pointer-events: none;
+}
+.st-edge {
+  position: absolute;
+  inset-block: 0;
+  width: 16px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.st-edge.start {
+  left: -9px;
+}
+.st-edge.end {
+  right: -9px;
+}
+.st-edge::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 30px;
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+  transform: translate(-50%, -50%);
+}
+.st-edge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.st-head {
+  position: absolute;
+  inset-block: 0;
+  z-index: 3;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.st-head::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  border: 6px solid transparent;
+  border-top-color: var(--text);
+  transform: translateX(-50%);
+}
+
+/* ---- التصدير ---- */
+.st-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.st-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-3);
+}
+.st-opts .pick {
+  min-width: 0;
+}
+.st-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.line-words-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.line-words .input {
+  width: 64px;
+  text-align: center;
+}
+@media (max-width: 900px) {
+  /* الصفوف بطول محتواها والنافذة تُمرَّر: بـ auto كانت تنضغط لارتفاع النافذة (min-height: 0) فيتراكب التايم لاين والقائمة */
+  .studio {
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
+    overflow: auto;
+    padding: var(--s-2);
+  }
+  /* عمود واحد: الفيديو ثم التايم لاين تحته مباشرة، ثم المقطع المختار والقائمة، ثم التصدير */
+  .st-main {
+    display: contents;
+  }
+  .st-timeline {
+    order: 1;
+  }
+  .st-side {
+    order: 2;
+  }
+  .st-export {
+    order: 3;
+  }
+  .st-stage {
+    grid-template-rows: max-content max-content;
+  }
+  .st-video {
+    aspect-ratio: 16 / 9;
+  }
+  .st-side {
+    overflow: visible;
+  }
+  .st-keys {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio {
+    animation: none;
+  }
+}

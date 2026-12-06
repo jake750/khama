@@ -19,6 +19,7 @@ const paths = {
   convert: "M4 9h13l-4-4M20 15H7l4 4",
   scissors: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM8.1 8.1 20 20M8.1 15.9 20 4",
   plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
   chevron: "m6 9 6 6 6-6",
   file: "M14 3H6v18h12V7l-4-4Zm0 0v4h4",
   chip: "M7 7h10v10H7zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4",

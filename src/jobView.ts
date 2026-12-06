@@ -1,7 +1,8 @@
 import type { SourceFile } from "./components/ConvertView";
 import type { Job, TopicRow } from "./components/JobCard";
 import { keptLengthOf, planTopic, type Range, type TopicPlan } from "./reels";
-import { REEL_MAX, REEL_MIN, silenceCuts, topicRows } from "./topics";
+import { fittingKeys } from "./studio";
+import { REEL_MAX, REEL_MIN, selectedClips, silenceCuts, topicRows } from "./topics";
 
 /** ما تعرضه البطاقة محسوبًا من مهمتها: فترات الحذف والمدد، وصفوف المواضيع وأجزاؤها */
 
@@ -80,3 +81,10 @@ export const topicsView = perJob((j): TopicsView | null => {
     partLength: (r) => kept(r[0], r[1]),
   };
 });
+
+/** مقاطع «باقة الريلز» لمهمة تحليل: كل ما يصلح ريلًا (موضوعًا كاملًا أو أجزاءه) بأسمائه، بالترتيب */
+export function packClips(j: Job, part: (n: number) => string): { range: Range; name: string }[] {
+  const view = topicsView(j);
+  if (!view) return [];
+  return selectedClips(view.rows, view.plans, fittingKeys(view.plans), undefined, (i) => view.rows[i]?.title ?? "", part);
+}

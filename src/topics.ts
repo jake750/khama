@@ -91,6 +91,11 @@ export function nudged(base: Range, d: Range | undefined, edge: 0 | 1, by: numbe
   return [s - base[0], e - base[1]];
 }
 
+/** يضع حدًّا واحدًا (0 البداية، 1 النهاية) عند الوقت `t` (سحب الحد على التايم لاين)، بقيود nudged نفسها */
+export function edgeAt(base: Range, d: Range | undefined, edge: 0 | 1, t: number): Range {
+  return nudged(base, d, edge, t - adjusted(base, d)[edge]);
+}
+
 /**
  * المقاطع المختارة بالترتيب: موضوع كامل أو أجزاء منه (لا يجتمعان في موضوع واحد)، بحدودها بعد التعديل
  * `at`، واسم كل منها: عنوان الموضوع، و«عنوانه · جزء n» للجزء (R3-U5)

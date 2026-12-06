@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppError, ConvertRequest, Cue, DownloadRequest, Word, JobState, JobUpdate, Retry, SilenceLevels, Topic } from "../api";
 import type { Range, TopicPlan } from "../reels";
 import { LevelsLine, TopicPanel, type ExportOptions } from "./TopicPanel";
@@ -227,6 +227,9 @@ export function JobCard(props: {
   // R3-V2: لحظة الاكتمال تُرى مرة واحدة: فقط إن عاشت البطاقة الانتقال إلى «اكتمل» أمام المستخدم،
   // لا حين تُرسم مكتملة من جديد بعد الرجوع إلى التبويب
   const [bornDone] = useState(j.state === "done");
+  // نسخة واحدة لكل نتيجة: جديدة في كل رسم كانت تعيد رسم موجة الاستوديو مع كل سحب لحد مقطع
+  const silenceOpts = j.convert?.options;
+  const topicCuts = useMemo(() => removedSilences(j.markers, silenceOpts), [j.markers, silenceOpts]);
   const celebrate = j.state === "done" && !bornDone;
   // الأفعال الثانوية في «⋯»، والظاهر: إظهار، وإلغاء أو إعادة (D-25)
   const extra: MenuItem[] = [];
@@ -338,7 +341,11 @@ export function JobCard(props: {
             onExport={props.onExportTopics}
             onCopyTopics={props.onCopyTopics}
             path={j.convert?.inputs[0] && !/^https?:\/\//.test(j.convert.inputs[0]) ? j.convert.inputs[0] : null}
-            cuts={removedSilences(j.markers, j.convert?.options)}
+            cuts={topicCuts}
+            silences={j.markers}
+            words={j.words}
+            reel={props.reelRange}
+            title={j.title}
           />
         )}
 

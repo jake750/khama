@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjusted, nudged, removedSilences, selectedClips, silenceCuts, topicMarkers, topicRows, topicsText } from "./topics";
+import { adjusted, edgeAt, nudged, removedSilences, selectedClips, silenceCuts, topicMarkers, topicRows, topicsText } from "./topics";
 
 const topics = [
   { start: 0, end: 40, title: "a · b", text: "first" },
@@ -78,6 +78,17 @@ describe("تحليل المواضيع", () => {
     expect(adjusted(base, d)).toEqual([2, 2.5]);
     for (let n = 0; n < 10; n++) d = nudged(base, d, 1, -0.5);
     expect(adjusted(base, d)).toEqual([2, 2.5]);
+  });
+
+  it("يضع الحد حيث سُحب على التايم لاين، بالقيود نفسها", () => {
+    const base: [number, number] = [10, 40];
+    let d = edgeAt(base, undefined, 0, 12.3);
+    expect(adjusted(base, d)).toEqual([12.3, 40]);
+    d = edgeAt(base, d, 1, 35);
+    expect(adjusted(base, d)).toEqual([12.3, 35]);
+    // لا يتجاوز الحد الآخر، ولا يقل عن صفر
+    expect(adjusted(base, edgeAt(base, d, 0, 50))).toEqual([34.5, 35]);
+    expect(adjusted(base, edgeAt(base, d, 0, -3))).toEqual([0, 35]);
   });
 
   it("يسمّي المقاطع المختارة بعناوينها بعد التعديل (R3-U5)", () => {
