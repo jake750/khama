@@ -15,6 +15,11 @@
 //!   khama-bench silence <audio|video> [--opts '<ConvertOptions json>']
 //!       Finds the silences as the "Find silences" preset does. Prints JSON {threshold_db, count, silences}.
 //!
+//!   khama-bench clip <video> <out.mp4> [--opts '<ConvertOptions json>'] [--auto-cuts] [--preset id] [--ai <dir>]
+//!       Exports one clip the way the app does: the voice is separated first when removeMusic is set,
+//!       then the converter plan runs (edit_h264 by default). --auto-cuts finds the silences in
+//!       [start, end] and removes them with 0.15 s kept on each side. Prints JSON timings and lengths.
+//!
 //! FFmpeg: --ffmpeg <path>, else $KHAMA_FFMPEG, else src-tauri/binaries/ffmpeg/bin.
 
 use std::{path::PathBuf, process::Command, sync::atomic::AtomicBool, time::Instant};
@@ -51,11 +56,13 @@ fn main() {
         Some("separate") => separate_cmd(ff, args.split_off(1)),
         Some("topics") => topics_cmd(ff, args.split_off(1)),
         Some("silence") => silence_cmd(ff, args.split_off(1)),
+        Some("clip") => clip_cmd(ff, args.split_off(1)),
         _ => {
             eprintln!("usage: khama-bench scenes <video> [--params json] [--grid file.json] [--dump d.csv]");
             eprintln!("       khama-bench topics <video> <subs> [--opts json]");
             eprintln!("       khama-bench silence <audio|video> [--opts json]");
             eprintln!("       khama-bench separate <audio> [--voice v.wav] [--music m.wav] [--opts json] [--ai dir]");
+            eprintln!("       khama-bench clip <video> <out> [--opts json] [--auto-cuts] [--preset id] [--ai dir]");
             std::process::exit(2);
         }
     }
@@ -220,5 +227,108 @@ fn silence_cmd(ff: PathBuf, mut args: Vec<String>) {
     println!(
         "{}",
         json!({ "threshold_db": threshold, "levels": levels, "count": silences.len(), "silent_seconds": total, "ms": t0.elapsed().as_millis() as u64, "silences": silences })
+    );
+}
+
+fn ai_dir(args: &mut Vec<String>) -> PathBuf {
+    take(args, "--ai").map(PathBuf::from).unwrap_or_else(|| {
+        PathBuf::from(std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA"))
+            .join("com.jake750.khama")
+            .join("ai")
+    })
+}
+
+/// ffprobe بجانب ffmpeg، ومعلومات الملف كما يقرؤها التطبيق
+fn probe(ff: &std::path::Path, input: &std::path::Path) -> khama_lib::clip_bench::MediaInfo {
+    let fp = ff.with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
+    let out = Command::new(fp)
+        .args(["-v", "error", "-show_format", "-show_streams", "-of", "json"])
+        .arg(input)
+        .output()
+        .expect("ffprobe");
+    let j: serde_json::Value = serde_json::from_slice(&out.stdout).expect("ffprobe json");
+    let size = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
+    khama_lib::clip_bench::parse_probe(input, size, &j)
+}
+
+fn clip_cmd(ff: PathBuf, mut args: Vec<String>) {
+    use khama_lib::clip_bench::*;
+    use khama_lib::separate::{self, Keep};
+    use std::sync::atomic::AtomicU64;
+    let mut o: ConvertOptions = take(&mut args, "--opts")
+        .map(|j| serde_json::from_str(&j).expect("opts json"))
+        .unwrap_or_default();
+    let preset_id = take(&mut args, "--preset").unwrap_or_else(|| "edit_h264".into());
+    let ai = ai_dir(&mut args);
+    let auto_cuts = args.iter().position(|a| a == "--auto-cuts").map(|i| args.remove(i)).is_some();
+    let input = PathBuf::from(args.first().expect("video path"));
+    let output = PathBuf::from(args.get(1).expect("output path"));
+    let info = probe(&ff, &input);
+    let (lo, hi) = (o.start.unwrap_or(0.0), o.end.or(info.duration).unwrap_or(0.0));
+    let t0 = Instant::now();
+    if auto_cuts {
+        // مثل silenceCuts في الواجهة: يبقى 0.15 ث بعد الكلام وقبله
+        let (runs, _, _) = silences_of(&ff, &input.to_string_lossy(), &khama_lib::topics_bench::ConvertOptions::default());
+        o.cut = runs
+            .iter()
+            .map(|[s, e]| [s.max(lo) + 0.15, e.min(hi) - 0.15])
+            .filter(|[s, e]| e - s > 0.01)
+            .collect();
+    }
+    let detect_s = t0.elapsed().as_secs_f64();
+    let p = preset(&preset_id).expect("preset");
+    let work = std::env::temp_dir().join(format!("khama-clip-{}", std::process::id()));
+    std::fs::create_dir_all(&work).expect("work dir");
+    let mut sep_s = 0.0;
+    if wants_voice_only(&p, &o, std::slice::from_ref(&info)) {
+        let m = separate::sep_model("voice");
+        let lib = ai.join(if cfg!(windows) {
+            "onnxruntime.dll"
+        } else if cfg!(target_os = "macos") {
+            "libonnxruntime.dylib"
+        } else {
+            "libonnxruntime.so"
+        });
+        let wav = work.join("stem.wav");
+        let t = Instant::now();
+        let ok = separate::separate_blocking(
+            &ff,
+            &lib,
+            m,
+            &ai.join(m.file_name()),
+            &input,
+            o.start,
+            o.end,
+            Keep::Voice,
+            &wav,
+            &AtomicU64::new(0),
+            &AtomicBool::new(false),
+        )
+        .unwrap_or_else(|e| panic!("separation failed: {e:?}"));
+        assert!(ok, "separation canceled");
+        sep_s = t.elapsed().as_secs_f64();
+        o.replace_audio = Some(wav.to_string_lossy().into_owned());
+    }
+    let plan = build_plan(&p, &o, std::slice::from_ref(&info), &[], &output, None).expect("plan");
+    let t = Instant::now();
+    let st = Command::new(&ff)
+        .args(&plan.args)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("ffmpeg");
+    assert!(st.success(), "ffmpeg failed: {}", plan.args.join(" "));
+    let enc_s = t.elapsed().as_secs_f64();
+    let _ = std::fs::remove_dir_all(&work);
+    let got = probe(&ff, &output);
+    let removed: f64 = o.cut.iter().map(|[s, e]| e.min(hi) - s.max(lo)).filter(|d| *d > 0.0).sum();
+    println!(
+        "{}",
+        json!({
+            "range": [lo, hi], "cuts": o.cut.len(), "removed": removed, "expected": hi - lo - removed,
+            "plan_duration": plan.duration, "got": got.duration,
+            "video": got.video.is_some(), "audio_tracks": got.audio.len(),
+            "detect_seconds": detect_s, "separate_seconds": sep_s, "encode_seconds": enc_s,
+            "voice_only": o.replace_audio.is_some(), "args": plan.args.join(" ")
+        })
     );
 }

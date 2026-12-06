@@ -19,6 +19,10 @@ pub mod topics_bench {
     pub use crate::convert::{ConvertOptions, SegParams, Topic, clean_cues, detect_args, gaps_as_silences, parse_markers, topics_from};
     pub use crate::srt::parse as parse_subs;
 }
+/// لأمر khama-bench clip: تصدير مقطع بخطة المحوّل نفسها
+pub mod clip_bench {
+    pub use crate::convert::{ConvertOptions, MediaInfo, build_plan, parse_probe, preset, wants_voice_only};
+}
 mod analysis_cache;
 mod settings;
 mod srt;
