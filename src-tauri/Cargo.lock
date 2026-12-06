@@ -2315,7 +2315,7 @@ dependencies = [
 
 [[package]]
 name = "khama"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "base64 0.23.1",
  "chardetng",
