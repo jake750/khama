@@ -5445,6 +5445,9 @@ body.studio-open {
 .st-sw.cut {
   background: color-mix(in srgb, var(--danger) 65%, transparent);
 }
+.st-sw.kept {
+  background: color-mix(in srgb, var(--ok) 55%, transparent);
+}
 .st-tl {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
@@ -5560,6 +5563,71 @@ body.studio-open {
 .st-cut {
   fill: var(--danger);
   opacity: 0.5;
+}
+.st-sil.kept {
+  fill: var(--ok);
+  opacity: 0.3;
+}
+/* الوقفة المختارة: إطار حولها، ومقبضان لحدّي ما يُحذف منها */
+.st-pause-sel {
+  position: absolute;
+  inset-block: 0;
+  border: 2px solid var(--warn);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.st-pause-sel.kept {
+  border-color: var(--ok);
+}
+.st-pause-edge {
+  position: absolute;
+  inset-block: 2px;
+  z-index: 1;
+  width: 14px;
+  translate: -50% 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.st-pause-edge::after {
+  content: "";
+  position: absolute;
+  inset: 6px 4px;
+  border-radius: 3px;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.st-pause-edge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.st-pausebar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding-block: 2px;
+  padding-inline: var(--s-2) 4px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+.st-pausebar.kept {
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+  background: color-mix(in srgb, var(--ok) 10%, var(--surface));
+}
+.st-pause-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-height: 30px;
+  font-size: var(--fs-meta);
+}
+.st-pauses li.kept .st-pause-row b {
+  color: var(--ok);
 }
 .st-sub {
   position: absolute;

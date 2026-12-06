@@ -10,12 +10,14 @@ export function Pick<T extends string | number | null>(props: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
+  /** شرح يظهر عند الوقوف على الاختيار */
+  title?: string;
 }) {
   const idx = props.options.findIndex((o) => o.value === props.value);
   // أزرار مجزّأة لخيارات قصيرة فقط: نصوص طويلة (مثل «−14 LUFS · YouTube») تلتفّ في عمود ضيق وتصير كومة
   if (props.options.length <= 5 && props.options.every((o) => o.label.length <= LONG)) {
     return (
-      <div className="pick">
+      <div className="pick" title={props.title}>
         <span className="field-label">{props.label}</span>
         <Segmented<string>
           label={props.label}
@@ -27,7 +29,7 @@ export function Pick<T extends string | number | null>(props: {
     );
   }
   return (
-    <div className="pick">
+    <div className="pick" title={props.title}>
       <span className="field-label">{props.label}</span>
       <Select
         label={props.label}

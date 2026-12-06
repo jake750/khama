@@ -8,6 +8,10 @@ import {
   editableWords,
   fittingKeys,
   lineSpans,
+  movePauseEdge,
+  pauseState,
+  pausesIn,
+  withPause,
   outToSrc,
   parseLineWords,
   rulerStep,
@@ -221,5 +225,43 @@ describe("editing a subtitle line", () => {
     const cues: Cue[] = [{ start: 0, end: 2, text: "أهلا بكم" }];
     expect(editableWords(cues, []).map((w) => w.w)).toEqual(["أهلا", "بكم"]);
     expect(editableWords(cues, words)).toBe(words);
+  });
+});
+
+describe("editing one pause", () => {
+  const pads: [number, number] = [0.15, 0.15];
+  const sil: [number, number] = [10, 12];
+  it("tells the state of a pause: by the margins, kept, or the user's cut", () => {
+    expect(pauseState(sil, null, pads)).toMatchObject({ kind: "auto", cut: [10.15, 11.85], key: "10.000" });
+    expect(pauseState(sil, { "10.000": null }, pads)).toMatchObject({ kind: "kept", cut: null, removed: 0 });
+    const custom = pauseState(sil, { "10.000": [10.5, 11] }, pads);
+    expect(custom).toMatchObject({ kind: "custom", cut: [10.5, 11], auto: [10.15, 11.85] });
+    expect(custom.removed).toBeCloseTo(0.5, 5);
+  });
+  it("moves an edge inside the pause and keeps a minimum length", () => {
+    expect(movePauseEdge(sil, [10.15, 11.85], 0, 9)).toEqual([10, 11.85]);
+    const short = movePauseEdge(sil, [10.15, 11.85], 1, 10.1);
+    expect(short[0]).toBe(10.15);
+    expect(short[1]).toBeCloseTo(10.2, 6);
+    expect(movePauseEdge(sil, [10.15, 11.85], 1, 11.5)).toEqual([10.15, 11.5]);
+  });
+  it("stores only what differs from the margins, and clears to null", () => {
+    expect(withPause(null, sil, null, pads)).toEqual({ "10.000": null });
+    expect(withPause({ "10.000": null }, sil, undefined, pads)).toBeNull();
+    expect(withPause({ "20.000": null }, sil, [10.15, 11.85], pads)).toEqual({ "20.000": null });
+    expect(withPause(null, sil, [10.4, 11.85], pads)).toEqual({ "10.000": [10.4, 11.85] });
+  });
+  it("lists the pauses that touch a clip", () => {
+    expect(
+      pausesIn(
+        [10, 20],
+        [
+          [5, 9],
+          [9, 10.5],
+          [15, 16],
+          [20, 21],
+        ],
+      ),
+    ).toEqual([1, 2]);
   });
 });

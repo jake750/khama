@@ -2,7 +2,20 @@
 // المقاطع والصمت والترجمة كلها بثواني المصدر؛ «الناتج» = المقطع بعد حذف الصمت منه (كما يُصدَّر).
 
 import type { TopicRow } from "./components/JobCard";
-import { estimateWords, keptLength, trimToSilences, type Cue, type Range, type TopicKind, type TopicPlan, type Word } from "./reels";
+import {
+  AUTO_SECS,
+  estimateWords,
+  keptLength,
+  silenceCuts,
+  silenceKey,
+  trimToSilences,
+  type Cue,
+  type Range,
+  type SilenceEdits,
+  type TopicKind,
+  type TopicPlan,
+  type Word,
+} from "./reels";
 
 /** قطع المصدر المحفوظة بموضعها في الناتج (من reels.timeline) */
 export type Piece = { src: Range; at: number };
@@ -149,8 +162,73 @@ export function parseLineWords(text: string): number | null {
   return Number.isFinite(n) && n > 0 ? Math.min(30, n) : null;
 }
 
-/** باقة الريلز: ما يصلح كله، ملف لكل مقطع، بدون صمت، مع SRT بـ 4 كلمات في السطر، بصيغة المونتاج */
-export const REELS_PACK = { join: false, tight: true, subs: true, maxWords: 4, maxSecs: 3.5 } as const;
+/**
+ * باقة الريلز: ما يصلح كله، ملف لكل مقطع، بدون صمت، مع SRT بـ 4 كلمات في السطر ومدة تلقائية
+ * (السطر ينتهي حين يسكت المتكلم)، بصيغة المونتاج
+ */
+export const REELS_PACK = { join: false, tight: true, subs: true, maxWords: 4, maxSecs: AUTO_SECS } as const;
+
+// ======================= تعديل وقفة بعينها =======================
+
+/** حال وقفة: ما يُحذف منها الآن، ومن أين جاء (الهامشان المعتادان، أو تبقى، أو ما اختاره المستخدم) */
+export interface PauseState {
+  key: string;
+  sil: Range;
+  /** ما يُحذف منها، أو null إن بقيت كلها */
+  cut: Range | null;
+  /** ما يُحذف بالهامشين المعتادين (للرجوع إليه) */
+  auto: Range | null;
+  kind: "auto" | "kept" | "custom";
+  removed: number;
+}
+
+export function pauseState(sil: Range, edits: SilenceEdits | null | undefined, [after, before]: [number, number]): PauseState {
+  const key = silenceKey(sil);
+  const auto = silenceCuts([sil], after, 0, Infinity, before)[0] ?? null;
+  const edited = !!edits && key in edits;
+  const raw = edited ? edits![key] : auto;
+  const cut = raw ? ([Math.max(raw[0], sil[0]), Math.min(raw[1], sil[1])] as Range) : null;
+  const kind = !edited ? "auto" : cut ? "custom" : "kept";
+  return { key, sil, cut, auto, kind, removed: cut ? Math.max(0, cut[1] - cut[0]) : 0 };
+}
+
+/** ثوانٍ بكسر واحد للعرض («1.6 ث») */
+export const tenths = (v: number) => Math.round(v * 10) / 10;
+
+/** الوقفات التي تتقاطع مع المدى (بأرقامها في القائمة) */
+export function pausesIn([start, end]: Range, silences: Range[]): number[] {
+  const out: number[] = [];
+  silences.forEach(([s, e], i) => e > start && s < end && out.push(i));
+  return out;
+}
+
+/** أقصر ما يُحذف من وقفة بالسحب (ث) */
+const MIN_PAUSE_CUT = 0.05;
+
+/** يحرّك حد ما يُحذف من وقفة (0 البداية، 1 النهاية) إلى t، داخل الوقفة وبطول أدنى */
+export function movePauseEdge(sil: Range, cut: Range, edge: 0 | 1, t: number): Range {
+  if (edge === 0) return [Math.min(Math.max(t, sil[0]), cut[1] - MIN_PAUSE_CUT), cut[1]];
+  return [cut[0], Math.max(Math.min(t, sil[1]), cut[0] + MIN_PAUSE_CUT)];
+}
+
+/**
+ * تعديلات الوقفات بعد تغيير وقفة: `cut` ما يُحذف منها، وnull = تبقى، وundefined = الهامشان المعتادان.
+ * ما يساوي المعتاد لا يُحفظ تعديلًا، والقائمة الفارغة null
+ */
+export function withPause(
+  edits: SilenceEdits | null | undefined,
+  sil: Range,
+  cut: Range | null | undefined,
+  pads: [number, number],
+): SilenceEdits | null {
+  const key = silenceKey(sil);
+  const next: SilenceEdits = { ...edits };
+  const auto = pauseState(sil, null, pads).auto;
+  const same = cut && auto && Math.abs(cut[0] - auto[0]) < 1e-3 && Math.abs(cut[1] - auto[1]) < 1e-3;
+  if (cut === undefined || same) delete next[key];
+  else next[key] = cut;
+  return Object.keys(next).length ? next : null;
+}
 
 // ======================= تعديل نص الترجمة =======================
 

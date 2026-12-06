@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_SECS,
+  editedCuts,
+  silenceKey,
   exportCues,
   fileStem,
   keptLength,
@@ -280,5 +283,65 @@ describe("timeline export (R3-F10)", () => {
       [10, 20],
     ]);
     expect(scenePieces([], 0, 8)).toEqual([[0, 8]]);
+  });
+});
+
+describe("line length: auto", () => {
+  // جملتان بينهما وقفة 0.8 ث، والثانية كلام متصل طويل بلا وقفة
+  const w = (t: string, start: number, end: number, last?: boolean) => ({ w: t, start, end, last });
+  const words = [
+    w("قال", 0, 0.4),
+    w("النبي", 0.4, 1),
+    w("صلى", 1, 1.3),
+    w("الله", 1.3, 1.6, true),
+    w("عليه", 2.4, 2.8),
+    w("وسلم", 2.8, 3.4),
+    w("إنما", 3.4, 3.9),
+    w("الأعمال", 3.9, 4.6),
+    w("بالنيات", 4.6, 5.4),
+    w("وإنما", 5.4, 5.9),
+    w("لكل", 5.9, 6.2),
+    w("امرئ", 6.2, 6.8, true),
+  ];
+  it("ends a line when the speaker stops, with nothing kept after", () => {
+    const out = wordsToLines(words, { maxWords: 4, maxSecs: AUTO_SECS });
+    expect(out[0]).toMatchObject({ start: 0, end: 1.6, text: "قال النبي صلى الله" });
+    // بلا «تلقائي» يبقى السطر 0.25 ث بعد الكلام
+    expect(wordsToLines(words, { maxWords: 4, maxSecs: null })[0].end).toBe(1.85);
+  });
+  it("has no time cap: continuous speech breaks only by words, and lines touch", () => {
+    const out = wordsToLines(words, { maxWords: 4, maxSecs: AUTO_SECS });
+    expect(out.map((c) => c.text)).toEqual(["قال النبي صلى الله", "عليه وسلم إنما الأعمال", "بالنيات وإنما لكل امرئ"]);
+    expect(out[1].end).toBe(out[2].start);
+    // بحد 3 ث كان الكلام نفسه يُقسَّم بالوقت
+    expect(wordsToLines(words, { maxWords: 4, maxSecs: 2 }).length).toBeGreaterThan(3);
+  });
+  it("uses the speech, not the written sentence, even with no word limit", () => {
+    const cues = [{ start: 0, end: 3, text: "أهلا بكم جميعا" }];
+    const out = exportCues(cues, [[0, 10]], [], { maxWords: null, maxSecs: AUTO_SECS }, [
+      w("أهلا", 0, 0.5),
+      w("بكم", 0.5, 0.9),
+      w("جميعا", 0.9, 1.5, true),
+    ]);
+    expect(out).toEqual([{ start: 0, end: 1.5, text: "أهلا بكم جميعا" }]);
+  });
+});
+
+describe("edited cuts", () => {
+  const silences: [number, number][] = [
+    [10, 12],
+    [20, 21],
+    [30, 33],
+  ];
+  it("keeps a pause, cuts what the user chose in another, and the rest by the margins", () => {
+    const cuts = editedCuts(silences, 0.15, 0.15, { [silenceKey([20, 21])]: null, [silenceKey([30, 33])]: [30.5, 32] });
+    expect(cuts).toEqual([
+      [10.15, 11.85],
+      [30.5, 32],
+    ]);
+  });
+  it("keeps the user's cut inside its pause, and is the plain cuts with no edits", () => {
+    expect(editedCuts([[10, 12]], 0.15, 0.15, { [silenceKey([10, 12])]: [9, 13] })).toEqual([[10, 12]]);
+    expect(editedCuts(silences, 0.15, 0.15, {})).toEqual(editedCuts(silences, 0.15, 0.15, null));
   });
 });

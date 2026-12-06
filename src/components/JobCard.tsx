@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppError, ConvertRequest, Cue, DownloadRequest, Word, JobState, JobUpdate, Retry, SilenceLevels, Topic } from "../api";
-import type { Range, TopicPlan } from "../reels";
+import type { Range, SilenceEdits, TopicPlan } from "../reels";
 import { LevelsLine, TopicPanel, type ExportOptions } from "./TopicPanel";
 import { SceneExport, SilenceView } from "./SilenceView";
-import { removedSilences } from "../topics";
+import { removedSilences, silencePads } from "../topics";
 import { formatDuration, formatEta, formatSpeed, formatTimecode } from "../format";
 import { errorText, numLocale, useI18n, type Dict } from "../i18n";
 import { ErrorBox, type ErrorFix } from "./ErrorBox";
@@ -41,6 +41,8 @@ export interface Job {
   words?: Word[];
   /** نص الترجمة بعد تعديله باليد في الاستوديو: يحلّ محلّ words في الأسطر والتصدير (wordsOf) */
   editedWords?: Word[];
+  /** وقفات عدّلها المستخدم في الاستوديو (تبقى، أو يُحذف منها غير المعتاد): تدخل كل حساب للحذف (allCuts) */
+  silenceEdits?: SilenceEdits;
   /** تحويل بدأ من بطاقة تنزيل (تحليل المواضيع): يظهر في قائمة التنزيلات */
   inDownloads?: boolean;
   /** صورة الفيديو (من المعاينة) */
@@ -187,6 +189,8 @@ export function JobCard(props: {
   onExportTopics?: (sections: Range[], o: ExportOptions) => void;
   /** يحفظ نص الترجمة المعدّل (null = النص الأصلي) */
   onEditWords?: (words: Word[] | null) => void;
+  /** يحفظ تعديلات الوقفات (null = كلها بالهامشين المعتادين) */
+  onEditSilences?: (edits: SilenceEdits | null) => void;
   /** بطاقة تنزيل مكتمل: حلّل مواضيعه */
   onFindTopics?: () => void;
   /** زر الإصلاح المقترح للخطأ (تحديث yt-dlp ثم إعادة، أو الكوكيز) (R2-2) */
@@ -233,7 +237,8 @@ export function JobCard(props: {
   const [bornDone] = useState(j.state === "done");
   // نسخة واحدة لكل نتيجة: جديدة في كل رسم كانت تعيد رسم موجة الاستوديو مع كل سحب لحد مقطع
   const silenceOpts = j.convert?.options;
-  const topicCuts = useMemo(() => removedSilences(j.markers, silenceOpts), [j.markers, silenceOpts]);
+  const topicCuts = useMemo(() => removedSilences(j.markers, silenceOpts, j.silenceEdits), [j.markers, silenceOpts, j.silenceEdits]);
+  const pads = useMemo(() => silencePads(silenceOpts), [silenceOpts]);
   const celebrate = j.state === "done" && !bornDone;
   // الأفعال الثانوية في «⋯»، والظاهر: إظهار، وإلغاء أو إعادة (D-25)
   const extra: MenuItem[] = [];
@@ -350,6 +355,9 @@ export function JobCard(props: {
             words={j.editedWords ?? j.words}
             edited={!!j.editedWords}
             onWords={props.onEditWords}
+            silenceEdits={j.silenceEdits}
+            onSilenceEdits={props.onEditSilences}
+            pads={pads}
             reel={props.reelRange}
             title={j.title}
           />

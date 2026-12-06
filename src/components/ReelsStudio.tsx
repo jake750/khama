@@ -15,7 +15,7 @@ import { api, type Cue, type SilenceLevels, type Word } from "../api";
 import { formatDuration, formatTimecode } from "../format";
 import { useI18n } from "../i18n";
 import { isMobile } from "../platform";
-import { exportCues, timeline, type Range } from "../reels";
+import { AUTO_SECS, exportCues, silenceKey, timeline, type Range, type SilenceEdits } from "../reels";
 import {
   clipStats,
   cueAt,
@@ -23,11 +23,17 @@ import {
   editableWords,
   lineSpans,
   lineText,
+  movePauseEdge,
+  pauseState,
+  pausesIn,
   rulerStep,
   rulerTicks,
   snapTime,
   srcToOut,
+  tenths,
+  withPause,
   zoomLimits,
+  type PauseState,
   type StudioClip,
 } from "../studio";
 import { Icon } from "./Icon";
@@ -35,6 +41,7 @@ import { LineWords } from "./LineWords";
 import { Pick } from "./Pick";
 import { Segmented } from "./Segmented";
 import { StudioLines } from "./StudioLines";
+import { StudioPauses } from "./StudioPauses";
 import type { ExportOptions } from "./TopicPanel";
 
 /** ارتفاع كل مسار على التايم لاين (بكسل) */
@@ -58,6 +65,10 @@ export interface StudioProps {
   /** نص الترجمة عُدّل باليد، وحفظ تعديله (الكلمات الجديدة، أو null للنص الأصلي). بدونه لا يُعدَّل النص */
   edited?: boolean;
   onWords?: (words: Word[] | null) => void;
+  /** وقفات عدّلها المستخدم، وحفظها (null = كلها بالهامشين)، والهامشان المعتادان [بعد الكلام، قبله]. بدون الحفظ لا تُعدَّل */
+  silenceEdits?: SilenceEdits;
+  onSilenceEdits?: (edits: SilenceEdits | null) => void;
+  pads: [number, number];
   /** مدة الريل (بعد حذف الصمت) */
   reel: [number, number];
   picked: Set<string>;
@@ -163,38 +174,100 @@ const ClipTrack = memo(function ClipTrack(p: {
 });
 
 /** الصوت: الموجة (مرآة حول المنتصف، من −80 dB إلى 0 dB)، والصمت المكتشف، وما يُحذف منه */
+/** مقبضا ما يُحذف من الوقفة المختارة: السحب، والأسهم عليهما */
+export interface PauseEdgeActs {
+  down: (e: RPointerEvent<HTMLSpanElement>) => void;
+  move: (e: RPointerEvent<HTMLSpanElement>) => void;
+  up: () => void;
+  key: (e: ReactKeyboardEvent<HTMLSpanElement>) => void;
+}
+
 const AudioTrack = memo(function AudioTrack(p: {
   levels?: SilenceLevels;
   silences: Range[];
   cuts: Range[];
+  edits?: SilenceEdits | null;
   pps: number;
   width: number;
+  /** الوقفة المختارة، ومقبضا ما يُحذف منها */
+  pause?: PauseState | null;
+  edgeActs?: PauseEdgeActs;
+  labels?: { start: string; end: string; hint: string };
   onSeek: (clientX: number) => void;
+  onDouble?: (clientX: number) => void;
 }) {
   const H = TRACK.audio;
   const mid = H / 2;
   const lv = p.levels;
-  let wave: string | null = null;
-  if (lv?.envelope?.length && lv.envStep) {
+  // الموجة لا تتغيّر مع اختيار وقفة أو سحب مقبضها
+  const wave = useMemo(() => {
+    if (!lv?.envelope?.length || !lv.envStep) return null;
     const x0 = lv.envStart ?? 0;
     const step = lv.envStep;
     const amp = (db: number) => ((clamp(db, -80, 0) + 80) / 80) * (mid - 2);
     const x = (i: number) => ((x0 + i * step) * p.pps).toFixed(1);
     const top = lv.envelope.map((db, i) => `${x(i)},${(mid - amp(db)).toFixed(1)}`);
     const bottom = lv.envelope.map((db, i) => `${x(i)},${(mid + amp(db)).toFixed(1)}`).reverse();
-    wave = `M${top.join(" L")} L${bottom.join(" L")} Z`;
-  }
+    return `M${top.join(" L")} L${bottom.join(" L")} Z`;
+  }, [lv, p.pps, mid]);
+  const pause = p.pause;
+  const edge = (which: 0 | 1, at: number) =>
+    p.edgeActs &&
+    p.labels && (
+      <span
+        className={`st-pause-edge ${which ? "end" : "start"}`}
+        style={{ left: at * p.pps }}
+        role="slider"
+        aria-label={which ? p.labels.end : p.labels.start}
+        aria-valuemin={pause!.sil[0]}
+        aria-valuemax={pause!.sil[1]}
+        aria-valuenow={at}
+        aria-valuetext={formatTimecode(at)}
+        title={p.labels.hint}
+        data-edge={which}
+        tabIndex={0}
+        onKeyDown={p.edgeActs.key}
+        onPointerDown={p.edgeActs.down}
+        onPointerMove={p.edgeActs.move}
+        onPointerUp={p.edgeActs.up}
+        onPointerCancel={p.edgeActs.up}
+        onDoubleClick={(e) => e.stopPropagation()}
+      />
+    );
   return (
-    <div className="st-track st-audio" style={{ height: H }} onPointerDown={(e) => p.onSeek(e.clientX)}>
+    <div
+      className="st-track st-audio"
+      style={{ height: H }}
+      onPointerDown={(e) => p.onSeek(e.clientX)}
+      onDoubleClick={p.onDouble && ((e) => p.onDouble!(e.clientX))}
+    >
       <svg width={p.width} height={H} aria-hidden="true">
-        {p.silences.map(([s, e], i) => (
-          <rect key={`s${i}`} className="st-sil" x={s * p.pps} width={Math.max(1, (e - s) * p.pps)} y={0} height={H} />
+        {p.silences.map((sil, i) => (
+          <rect
+            key={`s${i}`}
+            className={p.edits && p.edits[silenceKey(sil)] === null ? "st-sil kept" : "st-sil"}
+            x={sil[0] * p.pps}
+            width={Math.max(1, (sil[1] - sil[0]) * p.pps)}
+            y={0}
+            height={H}
+          />
         ))}
         {wave && <path className="st-wave" d={wave} />}
         {p.cuts.map(([s, e], i) => (
           <rect key={`c${i}`} className="st-cut" x={s * p.pps} width={Math.max(1, (e - s) * p.pps)} y={H * 0.15} height={H * 0.7} rx={2} />
         ))}
       </svg>
+      {pause && (
+        <>
+          <div
+            className={`st-pause-sel ${pause.kind}`}
+            style={{ left: pause.sil[0] * p.pps, width: Math.max(2, (pause.sil[1] - pause.sil[0]) * p.pps) }}
+            aria-hidden="true"
+          />
+          {pause.cut && edge(0, pause.cut[0])}
+          {pause.cut && edge(1, pause.cut[1])}
+        </>
+      )}
     </div>
   );
 });
@@ -487,12 +560,20 @@ export function ReelsStudio(props: StudioProps) {
   // ===== لوحة المفاتيح =====
   const onKey = (e: KeyboardEvent) => {
     // Esc في حقل سطر يلغي مسودته (preventDefault هناك) ولا يغلق الاستوديو
-    if (e.key === "Escape") return void (e.defaultPrevented || props.onClose());
+    // وEsc مع وقفة مختارة يلغي اختيارها أولًا
+    if (e.key === "Escape") {
+      if (e.defaultPrevented) return;
+      return void (selPause != null ? setSelPause(null) : props.onClose());
+    }
     const el = e.target as HTMLElement | null;
     if (el?.closest?.("input, textarea, select, [contenteditable='true']")) return;
     if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && !e.shiftKey && undo.current.length) {
       e.preventDefault();
-      return undoText();
+      return undoLast();
+    }
+    if (e.code === "KeyK" && !e.ctrlKey && !e.metaKey && selPause != null && canPause) {
+      e.preventDefault();
+      return toggleKeep(selPause);
     }
     const at = clips.findIndex((c) => c.key === selKey);
     switch (e.code) {
@@ -531,15 +612,20 @@ export function ReelsStudio(props: StudioProps) {
 
   // ===== تعديل نص الترجمة =====
   const canEdit = !!props.onWords && !!lines;
-  const [side, setSide] = useState<"clips" | "text">("clips");
+  const canPause = !!props.onSilenceEdits;
+  const [side, setSide] = useState<"clips" | "text" | "pauses">("clips");
   const textTab = canEdit && side === "text";
+  const pausesTab = canPause && side === "pauses";
   const [focusLine, setFocusLine] = useState<{ i: number; n: number } | null>(null);
-  // ما كان عليه النص قبل كل تعديل (null = الأصلي)، لـ«تراجع» وCtrl+Z ما دام الاستوديو مفتوحًا
-  const undo = useRef<(Word[] | null)[]>([]);
+  // ما كان عليه النص أو الوقفات قبل كل تعديل (null = الأصل)، لـ«تراجع» وCtrl+Z ما دام الاستوديو مفتوحًا
+  const undo = useRef<({ words: Word[] | null } | { pauses: SilenceEdits | null })[]>([]);
   const [undoCount, setUndoCount] = useState(0);
-  const saveWords = (next: Word[] | null) => {
-    undo.current.push(props.edited ? (props.words ?? null) : null);
+  const pushUndo = (step: { words: Word[] | null } | { pauses: SilenceEdits | null }) => {
+    undo.current.push(step);
     setUndoCount(undo.current.length);
+  };
+  const saveWords = (next: Word[] | null) => {
+    pushUndo({ words: props.edited ? (props.words ?? null) : null });
     props.onWords?.(next);
   };
   /** يحفظ نص السطر i كما كتبه المستخدم، مكان كلماته (old = نصه حين بدأ التعديل) */
@@ -548,11 +634,12 @@ export function ReelsStudio(props: StudioProps) {
     if (!span || !props.onWords || lineText(text) === lineText(old)) return;
     saveWords(editLine(editableWords(props.cues, props.words), props.silences, span, text, old));
   };
-  const undoText = () => {
-    if (!undo.current.length) return;
-    const prev = undo.current.pop()!;
+  const undoLast = () => {
+    const step = undo.current.pop();
+    if (!step) return;
     setUndoCount(undo.current.length);
-    props.onWords?.(prev);
+    if ("words" in step) props.onWords?.(step.words);
+    else props.onSilenceEdits?.(step.pauses);
   };
   const resetText = () => props.edited && saveWords(null);
   const openLine = (i: number) => {
@@ -565,18 +652,119 @@ export function ReelsStudio(props: StudioProps) {
     if (span) seek(span[0], true, span[1]);
   };
 
+  // ===== تعديل وقفة بعينها: تبقى، أو يُحذف منها ما يُسحب =====
+  const [selPause, setSelPause] = useState<number | null>(null);
+  const pause =
+    canPause && selPause != null && props.silences[selPause] ? pauseState(props.silences[selPause], props.silenceEdits, props.pads) : null;
+  const savePauses = (next: SilenceEdits | null, push = true) => {
+    if (push) pushUndo({ pauses: props.silenceEdits ?? null });
+    props.onSilenceEdits?.(next);
+  };
+  const pauseAt = (t: number) => props.silences.findIndex(([s, e]) => t >= s && t < e);
+  const toggleKeep = (i: number) => {
+    const sil = props.silences[i];
+    if (!sil) return;
+    const kept = pauseState(sil, props.silenceEdits, props.pads).kind === "kept";
+    savePauses(withPause(props.silenceEdits, sil, kept ? undefined : null, props.pads));
+  };
+  const resetPause = (i: number) =>
+    props.silences[i] && savePauses(withPause(props.silenceEdits, props.silences[i], undefined, props.pads));
+  const resetPauses = () => props.silenceEdits && savePauses(null);
+  /** يختار الوقفة ويشغّل ما حولها، فيُسمع ما يبقى منها */
+  const playPause = (i: number) => {
+    const sil = props.silences[i];
+    if (!sil) return;
+    setSelPause(i);
+    seek(Math.max(0, sil[0] - 1.5), true, Math.min(dur, sil[1] + 1.5));
+  };
+  const audioDown = (clientX: number) => {
+    const at = timeAt(clientX);
+    if (canPause) {
+      const i = pauseAt(at);
+      setSelPause(i >= 0 ? i : null);
+    }
+    seek(at);
+  };
+  const audioDouble = (clientX: number) => {
+    const i = pauseAt(timeAt(clientX));
+    if (i >= 0) toggleKeep(i);
+  };
+  // السحب تعديل واحد في «تراجع»: ما كانت عليه الوقفات عند بدئه
+  const pauseDrag = useRef<{ edge: 0 | 1; before: SilenceEdits | null } | null>(null);
+  const pauseEdgeDown = (e: RPointerEvent<HTMLSpanElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pauseDrag.current = { edge: edgeOf(e.currentTarget), before: props.silenceEdits ?? null };
+  };
+  const pauseEdgeMove = (e: RPointerEvent<HTMLSpanElement>) => {
+    const d = pauseDrag.current;
+    if (!d || !pause?.cut) return;
+    const next = movePauseEdge(pause.sil, pause.cut, d.edge, timeAt(e.clientX));
+    savePauses(withPause(props.silenceEdits, pause.sil, next, props.pads), false);
+  };
+  const pauseEdgeUp = () => {
+    const d = pauseDrag.current;
+    pauseDrag.current = null;
+    if (d && d.before !== (props.silenceEdits ?? null)) pushUndo({ pauses: d.before });
+  };
+  // ← → خمسة أجزاء من مئة، ومع Shift ربع ثانية
+  const pauseEdgeKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
+    if (!pause?.cut || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const edge = edgeOf(e.currentTarget);
+    const by = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 0.25 : 0.05);
+    savePauses(withPause(props.silenceEdits, pause.sil, movePauseEdge(pause.sil, pause.cut, edge, pause.cut[edge] + by), props.pads));
+  };
+
   // أحدث الدوال لمستمعي النافذة وللمسارات المحفوظة (memo): تبقى الدالة نفسها، وتنادي أحدث نسخة
-  const act = useRef({ onKey, select, playClip, seek, timeAt, openLine, playLine, editText, undoText, resetText });
+  const acts = {
+    onKey,
+    select,
+    playClip,
+    seek,
+    timeAt,
+    openLine,
+    playLine,
+    editText,
+    undoLast,
+    resetText,
+    audioDown,
+    audioDouble,
+    playPause,
+    toggleKeep,
+    resetPauses,
+    pauseEdgeDown,
+    pauseEdgeMove,
+    pauseEdgeUp,
+    pauseEdgeKey,
+  };
+  const act = useRef(acts);
   useEffect(() => {
-    act.current = { onKey, select, playClip, seek, timeAt, openLine, playLine, editText, undoText, resetText };
+    act.current = acts;
   });
   const onClip = useCallback<ClipAct>((c, play) => (play ? act.current.playClip(c) : act.current.select(c)), []);
   const onSeek = useCallback((clientX: number) => act.current.seek(act.current.timeAt(clientX)), []);
   const onLine = useCallback((i: number) => act.current.openLine(i), []);
   const onPlayLine = useCallback((i: number) => act.current.playLine(i), []);
   const onEditLine = useCallback((i: number, text: string, old: string) => act.current.editText(i, text, old), []);
-  const onUndoText = useCallback(() => act.current.undoText(), []);
+  const onUndo = useCallback(() => act.current.undoLast(), []);
   const onResetText = useCallback(() => act.current.resetText(), []);
+  const onAudioDown = useCallback((clientX: number) => act.current.audioDown(clientX), []);
+  const onAudioDouble = useCallback((clientX: number) => act.current.audioDouble(clientX), []);
+  const onPlayPause = useCallback((i: number) => act.current.playPause(i), []);
+  const onKeepPause = useCallback((i: number) => act.current.toggleKeep(i), []);
+  const onResetPauses = useCallback(() => act.current.resetPauses(), []);
+  const pauseLabels = useMemo(() => ({ start: t.studioPauseCutStart, end: t.studioPauseCutEnd, hint: t.studioPauseDragHint }), [t]);
+  const pauseEdgeActs = useMemo<PauseEdgeActs>(
+    () => ({
+      down: (e) => act.current.pauseEdgeDown(e),
+      move: (e) => act.current.pauseEdgeMove(e),
+      up: () => act.current.pauseEdgeUp(),
+      key: (e) => act.current.pauseEdgeKey(e),
+    }),
+    [],
+  );
 
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -605,6 +793,13 @@ export function ReelsStudio(props: StudioProps) {
   const afterOf = useMemo(
     () => new Map(clips.map((c) => [c.key, clipStats(c.range, props.silences, cuts).after])),
     [clips, props.silences, cuts],
+  );
+
+  // وقفات المقطع المختار لتبويب «الوقفات»
+  const pauseList = useMemo(
+    () => (selRange ? pausesIn(selRange, props.silences) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selRange?.[0], selRange?.[1], props.silences],
   );
 
   // السطر الظاهر الآن على الفيديو (داخل المقطع المختار فقط)
@@ -780,18 +975,30 @@ export function ReelsStudio(props: StudioProps) {
           ) : (
             <div className="faint">{t.studioPick}</div>
           )}
-          {canEdit && (
-            <Segmented<"clips" | "text">
+          {(canEdit || canPause) && (
+            <Segmented<"clips" | "text" | "pauses">
               label={t.studioSide}
               value={side}
               onChange={setSide}
               options={[
                 { value: "clips", label: t.studioClips },
-                { value: "text", label: t.studioText },
+                ...(canEdit ? [{ value: "text" as const, label: t.studioText }] : []),
+                ...(canPause ? [{ value: "pauses" as const, label: t.studioPauses }] : []),
               ]}
             />
           )}
-          {textTab && lines ? (
+          {pausesTab && sel ? (
+            <StudioPauses
+              silences={props.silences}
+              list={pauseList}
+              edits={props.silenceEdits}
+              pads={props.pads}
+              selected={selPause}
+              onPlay={onPlayPause}
+              onKeep={onKeepPause}
+              onResetAll={onResetPauses}
+            />
+          ) : textTab && lines ? (
             <StudioLines
               lines={lines.out}
               spans={lines.spans}
@@ -801,7 +1008,7 @@ export function ReelsStudio(props: StudioProps) {
               canUndo={undoCount > 0}
               onPlay={onPlayLine}
               onEdit={onEditLine}
-              onUndo={onUndoText}
+              onUndo={onUndo}
               onReset={onResetText}
             />
           ) : (
@@ -841,6 +1048,35 @@ export function ReelsStudio(props: StudioProps) {
               <Icon name="maximize" size={14} /> {t.studioFitClip}
             </button>
           )}
+          {pause && selPause != null && (
+            <span className={`st-pausebar ${pause.kind}`} role="group" aria-label={t.studioPause}>
+              <Icon name="wave" size={14} />
+              <span>
+                {t.studioPauseInfo(
+                  formatTimecode(pause.sil[0]),
+                  t.secs(tenths(pause.sil[1] - pause.sil[0])),
+                  pause.cut ? t.secs(tenths(pause.removed)) : null,
+                )}
+              </span>
+              <label className="st-check" title={t.studioPauseKeepHint}>
+                <input type="checkbox" checked={pause.kind === "kept"} onChange={() => toggleKeep(selPause)} /> {t.studioPauseKeep}
+              </label>
+              {pause.kind !== "auto" && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => resetPause(selPause)} title={t.studioPauseAutoHint}>
+                  {t.studioPauseAuto}
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={t.studioPauseClose}
+                title={t.studioPauseClose}
+                onClick={() => setSelPause(null)}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </span>
+          )}
           <span className="st-legend faint">
             <span>
               <i className="st-sw sil" /> {t.studioSilence}
@@ -848,6 +1084,11 @@ export function ReelsStudio(props: StudioProps) {
             <span>
               <i className="st-sw cut" /> {t.svCut}
             </span>
+            {canPause && (
+              <span>
+                <i className="st-sw kept" /> {t.studioPauseKeptLegend}
+              </span>
+            )}
           </span>
         </div>
         <div className="st-tl" dir="ltr">
@@ -893,7 +1134,19 @@ export function ReelsStudio(props: StudioProps) {
                   onSeek={onSeek}
                 />
               )}
-              <AudioTrack levels={props.levels} silences={props.silences} cuts={cuts} pps={pps} width={W} onSeek={onSeek} />
+              <AudioTrack
+                levels={props.levels}
+                silences={props.silences}
+                cuts={cuts}
+                edits={props.silenceEdits}
+                pps={pps}
+                width={W}
+                pause={pause}
+                edgeActs={pauseEdgeActs}
+                labels={pauseLabels}
+                onSeek={canPause ? onAudioDown : onSeek}
+                onDouble={canPause ? onAudioDouble : undefined}
+              />
               {props.hasCues && (
                 <SubTrack
                   lines={lines?.out}
@@ -970,7 +1223,8 @@ export function ReelsStudio(props: StudioProps) {
                 label={t.lineSecs}
                 value={o.maxSecs}
                 onChange={(v) => setO({ ...o, maxSecs: v })}
-                options={[{ value: null, label: t.noLimit }, ...[2, 3, 3.5, 5].map((v) => ({ value: v, label: t.secs(v) }))]}
+                title={t.lineSecsHint}
+                options={[{ value: AUTO_SECS, label: t.lineSecsAuto }, ...[2, 3, 3.5, 5].map((v) => ({ value: v, label: t.secs(v) }))]}
               />
             </>
           )}

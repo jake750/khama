@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Cue, SilenceLevels, TimelineMarker, Word } from "../api";
 import { formatDuration, formatTimecode } from "../format";
 import { useI18n } from "../i18n";
-import type { Range, TopicPlan } from "../reels";
+import { AUTO_SECS, type Range, type SilenceEdits, type TopicPlan } from "../reels";
 import { isMobile } from "../platform";
 import { REELS_PACK, fittingKeys, studioClips } from "../studio";
 import { adjusted, edgeAt, NUDGE, nudged, selectedClips, topicMarkers } from "../topics";
@@ -109,6 +109,10 @@ export function TopicPanel(props: {
   /** نص الترجمة عُدّل باليد، وحفظ التعديل (الكلمات الجديدة، أو null للنص الأصلي) */
   edited?: boolean;
   onWords?: (words: Word[] | null) => void;
+  /** وقفات عدّلها المستخدم، وحفظها، وهامشا الكلام المعتادان [بعده، قبله] */
+  silenceEdits?: SilenceEdits;
+  onSilenceEdits?: (edits: SilenceEdits | null) => void;
+  pads?: [number, number];
 }) {
   const { t } = useI18n();
   // المواضيع التي فُتح نصها كاملًا
@@ -337,7 +341,8 @@ export function TopicPanel(props: {
                   label={t.lineSecs}
                   value={o.maxSecs}
                   onChange={(v) => setO({ ...o, maxSecs: v })}
-                  options={[{ value: null, label: t.noLimit }, ...[2, 3, 3.5, 5, 7].map((v) => ({ value: v, label: t.secs(v) }))]}
+                  title={t.lineSecsHint}
+                  options={[{ value: AUTO_SECS, label: t.lineSecsAuto }, ...[2, 3, 3.5, 5].map((v) => ({ value: v, label: t.secs(v) }))]}
                 />
               </>
             )}
@@ -406,6 +411,9 @@ export function TopicPanel(props: {
           words={props.words}
           edited={props.edited}
           onWords={props.onWords}
+          silenceEdits={props.silenceEdits}
+          onSilenceEdits={props.onSilenceEdits}
+          pads={props.pads ?? [0.15, 0.15]}
           reel={props.reel ?? [15, 90]}
           picked={picked}
           onToggle={toggle}

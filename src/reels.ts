@@ -29,6 +29,34 @@ export function silenceCuts(silences: Range[], after: number, start = 0, end = I
   return silences.map(([s, e]) => [Math.max(s + after, start), Math.min(e - before, end)] as Range).filter(([s, e]) => e - s > 0.01);
 }
 
+/**
+ * تعديلات المستخدم على وقفات بعينها (الاستوديو)، بمفتاح بدايتها (silenceKey): null = تبقى كاملة،
+ * و[بداية، نهاية] = ما يُحذف منها بدل الهامشين المعتادين
+ */
+export type SilenceEdits = Record<string, Range | null>;
+
+/** مفتاح الوقفة في SilenceEdits: بدايتها لأقرب جزء من ألف */
+export const silenceKey = (s: Range) => s[0].toFixed(3);
+
+/** ما يُحذف من الملف كله: كل وقفة بهامشيها، إلا ما عدّله المستخدم (يبقى، أو يُحذف منه ما اختاره داخلها) */
+export function editedCuts(silences: Range[], after: number, before: number, edits?: SilenceEdits | null): Range[] {
+  if (!edits || !Object.keys(edits).length) return silenceCuts(silences, after, 0, Infinity, before);
+  const out: Range[] = [];
+  for (const sil of silences) {
+    const key = silenceKey(sil);
+    if (!(key in edits)) {
+      out.push(...silenceCuts([sil], after, 0, Infinity, before));
+      continue;
+    }
+    const cut = edits[key];
+    if (!cut) continue;
+    const a = Math.min(Math.max(cut[0], sil[0]), sil[1]);
+    const b = Math.min(Math.max(cut[1], sil[0]), sil[1]);
+    if (b - a > 0.01) out.push([a, b]);
+  }
+  return out;
+}
+
 /** ما يبقى من [start, end] بعد حذف `cuts` (مرتبة أو لا) */
 export function keptPieces(start: number, end: number, cuts: Range[]): Range[] {
   const out: Range[] = [];
@@ -193,9 +221,15 @@ export function mapWords(words: Word[], tl: { src: Range; at: number }[]): Word[
 export interface LineOptions {
   /** أقصى عدد كلمات في السطر. فارغ = الجملة كما هي */
   maxWords?: number | null;
-  /** أقصى مدة للسطر (ث). فارغ = بلا حد */
+  /** أقصى مدة للسطر (ث). AUTO_SECS = تلقائي، وفارغ = بلا حد */
   maxSecs?: number | null;
 }
+
+/**
+ * «مدة السطر: تلقائي»: لا مدة ثابتة، فيُكسر السطر عند وقفات المتكلم ونهايات جمله (وحد الكلمات)،
+ * وينتهي حين يسكت المتكلم بلا إبقاء بعد آخر كلمة
+ */
+export const AUTO_SECS = 0;
 
 /** وقفة بين كلمتين تكفي لكسر السطر */
 const PAUSE = 0.35;
@@ -214,6 +248,8 @@ const HOLD = 0.25;
 export function wordsToLines(words: Word[], opt: LineOptions, total = Infinity): Cue[] {
   const maxWords = opt.maxWords && opt.maxWords > 0 ? opt.maxWords : Infinity;
   const maxSecs = opt.maxSecs && opt.maxSecs > 0 ? opt.maxSecs : Infinity;
+  // تلقائي: السطر ينتهي مع آخر كلمة (نهايتها عند بداية الصمت بعد trimToSilences)، أي حين يسكت المتكلم
+  const hold = opt.maxSecs === AUTO_SECS ? 0 : HOLD;
   const lines: Word[][] = [];
   let cur: Word[] = [];
   for (let i = 0; i < words.length; i++) {
@@ -254,7 +290,7 @@ export function wordsToLines(words: Word[], opt: LineOptions, total = Infinity):
   // يبقى السطر بعد آخر كلمة HOLD ثانية، دون أن تتجاوز مدة عرضه الحد (إلا إن كان كلامه نفسه أطول)
   const out: Cue[] = kept.map((l) => {
     const spoken = l[l.length - 1].end;
-    return { start: l[0].start, end: Math.max(spoken, Math.min(spoken + HOLD, l[0].start + maxSecs)), text: l.map((w) => w.w).join(" ") };
+    return { start: l[0].start, end: Math.max(spoken, Math.min(spoken + hold, l[0].start + maxSecs)), text: l.map((w) => w.w).join(" ") };
   });
   for (let i = 0; i < out.length - 1; i++) {
     const next = out[i + 1];
@@ -262,7 +298,8 @@ export function wordsToLines(words: Word[], opt: LineOptions, total = Infinity):
     // فجوة صغيرة بين سطرين (من الكلام، أو مما يبقى بعد HOLD) تُغلق: ومضة فارغة أقصر من MIN_GAP تزعج العين.
     // الإغلاق لا يمدّ السطر فوق الحد الذي اختاره المستخدم، ولا يتداخل مع التالي
     const gap = next.start - out[i].end;
-    if (next.start - spoken < SMALL_GAP || gap < MIN_GAP) {
+    // (هامش الدقة: وقفة مختصرة إلى 0.3 ث بالضبط تبقى وقفة في كل مرة، لا مرة تُسدّ ومرة لا)
+    if (next.start - spoken < SMALL_GAP - 1e-6 || gap < MIN_GAP - 1e-6) {
       out[i].end = Math.max(spoken, Math.min(next.start, out[i].start + maxSecs));
     }
   }
@@ -288,7 +325,8 @@ export function exportCues(
 ): Cue[] {
   const tl = timeline(sections, cuts);
   if (!tl.length) return [];
-  const limited = !!(opt.maxWords || opt.maxSecs);
+  // «تلقائي» يحتاج وقت الكلمات حتى بلا حد للكلمات: نهاية السطر من نهاية الكلام لا من نهاية الجملة المكتوبة
+  const limited = !!(opt.maxWords || opt.maxSecs) || opt.maxSecs === AUTO_SECS;
   if (!limited && !words?.length) {
     // كل جملة: من أول ما يبقى منها إلى آخره على الخط الزمني للناتج
     const out: Cue[] = [];

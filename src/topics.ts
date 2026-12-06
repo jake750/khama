@@ -1,18 +1,31 @@
 import type { TimelineMarker, Topic } from "./api";
 import type { TopicRow } from "./components/JobCard";
 import { formatDuration, formatTimecode } from "./format";
-import { silenceCuts, type Range, type TopicKind, type TopicPlan } from "./reels";
+import { editedCuts, silenceCuts, type Range, type SilenceEdits, type TopicKind, type TopicPlan } from "./reels";
 
 export { silenceCuts };
 
 export const REEL_MIN = 15;
 export const REEL_MAX = 90;
 
-/** مدة كل موضوع قبل حذف الصمت وبعده، وهل يصلح ريلًا (بمدته بعد الحذف) */
-export function topicRows(topics: Topic[], silences: [number, number][], pad: number, reel: [number, number], padBefore = pad): TopicRow[] {
+/**
+ * مدة كل موضوع قبل حذف الصمت وبعده، وهل يصلح ريلًا (بمدته بعد الحذف). `cuts`: ما يُحذف من الملف كله
+ * بتعديلات المستخدم (editedCuts)، وإلا الوقفات بهامشيها
+ */
+export function topicRows(
+  topics: Topic[],
+  silences: [number, number][],
+  pad: number,
+  reel: [number, number],
+  padBefore = pad,
+  cuts?: Range[],
+): TopicRow[] {
   return topics.map((tp) => {
     const before = Math.max(0, tp.end - tp.start);
-    const removed = silenceCuts(silences, pad, tp.start, tp.end, padBefore).reduce((sum, [s, e]) => sum + (e - s), 0);
+    const inTopic = cuts
+      ? cuts.map(([s, e]) => [Math.max(s, tp.start), Math.min(e, tp.end)] as Range).filter(([s, e]) => e > s)
+      : silenceCuts(silences, pad, tp.start, tp.end, padBefore);
+    const removed = inTopic.reduce((sum, [s, e]) => sum + (e - s), 0);
     const after = Math.max(0, before - removed);
     return { ...tp, before, after, reel: after >= reel[0] && after <= reel[1] };
   });
@@ -38,13 +51,25 @@ export function topicsText(rows: TopicRow[], reelLabel: string): string {
 /** ما يبقى بعد الكلام وقبله عند حذف الصمت (ث)، إن لم يختر المستخدم غيره */
 export const SILENCE_PAD = 0.15;
 
-/** فترات الصمت التي تُحذف في الملف كله، بهامشي الكلام من خيارات التحليل (للتصدير والتشغيل «بلا صمت») */
+type PadOptions = { silencePad?: number | null; silencePadBefore?: number | null } | null | undefined;
+
+/** ما يبقى بعد الكلام وقبله عند حذف الصمت، من خيارات التحليل */
+export function silencePads(o?: PadOptions): [after: number, before: number] {
+  const pad = Math.max(0, o?.silencePad ?? SILENCE_PAD);
+  return [pad, Math.max(0, o?.silencePadBefore ?? pad)];
+}
+
+/**
+ * فترات الصمت التي تُحذف في الملف كله، بهامشي الكلام من خيارات التحليل وتعديلات المستخدم على وقفات بعينها
+ * (للتصدير والتشغيل «بلا صمت»)
+ */
 export function removedSilences(
   silences: [number, number][] | null | undefined,
-  o?: { silencePad?: number | null; silencePadBefore?: number | null } | null,
+  o?: PadOptions,
+  edits?: SilenceEdits | null,
 ): [number, number][] {
-  const pad = Math.max(0, o?.silencePad ?? SILENCE_PAD);
-  return silenceCuts(silences ?? [], pad, 0, Infinity, Math.max(0, o?.silencePadBefore ?? pad));
+  const [after, before] = silencePads(o);
+  return editedCuts(silences ?? [], after, before, edits);
 }
 
 /** ألوان العلامات (أسماء ألوان Resolve): الأخضر يصلح ريلًا، والأصفر بعد تقسيمه، والأحمر لا يصلح */

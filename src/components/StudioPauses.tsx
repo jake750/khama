@@ -1,0 +1,70 @@
+import { memo } from "react";
+import { formatTimecode } from "../format";
+import { useI18n } from "../i18n";
+import type { Range, SilenceEdits } from "../reels";
+import { pauseState, tenths } from "../studio";
+import { Icon } from "./Icon";
+
+/**
+ * وقفات المقطع المختار: طول كل منها وما يُحذف منها، و«أبقِها» لكل وقفة. الوقت يشغّل ما حولها
+ * (بدون الجزء المحذوف إن كان التشغيل «بدون صمت») فتُسمع النتيجة
+ */
+export const StudioPauses = memo(function StudioPauses(p: {
+  silences: Range[];
+  /** أرقام وقفات المقطع في silences */
+  list: number[];
+  edits?: SilenceEdits | null;
+  pads: [number, number];
+  selected: number | null;
+  onPlay: (i: number) => void;
+  onKeep: (i: number) => void;
+  onResetAll: () => void;
+}) {
+  const { t } = useI18n();
+  const edited = !!p.edits && Object.keys(p.edits).length > 0;
+  return (
+    <div className="st-lines">
+      <div className="st-list-head">
+        <span className="faint">{p.list.length ? t.studioPausesCount(p.list.length) : t.studioPausesNone}</span>
+        {edited && (
+          <button type="button" className="btn btn-sm btn-ghost" onClick={p.onResetAll} title={t.studioPausesResetHint}>
+            {t.studioPausesReset}
+          </button>
+        )}
+      </div>
+      <p className="faint st-lines-hint">{t.studioPausesHint}</p>
+      <ol className="st-lines-list st-pauses" aria-label={t.studioPauses}>
+        {p.list.map((i) => {
+          const st = pauseState(p.silences[i], p.edits, p.pads);
+          return (
+            <li key={st.key} className={`${st.kind}${i === p.selected ? " now" : ""}`}>
+              <button
+                type="button"
+                className="st-line-time"
+                onClick={() => p.onPlay(i)}
+                title={t.studioPausePlay}
+                aria-label={`${t.studioPausePlay} ${formatTimecode(st.sil[0])}`}
+              >
+                <Icon name="play" size={10} />
+                <span className="ltr-num">{formatTimecode(st.sil[0])}</span>
+              </button>
+              <span className="st-pause-row">
+                <span>
+                  <b className="ltr-num">{t.secs(tenths(st.sil[1] - st.sil[0]))}</b>
+                  <span className="faint">
+                    {" · "}
+                    {st.kind === "kept" ? t.studioPauseKept : t.studioPauseCut(t.secs(tenths(st.removed)))}
+                    {st.kind === "custom" && ` · ${t.studioPauseCustom}`}
+                  </span>
+                </span>
+                <label className="st-check" title={t.studioPauseKeepHint}>
+                  <input type="checkbox" checked={st.kind === "kept"} onChange={() => p.onKeep(i)} /> {t.studioPauseKeep}
+                </label>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+});

@@ -2,7 +2,7 @@ import type { SourceFile } from "./components/ConvertView";
 import type { Job, TopicRow } from "./components/JobCard";
 import { keptLengthOf, planTopic, type Range, type TopicPlan } from "./reels";
 import { fittingKeys } from "./studio";
-import { REEL_MAX, REEL_MIN, selectedClips, silenceCuts, topicRows } from "./topics";
+import { REEL_MAX, REEL_MIN, removedSilences, selectedClips, topicRows } from "./topics";
 
 /** ما تعرضه البطاقة محسوبًا من مهمتها: فترات الحذف والمدد، وصفوف المواضيع وأجزاؤها */
 
@@ -30,8 +30,8 @@ export const wordsOf = (j: Job) => j.editedWords ?? j.words;
 const silencePad = (j: Job) => Math.max(0, j.convert?.options.silencePad ?? 0.15);
 const silencePadBefore = (j: Job) => Math.max(0, j.convert?.options.silencePadBefore ?? silencePad(j));
 
-/** كل فترات الصمت التي تُحذف في الملف (بالهامشين) */
-export const allCuts = (j: Job) => silenceCuts(j.markers ?? [], silencePad(j), 0, Infinity, silencePadBefore(j));
+/** كل فترات الصمت التي تُحذف في الملف (بالهامشين، وبتعديلات المستخدم على وقفات بعينها) */
+export const allCuts = (j: Job) => removedSilences(j.markers, j.convert?.options, j.silenceEdits);
 
 /** الفترات التي ستُحذف: الصمت يُبقي من طرفيه ما اختير حتى لا يلتصق الكلام */
 export const removalCuts = (j: Job): [number, number][] =>
@@ -79,7 +79,7 @@ export const topicsView = perJob((j): TopicsView | null => {
   const kept = keptLengthOf(cuts);
   return {
     range,
-    rows: topicRows(j.topics, j.markers ?? [], silencePad(j), range, silencePadBefore(j)),
+    rows: topicRows(j.topics, j.markers ?? [], silencePad(j), range, silencePadBefore(j), cuts),
     plans: j.topics.map((tp) => planTopic(tp.start, tp.end, j.cues ?? [], j.markers ?? [], cuts, range)),
     partLength: (r) => kept(r[0], r[1]),
   };

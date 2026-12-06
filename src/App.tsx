@@ -1386,6 +1386,7 @@ ${navigator.userAgent}`).catch(() => {})
     findTopics,
     exportTopics,
     editWords: (j, words) => setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, editedWords: words ?? undefined } : x))),
+    editSilences: (j, edits) => setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, silenceEdits: edits ?? undefined } : x))),
   };
 
   const tabs: { id: Tab; icon: IconName; label: string }[] = [
