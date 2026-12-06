@@ -60,3 +60,5 @@ The React interface only talks to Rust through `src/api.ts`. Every command below
 الهياكل المشتركة تولَّد إلى `src/bindings/` عند `cargo test`، و`tsc` يفشل إن اختلفت أسماء الحقول بينها وبين `api.ts`.
 
 **Clip subtitles.** The interface computes each exported clip's SRT itself (`src/reels.ts`: sections joined, silences removed, lines limited) and sends it as `ConvertOptions.sidecarSrt`; Rust only writes it next to the finished file with the same name.
+
+**Remove music.** `ConvertOptions.removeMusic` makes the converter separate the voice of [start, end] with Voc_FT first (`separate::separate_wav`) and use that wav as `replaceAudio`, so cuts, trims and the SRT stay on the same clock (`wants_voice_only`: one file with audio, not muted, no audio chosen by the user). `reelsPack` and `lineWords` are read by the interface only: when a "topics" job with `reelsPack` finishes, it exports the package itself.
