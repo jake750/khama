@@ -1,0 +1,59 @@
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
+import { useEffect, useRef } from "react";
+import { extractUrls } from "./format";
+
+/**
+ * الرابط المنسوخ يُلصق وحده في حقل الرابط حين تُفتح خامة أو يرجع إليها المستخدم (والحقل فارغ)، مع «إزالة».
+ * آخر رابط لُصق محفوظ هنا لا في كل شاشة: لا يُلصق الرابط نفسه في التنزيل بعد أن مسحه من الريلز، أو العكس
+ */
+let lastAuto = "";
+
+/** يقرأ الروابط في الحافظة (عبر Tauri: يعمل على الكمبيوتر والهاتف)، أو null */
+export async function clipboardLinks(): Promise<string | null> {
+  try {
+    return extractUrls(await readText()).join(" ") || null;
+  } catch {
+    return null;
+  }
+}
+
+/** رابط جديد لم يُلصق تلقائيًا من قبل؟ يُسجَّل فلا يتكرر */
+export function takeAutoLink(link: string | null | undefined): string | null {
+  if (!link || link === lastAuto) return null;
+  lastAuto = link;
+  return link;
+}
+
+/**
+ * عند فتح الشاشة وكل رجوع إلى النافذة: إن كان الحقل فارغًا وفي الحافظة رابط جديد، يُعطى لـ onLink.
+ * `enabled` من الإعدادات (R3-U31: لا تُقرأ الحافظة إلا بإذن)، و`isEmpty` يُقرأ لحظة الفحص
+ */
+export function useClipboardLink(
+  enabled: boolean,
+  isEmpty: () => boolean,
+  onLink: (link: string) => void,
+  accept?: (link: string) => boolean,
+) {
+  const latest = useRef({ isEmpty, onLink, accept });
+  useEffect(() => {
+    latest.current = { isEmpty, onLink, accept };
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    const check = async () => {
+      if (!latest.current.isEmpty()) return;
+      const found = await clipboardLinks();
+      if (!alive || !found || !latest.current.isEmpty()) return;
+      if (latest.current.accept && !latest.current.accept(found)) return;
+      const link = takeAutoLink(found);
+      if (link) latest.current.onLink(link);
+    };
+    void check();
+    window.addEventListener("focus", check);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", check);
+    };
+  }, [enabled]);
+}

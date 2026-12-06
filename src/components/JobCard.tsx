@@ -45,6 +45,8 @@ export interface Job {
   silenceEdits?: SilenceEdits;
   /** تحويل بدأ من بطاقة تنزيل (تحليل المواضيع): يظهر في قائمة التنزيلات */
   inDownloads?: boolean;
+  /** قسم القائمة الذي تظهر فيه إن لم يكن قسم نوعها (ما يُصدَّر من مشروع ريلز يبقى في الريلز) */
+  section?: "download" | "reels" | "convert";
   /** صورة الفيديو (من المعاينة) */
   thumbnail?: string | null;
   /** تنزيل مجدول: وقت البدء (ms) */

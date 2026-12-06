@@ -25,6 +25,7 @@ import { isMobile, mobileSaveDir } from "../platform";
 import { logError } from "../log";
 import { convertMinutes, estimateDownload } from "../estimate";
 import { memoView } from "../stable";
+import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
 import type { Range } from "./TrimRange";
 import { ClipEditor } from "./ClipEditor";
 import { PlaylistPanel } from "./PlaylistPanel";
@@ -55,8 +56,6 @@ export interface DownloadSession {
   lastProbe: { url: string; info: ProbeInfo } | null;
   /** آخر رابط من السجلّ عولج (لا يعود بعد الانتقال بين التبويبات) */
   lastInject: number;
-  /** آخر رابط لُصق تلقائيًا من الحافظة: لا نلصقه مرة ثانية بعد أن يمسحه المستخدم */
-  lastAutoPasted: string;
   /** معاينة كل رابط في دفعة عدة روابط (U-65، U-94) */
   links: Map<string, ProbeInfo | "loading" | "error">;
 }
@@ -65,7 +64,6 @@ export const newDownloadSession = (): DownloadSession => ({
   draftUrl: "",
   lastProbe: null,
   lastInject: 0,
-  lastAutoPasted: "",
   links: new Map(),
 });
 
@@ -105,8 +103,9 @@ export const DownloadView = memoView(function DownloadView(props: {
   useEffect(() => {
     session.draftUrl = url;
   }, [session, url]);
-  // رابط في الحافظة وجدناه عند الرجوع للنافذة: اقتراح بزر، لا لصق مباشر (U-5، U-8)
-  const [clipFound, setClipFound] = useState<string | null>(null);
+  // رابط الحافظة يُلصق وحده إن كان الحقل فارغًا (طلب المستخدم، 0.3.57؛ كان اقتراحًا بزر في U-5، U-8)،
+  // ومعه «إزالة». وإن كان في الحقل رابط آخر يبقى اقتراحًا بزر
+  const [autoPasted, setAutoPasted] = useState<string | null>(null);
   // آخر رابط بدأ تنزيله: يبقى في الحقل مع سطر «أُضيف للقائمة» (U-10)
   const [startedUrl, setStartedUrl] = useState<string | null>(null);
   const [free, setFree] = useState<number | null>(null);
@@ -241,34 +240,23 @@ export const DownloadView = memoView(function DownloadView(props: {
     }
   }, [session, props.inject]);
 
-  /** يقرأ أول رابط في الحافظة (عبر Tauri: يعمل على الكمبيوتر والهاتف) */
-  async function clipboardUrl(): Promise<string | null> {
-    try {
-      return extractUrls(await readText()).join(" ") || null;
-    } catch {
-      return null;
-    }
-  }
-
-  // اقتراح من الحافظة: عند فتح خامة أو الرجوع إليها، إن كان الحقل فارغًا وفي الحافظة رابط جديد
   const urlRef = useRef(url);
   urlRef.current = url;
-  const focusCheck = s.clipboardOnFocus;
+  const autoFill = (link: string) => {
+    setUrl(link);
+    setStartedUrl(null);
+    setAutoPasted(link);
+  };
+  useClipboardLink(s.clipboardOnFocus, () => !urlRef.current.trim(), autoFill);
+  // مراقبة الحافظة أثناء العمل (إعداد منفصل): رابط جديد يُلصق في الحقل الفارغ، وإلا يبقى اقتراحًا
+  const watched = props.clipUrl;
+  const onClipDone = props.onClipDone;
   useEffect(() => {
-    // R3-U31: لا تُقرأ الحافظة إلا إن سمح المستخدم بذلك
-    if (!focusCheck) return;
-    const check = async () => {
-      if (urlRef.current.trim()) return;
-      const found = await clipboardUrl();
-      if (found && found !== session.lastAutoPasted && !urlRef.current.trim()) {
-        session.lastAutoPasted = found;
-        setClipFound(found);
-      }
-    };
-    check();
-    window.addEventListener("focus", check);
-    return () => window.removeEventListener("focus", check);
-  }, [session, focusCheck]);
+    if (!watched || urlRef.current.trim()) return;
+    const link = takeAutoLink(watched);
+    if (link) autoFill(link);
+    onClipDone();
+  }, [watched, onClipDone]);
 
   // Ctrl+V في أي مكان من النافذة (خارج حقول الكتابة) يلصق في حقل الرابط
   useEffect(() => {
@@ -301,7 +289,7 @@ export const DownloadView = memoView(function DownloadView(props: {
   const ready = !!info || multiLinks;
 
   async function paste() {
-    const found = await clipboardUrl();
+    const found = await clipboardLinks();
     if (found) {
       setUrl(found);
       return;
@@ -430,8 +418,8 @@ export const DownloadView = memoView(function DownloadView(props: {
           ? t.qualityNeedsConvert + (convertMin ? " " + t.convertAbout(convertMin) : "")
           : null;
   const canStart = (multiLinks || isHttpUrl(singleUrl(url))) && !starting && !(entries && selected.size === 0);
-  // اقتراح واحد فقط: من مراقبة الحافظة أو مما وجدناه عند الرجوع للنافذة (U-82)
-  const clipSuggest = [props.clipUrl, clipFound].find((c) => c && c !== url.trim()) ?? null;
+  // اقتراح من مراقبة الحافظة حين يكون في الحقل رابط آخر (U-82)
+  const clipSuggest = props.clipUrl && props.clipUrl !== url.trim() ? props.clipUrl : null;
 
   // الحجم المتوقّع والمساحة الحرة (U-36، U-37، T-96)
   const clipFraction = activeClips && duration ? activeClips.reduce((n, c) => n + (c.end - c.start), 0) / duration : 1;
@@ -499,19 +487,12 @@ export const DownloadView = memoView(function DownloadView(props: {
               onClick={() => {
                 setUrl(clipSuggest);
                 setStartedUrl(null);
-                setClipFound(null);
                 props.onClipDone();
               }}
             >
               {t.useLink}
             </button>
-            <button
-              className="btn btn-sm btn-ghost"
-              onClick={() => {
-                setClipFound(null);
-                props.onClipDone();
-              }}
-            >
+            <button className="btn btn-sm btn-ghost" onClick={() => props.onClipDone()}>
               {t.dismiss}
             </button>
           </div>
@@ -563,6 +544,20 @@ export const DownloadView = memoView(function DownloadView(props: {
             </button>
           )}
         </div>
+        {autoPasted && autoPasted === url.trim() && !startedUrl && (
+          <div className="url-note clip-note" role="status">
+            <Icon name="paste" size={16} /> <span className="grow">{t.pastedFromClipboard}</span>
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                setAutoPasted(null);
+                clearUrl();
+              }}
+            >
+              <Icon name="x" size={14} /> {t.removePasted}
+            </button>
+          </div>
+        )}
         {startedUrl && startedUrl === url.trim() && (
           <div className="url-note">
             <Icon name="check" size={16} /> <span className="grow">{t.addedToQueue}</span>
@@ -953,7 +948,7 @@ export const DownloadView = memoView(function DownloadView(props: {
         {/* رابط فيديو واحد: تحليل مواضيعه قبل تنزيله، بلا تنزيل الفيديو */}
         {props.onAnalyze && info && duration && (
           <button
-            className="btn"
+            className="btn reels-btn"
             onClick={() =>
               props.onAnalyze!(
                 urls[0] ?? url.trim(),
@@ -964,7 +959,7 @@ export const DownloadView = memoView(function DownloadView(props: {
             }
             title={t.analyzeVideoHint}
           >
-            <Icon name="captions" /> {t.analyzeVideo}
+            <Icon name="scissors" /> {t.analyzeVideo}
           </button>
         )}
         <button className="btn btn-primary btn-lg download-btn" data-primary disabled={!canStart} onClick={start}>

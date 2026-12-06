@@ -23,6 +23,12 @@ function perJob<V>(make: (j: Job, info: SourceFile["info"]) => V) {
   };
 }
 
+/** قسم العملية في القائمة: تحليل المواضيع في الريلز، والتنزيل وما بدأ منه في التنزيل، والباقي في التحويل */
+export type JobKind = "download" | "reels" | "convert";
+export const jobKind = (j: Job): JobKind =>
+  j.section ??
+  (j.type === "convert" && j.convert?.preset === "topics" ? "reels" : j.type === "download" || j.inDownloads ? "download" : "convert");
+
 /** وقت كل كلمة كما تُبنى منه الأسطر وتُصدَّر: بعد تعديل النص في الاستوديو إن عُدّل */
 export const wordsOf = (j: Job) => j.editedWords ?? j.words;
 

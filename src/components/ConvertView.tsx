@@ -24,6 +24,7 @@ import { Segmented, Toggle } from "./Segmented";
 import { LineWords } from "./LineWords";
 import { REELS_PACK } from "../studio";
 import { TrimRange } from "./TrimRange";
+import { ToolSearch, type ToolEntry } from "./ToolSearch";
 import { isMobile, mobileSaveDir } from "../platform";
 import { logError } from "../log";
 import { memoView } from "../stable";
@@ -354,6 +355,15 @@ const CATS: { id: Cat; icon: IconName }[] = [
 type FmtGroup = "edit" | "publish" | "audio" | "tools";
 const isFormat = (p: PresetDef) => ["video", "gif", "audio", "copy"].includes(p.kind);
 const isAi = (p: PresetDef) => p.kind === "stems";
+/** خيارات كل قسم التي يجدها البحث (الصيغ وأدوات الذكاء والتحليل تُضاف من PRESETS) */
+const CAT_OPTIONS: Record<Cat, (keyof Dict)[]> = {
+  format: ["quality", "hwToggle"],
+  enhance: ["denoise", "enhance", "deinterlace", "lut", "tonemap"],
+  audio: ["loudness", "mute", "replaceAudio"],
+  frame: ["size", "aspect", "fps", "speed", "rotate"],
+  text: ["optTrim", "subtitles", "eachSubs", "watermark", "timecode"],
+  analysis: ["silenceLevel", "reelLength", "removeMusic"],
+};
 const isAnalysis = (p: PresetDef) => ["detect", "frame", "sequence"].includes(p.kind);
 
 /** R3-U2: ضبط المحوّل (الوصفة، والقسم المفتوح، وخيارات كل ملف) يبقى بين التبويبات حتى إغلاق
@@ -388,6 +398,8 @@ interface Step {
 
 export const ConvertView = memoView(function ConvertView(props: {
   settings: Settings;
+  /** فتح ملف في قسم الريلز (مقاطع ريلز لفيديو واحد) */
+  onOpenReels?: (path: string | null) => void;
   session: ConvertSession;
   update: (patch: Partial<Settings>) => void;
   files: SourceFile[];
@@ -806,7 +818,14 @@ export const ConvertView = memoView(function ConvertView(props: {
     const ok = fits(p);
     const tag = speedTag(p);
     return (
-      <button key={p.id} className={`preset ${p.id === suggestion ? "suggested" : ""}`} aria-pressed={on} disabled={!ok} onClick={onClick}>
+      <button
+        key={p.id}
+        data-preset={p.id}
+        className={`preset ${p.id === suggestion ? "suggested" : ""}`}
+        aria-pressed={on}
+        disabled={!ok}
+        onClick={onClick}
+      >
         <span className="preset-head">
           <Icon name={KIND_ICON[p.kind]} size={18} />
           <b>{p.name[lang]}</b>
@@ -831,6 +850,22 @@ export const ConvertView = memoView(function ConvertView(props: {
   const notHere = (why: string) => <div className="cat-note faint">{why}</div>;
 
   // ============ بلا ملفات: منطقة الإفلات ============
+  // كل ما يُبحث عنه: الصيغ وأدوات الذكاء والتحليل بأسمائها وأوصافها، وخيارات كل قسم
+  const toolEntries = useMemo<ToolEntry<Cat>[]>(() => {
+    const out: ToolEntry<Cat>[] = [];
+    for (const p of PRESETS) {
+      const c: Cat | null = isFormat(p) ? "format" : isAi(p) ? "audio" : isAnalysis(p) ? "analysis" : null;
+      if (c) out.push({ id: p.id, cat: c, label: p.name[lang], extra: p.desc[lang] });
+    }
+    for (const c of CATS) {
+      for (const k of CAT_OPTIONS[c.id]) {
+        const v = t[k];
+        if (typeof v === "string") out.push({ id: `opt:${k}`, cat: c.id, label: v, extra: t.catHint[c.id] });
+      }
+    }
+    return out;
+  }, [t, lang]);
+
   if (files.length === 0) {
     return (
       <div className={`card dropzone motif ${props.dragging ? "over" : ""}`}>
@@ -855,6 +890,21 @@ export const ConvertView = memoView(function ConvertView(props: {
   }
 
   const catLabel = (c: Cat) => t.cat[c];
+  const pickTool = (e: ToolEntry<Cat>) => {
+    setCat(e.cat);
+    // البطاقة أو القسم في مكانهما بعد أن يُرسم القسم
+    setTimeout(() => {
+      const el =
+        (!e.id.startsWith("opt:") && document.querySelector<HTMLElement>(`.cat-body [data-preset="${e.id}"]`)) ||
+        document.querySelector<HTMLElement>(".cat-body");
+      el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (el?.dataset.preset) {
+        el.classList.remove("flash");
+        void el.offsetWidth;
+        el.classList.add("flash");
+      }
+    }, 280);
+  };
   const recipe: { cat: Cat; label: string; clear: () => void }[] = [
     ...ai.map((id) => ({
       cat: "audio" as Cat,
@@ -1017,6 +1067,12 @@ export const ConvertView = memoView(function ConvertView(props: {
 
         {/* ============ مساحة العمل: الأقسام على الجانب، وأدوات القسم المختار في الوسط ============ */}
         <div className="card workspace">
+          <ToolSearch<Cat>
+            entries={toolEntries}
+            catLabel={catLabel}
+            catIcon={(c) => CATS.find((x) => x.id === c)!.icon}
+            onPick={pickTool}
+          />
           <nav className="cat-nav" aria-label={t.toolsHeading}>
             {CATS.map((c) => (
               <button key={c.id} aria-current={cat === c.id ? "true" : undefined} onClick={() => setCat(c.id)}>
@@ -1326,6 +1382,18 @@ export const ConvertView = memoView(function ConvertView(props: {
 
                 {cat === "analysis" && (
                   <section>
+                    {props.onOpenReels && (
+                      <div className="reels-pointer">
+                        <Icon name="scissors" size={18} />
+                        <span className="grow">
+                          <b>{t.reelsPointer}</b>
+                          <span className="faint">{t.reelsPointerText}</span>
+                        </span>
+                        <button className="btn btn-sm" onClick={() => props.onOpenReels!(files.length === 1 ? files[0].path : null)}>
+                          {t.reelsPointerGo}
+                        </button>
+                      </div>
+                    )}
                     <div className="preset-grid mt-0">
                       {PRESETS.filter(isAnalysis).map((p) => card(p, analysis.includes(p.id), () => toggleAnalysis(p.id)))}
                     </div>

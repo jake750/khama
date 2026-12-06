@@ -17,6 +17,7 @@ import {
 } from "./api";
 import { ConvertView, defaultOptions, MEDIA_FILTER, newConvertSession, type SourceFile } from "./components/ConvertView";
 import { DownloadView, newDownloadSession, type StartMeta } from "./components/DownloadView";
+import { newReelsSession, ReelsView, type ReelsStart } from "./components/ReelsView";
 import { Icon, type IconName } from "./components/Icon";
 import { Dialog, useConfirm } from "./components/Dialog";
 import type { ErrorFix } from "./components/ErrorBox";
@@ -36,7 +37,7 @@ import { nextTheme } from "./theme";
 import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
-import { allCuts, packClips, removalCuts, wordsOf } from "./jobView";
+import { allCuts, jobKind, packClips, removalCuts, wordsOf, type JobKind } from "./jobView";
 import { REELS_PACK, editableWords } from "./studio";
 import { exportCues, fileStem, keptSource, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
 import { pausesFor, readSavedEdits, saveEdits, textDiff, textFor } from "./savedEdits";
@@ -52,7 +53,9 @@ const GuideView = lazy(() => import("./components/GuideView").then((m) => ({ def
 const HistoryView = lazy(() => import("./components/HistoryView").then((m) => ({ default: m.HistoryView })));
 const SettingsView = lazy(() => import("./components/SettingsView").then((m) => ({ default: m.SettingsView })));
 
-type Tab = "download" | "convert" | "history" | "settings" | "guide";
+type Tab = "download" | "reels" | "convert" | "history" | "settings" | "guide";
+/** تبويب كل قسم من العمليات */
+const KIND_TAB: Record<JobKind, Tab> = { download: "download", reels: "reels", convert: "convert" };
 
 /** R3-U40: ما لم يكتمل عند الإغلاق (بطاقات وملفات المحوّل) */
 const UNFINISHED_KEY = "khama-unfinished";
@@ -237,6 +240,17 @@ export default function App() {
   // حالة شاشة التنزيل التي تبقى بين التبويبات (الرابط والمعاينة)
   const [downloadSession] = useState(newDownloadSession);
   const [convertSession] = useState(newConvertSession);
+  const [reelsSession] = useState(newReelsSession);
+  // رابط أو ملف يُرسَل لقسم الريلز (زر «مقاطع ريلز» في التنزيل، أو ملف أُفلت على القسم)
+  const [reelsInject, setReelsInject] = useState<{
+    source: string;
+    title?: string;
+    thumbnail?: string | null;
+    range?: Range | null;
+    n: number;
+  } | null>(null);
+  // قائمة العمليات المشتركة: ما يُعرض منها في كل تبويب (قسمه افتراضيًا، أو الكل)
+  const [listKind, setListKind] = useState<Partial<Record<Tab, JobKind | "all">>>({});
   const [scheduledLoaded, setScheduledLoaded] = useState(false);
 
   const lang = settings?.language ?? "en";
@@ -312,7 +326,7 @@ export default function App() {
     const s = settingsRef.current;
     const name = u.file ? baseName(u.file) : job.title;
     // لا يراها إن كانت النافذة في الخلفية، أو كان في تبويب آخر لا تظهر فيه بطاقتها (U-86)
-    const cardShown = tabNowRef.current === (job.type === "convert" ? "convert" : "download");
+    const cardShown = tabNowRef.current === KIND_TAB[jobKind(job)];
     const p = pendingNote.current;
     // jobsRef يتحدّث بعد الرسم: عمليتان تنتهيان في اللحظة نفسها لا ترى إحداهما الأخرى منتهية
     p.ended.add(job.id);
@@ -630,9 +644,14 @@ export default function App() {
     if (!live.length) return null;
     return Math.round(live.reduce((sum, j) => sum + (overallPercent(j) ?? 0), 0) / live.length);
   }, [jobs]);
-  const tabTitle = { download: t.tabDownload, convert: t.tabConvert, history: t.tabHistory, settings: t.tabSettings, guide: t.guideTitle }[
-    tab
-  ];
+  const tabTitle = {
+    download: t.tabDownload,
+    reels: t.tabReels,
+    convert: t.tabConvert,
+    history: t.tabHistory,
+    settings: t.tabSettings,
+    guide: t.guideTitle,
+  }[tab];
   useEffect(() => {
     document.title = [titlePercent != null && `${titlePercent}%`, tabTitle, t.appName].filter(Boolean).join(" · ");
   }, [titlePercent, tabTitle, t]);
@@ -729,8 +748,8 @@ export default function App() {
   }, [launch, scheduledLoaded]);
 
   const startConvert = useCallback(
-    async (convert: ConvertRequest, title: string, meta: string, lastError?: AppError, inDownloads?: boolean) => {
-      await launch({ type: "convert", convert, title, meta, lastError, inDownloads }, (id) => api.startConvert(convert, id));
+    async (convert: ConvertRequest, title: string, meta: string, lastError?: AppError, inDownloads?: boolean, section?: JobKind) => {
+      await launch({ type: "convert", convert, title, meta, lastError, inDownloads, section }, (id) => api.startConvert(convert, id));
     },
     [launch],
   );
@@ -811,6 +830,7 @@ export default function App() {
         convert: j.convert,
         thumbnail: j.thumbnail,
         inDownloads: j.inDownloads,
+        section: j.section,
         error: j.state === "error" ? j.error : undefined,
       })),
     files: files.map((f) => f.path),
@@ -860,6 +880,12 @@ export default function App() {
           .expandMediaPaths(p.paths.filter((x) => !x.toLowerCase().endsWith(".txt")))
           .catch(() => p.paths)
           .then((paths) => {
+            // على قسم الريلز: أول ملف وسائط هو ما يُقسَّم
+            const first = paths.find(isMedia);
+            if (tabNowRef.current === "reels" && first) {
+              setReelsInject({ source: first, n: Date.now() });
+              return;
+            }
             addFiles(paths);
             // صور أو PDF أو ملفات لا يقرؤها المحوّل: رسالة بأسمائها بدل لا شيء (R2-10)
             const skipped = paths.filter((x) => !isMedia(x));
@@ -898,12 +924,14 @@ export default function App() {
   }, [addJob, toast]);
 
   useEffect(() => {
-    const order: Tab[] = ["download", "convert", "history", "settings", "guide"];
+    const order: Tab[] = isMobile
+      ? ["download", "convert", "history", "settings", "guide"]
+      : ["download", "reels", "convert", "history", "settings", "guide"];
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable]");
       // بالمفتاح الفعلي (e.code) لا بالحرف: مع لوحة المفاتيح العربية يكون «,» حرف «و» و«?» «؟»
-      const digit = /^Digit([1-5])$/.exec(e.code)?.[1];
-      if ((e.ctrlKey || e.metaKey) && digit) {
+      const digit = /^Digit([1-6])$/.exec(e.code)?.[1];
+      if ((e.ctrlKey || e.metaKey) && digit && order[Number(digit) - 1]) {
         e.preventDefault();
         setTab(order[Number(digit) - 1]);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
@@ -1037,8 +1065,12 @@ ${navigator.userAgent}`).catch(() => {})
     );
 
   const outputDir = settings.outputDir || defaultDir;
-  // تحليل مواضيع بدأ من بطاقة تنزيل يبقى في قائمة التنزيلات
-  const shown = jobs.filter((j) => (tab === "convert" ? j.type === "convert" && !j.inDownloads : j.type === "download" || !!j.inDownloads));
+  // قائمة واحدة للعمليات كلها: كل تبويب يعرض قسمه افتراضيًا، والأزرار فوقها تعرض الكل أو قسمًا آخر
+  const tabKind: JobKind | null = tab === "download" || tab === "reels" || tab === "convert" ? tab : null;
+  const kindCounts: Record<JobKind, number> = { download: 0, reels: 0, convert: 0 };
+  for (const j of jobs) kindCounts[jobKind(j)]++;
+  const listFilter = (tabKind && listKind[tab]) || tabKind || "all";
+  const shown = listFilter === "all" ? jobs : jobs.filter((j) => jobKind(j) === listFilter);
   const finished = shown.filter((j) => !isActive(j) && j.state !== "scheduled");
   const doneFiles = shown.filter((j) => j.state === "done" && j.file).map((j) => j.file!);
 
@@ -1068,7 +1100,8 @@ ${navigator.userAgent}`).catch(() => {})
     setJobs((p) => p.filter((x) => x.id !== j.id));
     if (j.type === "download" && j.request)
       startDownload(j.request, { title: j.title, thumbnail: j.thumbnail, lastError: j.error }).catch(logError("retryDownload"));
-    if (j.type === "convert" && j.convert) startConvert(j.convert, j.title, j.meta, j.error, j.inDownloads).catch(logError("retryConvert"));
+    if (j.type === "convert" && j.convert)
+      startConvert(j.convert, j.title, j.meta, j.error, j.inDownloads, j.section).catch(logError("retryConvert"));
   };
 
   /** R3-U16: كوكيز المتصفح المختار تُحفظ أولًا (Rust يقرؤها من الإعدادات)، ثم تُعاد المحاولة */
@@ -1212,6 +1245,8 @@ ${navigator.userAgent}`).catch(() => {})
       };
       startDownload(request, { title: `${j.title} · ${formatTimecode(from)}`, thumbnail: j.thumbnail })
         .then((id) => {
+          // مدى المقطع يُنزَّل من مشروع ريلز: يبقى في قسمه
+          if (id != null) setJobs((prev) => prev.map((x) => (x.id === id ? { ...x, section: "reels" } : x)));
           // العلامات بأوقات ما نُزّل أيضًا (R3-F11)
           const shifted = o.marks && { ...o, marks: o.marks.map((m) => ({ ...m, start: m.start - from, end: m.end - from })) };
           if (id != null) afterDownload.current.set(id, (file) => exportFromFile(moved, file, secs.map(shift), shifted || o));
@@ -1295,11 +1330,11 @@ ${navigator.userAgent}`).catch(() => {})
       const title = name || `${baseName(input)} · ${formatTimecode(start)}`;
       const meta = `${label} · ${presetById(preset)?.name[lang] ?? preset}`;
       if (!name || isMobile) {
-        startConvert(convert, title, meta, undefined, j.inDownloads).catch(logError("exportTopics"));
+        startConvert(convert, title, meta, undefined, false, "reels").catch(logError("exportTopics"));
         return;
       }
       // عنوان الموضوع اسمًا للملف (R3-U5): يُعاد تسمية الناتج حين يكتمل، ومعه ترجمته وسطره في السجلّ
-      launch({ type: "convert", convert, title, meta, inDownloads: j.inDownloads }, (id) => {
+      launch({ type: "convert", convert, title, meta, section: "reels" }, (id) => {
         afterDownload.current.set(id, (file) =>
           api
             .renameExport(file, name)
@@ -1325,20 +1360,41 @@ ${navigator.userAgent}`).catch(() => {})
   };
 
   /** من حقل الرابط: تحليل المواضيع قبل التنزيل (Rust يأخذ ترجمة الموقع أو الصوت وحده) */
-  const analyzeUrl = (url: string, title: string, thumbnail?: string | null, range?: [number, number] | null) => {
-    startConvert(
+  /** «مقاطع ريلز» في التنزيل: الرابط (ومداه إن قُص) يُفتح في قسم الريلز لتُختار مدة الريل ثم يبدأ */
+  const sendToReels = (url: string, title: string, thumbnail?: string | null, range?: [number, number] | null) => {
+    setReelsInject({ source: url, title, thumbnail, range: range ?? null, n: Date.now() });
+    setTab("reels");
+  };
+
+  /** قسم الريلز: تحليل المواضيع لرابط (بلا تنزيل الفيديو كله) أو لملف، بخيارات القسم */
+  const startReels = async ({ source, title, thumbnail, range, opts }: ReelsStart) => {
+    const input = source.kind === "url" ? source.url : source.path;
+    await startConvert(
       {
-        inputs: [url],
+        inputs: [input],
         preset: "topics",
-        options: { ...defaultOptions(), sourceUrl: url, start: range?.[0] ?? null, end: range?.[1] ?? null },
+        options: {
+          ...defaultOptions(),
+          sourceUrl: source.kind === "url" ? source.url : null,
+          start: range?.[0] ?? null,
+          end: range?.[1] ?? null,
+          silenceDb: opts.silenceDb,
+          silenceMin: opts.silenceMin === 0.6 ? null : opts.silenceMin,
+          silencePad: opts.silencePad === 0.15 ? null : opts.silencePad,
+          silencePadBefore: opts.silencePadBefore,
+          reelMin: opts.reelMin === 15 ? null : opts.reelMin,
+          reelMax: opts.reelMax === 90 ? null : opts.reelMax,
+          alignSpeech: opts.alignSpeech,
+          reelsPack: opts.pack,
+          // 0 = بلا حد (الجملة كاملة)، وفارغ = 4
+          lineWords: opts.pack ? (opts.lineWords ?? 0) : null,
+          removeMusic: opts.pack && opts.removeMusic,
+        },
       },
       title,
       presetById("topics")?.name[lang] ?? "topics",
-      undefined,
-      true,
-    )
-      .then(() => thumbnail && setJobs((prev) => prev.map((j) => (j.convert?.inputs[0] === url && !j.thumbnail ? { ...j, thumbnail } : j))))
-      .catch(logError("analyzeUrl"));
+    );
+    if (thumbnail) setJobs((prev) => prev.map((j) => (j.convert?.inputs[0] === input && !j.thumbnail ? { ...j, thumbnail } : j)));
   };
 
   /** من بطاقة تنزيل مكتمل: تحليل مواضيعه، مع رابط الصفحة لأخذ ترجمتها (إن نُزّل كاملًا) */
@@ -1354,9 +1410,10 @@ ${navigator.userAgent}`).catch(() => {})
       },
       j.title,
       presetById("topics")?.name[lang] ?? "topics",
-      undefined,
-      true,
-    ).catch(logError("findTopics"));
+    )
+      // التحليل في قسم الريلز: هناك الاستوديو والباقة
+      .then(() => setTab("reels"))
+      .catch(logError("findTopics"));
   };
 
   const copyText = (text: string, note?: string) => {
@@ -1409,6 +1466,8 @@ ${navigator.userAgent}`).catch(() => {})
 
   const tabs: { id: Tab; icon: IconName; label: string }[] = [
     { id: "download", icon: "download", label: t.tabDownload },
+    // تحليل المواضيع يحتاج أدوات الكمبيوتر (whisper وffmpeg)
+    ...(isMobile ? [] : [{ id: "reels" as Tab, icon: "scissors" as IconName, label: t.tabReels }]),
     { id: "convert" as Tab, icon: "convert" as IconName, label: t.tabConvert },
     { id: "history", icon: "history", label: t.tabHistory },
     { id: "settings", icon: "settings", label: t.tabSettings },
@@ -1448,8 +1507,8 @@ ${navigator.userAgent}`).catch(() => {})
                     <span className="sr-only">{t.appUpdateTitle}</span>
                   </span>
                 )}
-                {(x.id === "download" || x.id === "convert") &&
-                  jobs.some((j) => isActive(j) && (x.id === "convert") === (j.type === "convert")) && (
+                {(x.id === "download" || x.id === "reels" || x.id === "convert") &&
+                  jobs.some((j) => isActive(j) && KIND_TAB[jobKind(j)] === x.id) && (
                     <span className="tab-dot">
                       <span className="sr-only">{t.jobsRunning}</span>
                     </span>
@@ -1503,7 +1562,7 @@ ${navigator.userAgent}`).catch(() => {})
                 {tab === "download" && (
                   <DownloadView
                     session={downloadSession}
-                    onAnalyze={isMobile ? undefined : analyzeUrl}
+                    onAnalyze={isMobile ? undefined : sendToReels}
                     settings={settings}
                     update={update}
                     outputDir={outputDir}
@@ -1520,9 +1579,18 @@ ${navigator.userAgent}`).catch(() => {})
                     toast={toast}
                   />
                 )}
+                {tab === "reels" && <ReelsView settings={settings} session={reelsSession} inject={reelsInject} onStart={startReels} />}
                 {tab === "convert" && (
                   <ConvertView
                     settings={settings}
+                    onOpenReels={
+                      isMobile
+                        ? undefined
+                        : (path) => {
+                            if (path) setReelsInject({ source: path, n: Date.now() });
+                            setTab("reels");
+                          }
+                    }
                     session={convertSession}
                     update={update}
                     files={files}
@@ -1599,10 +1667,27 @@ ${navigator.userAgent}`).catch(() => {})
                   </Suspense>
                 )}
 
-                {(tab === "download" || tab === "convert") && (
+                {tabKind && (
                   <>
                     <div className="jobs-header">
-                      <h3>{tab === "convert" ? t.convertJobsTitle : t.jobsTitle}</h3>
+                      <h3>{t.jobsAllTitle}</h3>
+                      <div className="job-filter" role="group" aria-label={t.jobsFilter}>
+                        {(["all", "download", "reels", "convert"] as const)
+                          .filter((k) => k === "all" || k === tabKind || kindCounts[k] > 0)
+                          .filter((k) => k !== "reels" || !isMobile)
+                          .map((k) => (
+                            <button
+                              key={k}
+                              type="button"
+                              className="job-chip"
+                              aria-pressed={listFilter === k}
+                              onClick={() => setListKind((m) => ({ ...m, [tab]: k }))}
+                            >
+                              {k === "all" ? t.jobsKindAll : k === "download" ? t.tabDownload : k === "reels" ? t.tabReels : t.tabConvert}
+                              <span className="job-chip-n ltr-num">{k === "all" ? jobs.length : kindCounts[k]}</span>
+                            </button>
+                          ))}
+                      </div>
                       {/* أفعال على القائمة كلها (U-45) */}
                       {failed.length > 1 && (
                         <button className="btn btn-sm btn-ghost" onClick={() => failed.forEach(retry)}>
@@ -1647,10 +1732,10 @@ ${navigator.userAgent}`).catch(() => {})
                       // سطر مضغوط لا كتلة كبيرة: يقع تحت النموذج ولا يُرى غالبًا إلا بالتمرير (D-51)
                       <div className="empty-state compact">
                         <div className="empty-art">
-                          <Icon name={tab === "convert" ? "convert" : "download"} size={20} />
+                          <Icon name={listFilter === "reels" ? "scissors" : listFilter === "convert" ? "convert" : "download"} size={20} />
                         </div>
-                        <p>{tab === "convert" ? t.convertJobsEmpty : t.jobsEmpty}</p>
-                        {tab === "download" && !isMobile && <p className="faint">{t.jobsEmptyHint}</p>}
+                        <p>{listFilter === "reels" ? t.reelsJobsEmpty : listFilter === "convert" ? t.convertJobsEmpty : t.jobsEmpty}</p>
+                        {listFilter === "download" && !isMobile && <p className="faint">{t.jobsEmptyHint}</p>}
                       </div>
                     )}
                     <JobList jobs={shown} files={files} actions={jobActions} />
