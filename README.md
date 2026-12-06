@@ -19,6 +19,7 @@ Paste a link, pick a format, and get a file that drops straight into Premiere, D
 ### Downloading
 
 - **Paste a link, download at the best quality**: YouTube and 1,000+ sites supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp). Instagram, TikTok and X often need cookies (Settings → Cookies) and break more often when they change.
+- **Copied a link? It is already there**: when Khama opens, or when you come back to it, a link you copied is pasted into the empty link field on its own, with **Remove** next to it (Settings: "Look for a link when I come back to Khama"). The same link is never pasted twice.
 - **Video or audio**: MP4 / MOV, or MP3 / AAC (M4A) / WAV.
 - **Quality**: Best, 4K, 1440p, 1080p, 720p, 480p. Options above what the video offers are disabled after the link preview loads.
 - **Edit-ready** (on by default): the output is always **H.264 + AAC at a constant frame rate**. Khama picks native H.264 streams when available, and only re-encodes when it has to (for example 4K VP9/AV1).
@@ -32,6 +33,12 @@ Paste a link, pick a format, and get a file that drops straight into Premiere, D
 - **Private by design**: no analytics, no telemetry. Khama only contacts the sites you download from, plus GitHub (api.github.com) to check for Khama updates once per launch and when you press "Update yt-dlp". That check shows GitHub your IP address; you can turn it off in Settings → Background.
 - **Not supported**: DRM-protected services (Netflix, Disney+, Shahid, paid courses, Spotify's own audio). Spotify links are matched to the same song on YouTube Music instead. Big shared Google Drive files can hit Google's "download quota exceeded" limit.
 
+### Reels (new in 0.3.57)
+
+Its own tab, between Download and Convert: paste a link (or choose or drop a video), set the Reel length, and press **Extract the clips**. Khama finds the topics that fit a Reel, opens them in the Reels studio, and exports them with subtitles; with "Export the Reels package" on, every clip that fits is exported by itself as soon as the analysis ends. A link isn't downloaded: its captions (or its audio) are enough, and exporting a clip downloads only its part. **Reels clips** next to the Download button sends the pasted link here, and the Convert screen points here for a single video (topics for several files stay in Convert → Analysis).
+
+The job list under Download, Reels and Convert is one list: each tab shows its own jobs first, and the chips above it show **All** or another section, with counts.
+
 ### Converter
 
 A built-in encoder for files already on your computer. Drag files in, pick what you want to *do* (not a codec), and go. Sizes, speed and which editor reads each preset: [docs/PRESETS.md](docs/PRESETS.md).
@@ -42,6 +49,7 @@ A built-in encoder for files already on your computer. Drag files in, pick what 
 - **Enhance the picture** (no AI model): Light, Strong or Sharpen only, with the before/after preview and a measured time estimate.
 - **Tools**: rewrap without re-encoding, grab a frame, PNG sequence, find scene cuts / black frames / silences, then split at those points. **Find topics**: splits the speech (subtitles, or transcribed on the computer) into topics with their times, sorts them into "fits a Reel", "fits once split" (with split points at pauses after full sentences) and "doesn't fit", shows each one's length before and after removing silences, and exports the topics and parts you tick as one video or separate files. Each clip gets its own SRT, timed from the clip's start and recalculated when silences are removed, with a maximum number of words and seconds per line; word times come from YouTube's captions or from whisper.cpp ("Sync the subtitles to the audio"). Finding silences shows the measured speech level, noise level and chosen threshold, and the margin kept before speech is separate from the one kept after it. Also in the ⋯ menu of a finished download, and before downloading: **Analyze the video** next to the Download button reads the site's captions (or downloads the audio only and transcribes it), and exporting a clip downloads only its part.
 - **Reels studio**: the topics found open over the video on an editing-style timeline (topics, parts, the audio waveform with the detected and removed silences, and the subtitle lines). Each clip shows its start, end, length, pauses and length after removing them; drag its edges (they snap to pauses and line edges), use I/O at the playhead, and play it with the silences skipped and the 4-word captions on the picture. **Subtitle text** tab: every line of the clip, editable by hand (double-click a line on the timeline to jump to it, Ctrl+Z to undo); the change goes into the SRT and is kept after the app closes, like the pause edits. **Pauses**: click a pause on the audio track to keep it whole (K, or double-click) or drag the edges of the part that is removed; the Pauses tab lists the clip's pauses, and each edit goes into the export and is kept after the app closes (analyzing the same file again brings it back). Line length is **Auto** by default: a line ends when the speaker stops, so it never stays on screen through a pause. **Reels package**, one click (or by itself when the analysis ends): every clip that fits, exported on its own without silences, in H.264 for editing (constant frame rate), with an SRT that stays in sync after the cuts, 4 words per line by default (any number, typed or with − and +), and an option to **remove the music** (Voc_FT on the clip only).
+- **Search the tools**: type what you want ("remove music", "speed", "subtitles") above the sections, and the section opens on it. On a wide window Convert is two columns: files and tools, then the preview, the recipe and the jobs.
 - **Options**: trim, resize, crop to aspect, frame rate, speed, rotate/flip, deinterlace, denoise, HDR→SDR, 3D LUTs, burned-in subtitles (Arabic shaping supported), logo watermark, timecode, two-pass loudness normalization (−14/−16/−23 LUFS), replace or remove audio, merge several files.
 - **Smart checks**: each file is inspected and flagged (variable frame rate, HDR, interlaced, 10-bit, heavy codecs), with a suggested preset.
 - **Graphics card encoding** (NVIDIA NVENC, Intel QSV, AMD AMF, Apple VideoToolbox), detected by actually testing the hardware.
@@ -174,6 +182,7 @@ The **Mini** button in the top bar turns Khama into a small always-on-top window
 ### التنزيل
 
 - **الصق رابطًا ونزّله بأعلى جودة متاحة**، من يوتيوب وأكثر من ألف موقع يدعمها yt-dlp. إنستغرام وتيك توك وX تحتاج الكوكيز غالبًا، وتتعطّل أكثر حين تتغيّر.
+- **نسخت رابطًا؟ تجده في مكانه**: حين تفتح خامة أو ترجع إليها، يُلصق الرابط المنسوخ وحده في حقل الرابط الفارغ، وبجانبه **إزالة** (الإعدادات: «ابحث عن رابط حين أرجع إلى خامة»). ولا يُلصق الرابط نفسه مرتين.
 - **فيديو أو صوت**: MP4 / MOV، أو MP3 / AAC (M4A) / WAV.
 - **اختيار الجودة**: الأفضل، 4K، 1440p، 1080p، 720p، 480p. تُعطَّل الدقات غير المتوفرة بعد ظهور معاينة الرابط.
 - **«جاهز للمونتاج»** (مفعّل افتراضيًا): الناتج دائمًا **H.264 + AAC بمعدل إطارات ثابت**. تختار خامة ترميز H.264 الأصلي حين يتوفر، ولا تحوّل إلا عند الضرورة (مثل 4K بترميز VP9 أو AV1).
@@ -187,6 +196,12 @@ The **Mini** button in the top bar turns Khama into a small always-on-top window
 - **الخصوصية**: لا تحليلات ولا تتبّع. تتصل خامة فقط بالمواقع التي تنزّل منها، وبـ GitHub (api.github.com) للبحث عن تحديثات خامة مرة عند كل فتح، وحين تضغط «تحديث yt-dlp». هذا الفحص يُري GitHub عنوان IP الخاص بك، ويمكنك إطفاؤه من الإعدادات ← الخلفية.
 - **غير مدعوم**: الخدمات المحمية بـ DRM (نتفليكس وديزني+ وشاهد والدورات المدفوعة وصوت سبوتيفاي نفسه). روابط سبوتيفاي تُطابَق مع الأغنية نفسها على YouTube Music بدلًا من ذلك. وملفات Google Drive الكبيرة المشتركة قد تصطدم بحدّ Google «تجاوز حصة التنزيل».
 
+### الريلز (جديد في 0.3.57)
+
+تبويب خاص بين التنزيل والتحويل: الصق رابطًا (أو اختر فيديو أو أفلته)، واختر مدة الريل، واضغط **استخرج المقاطع**. تجد خامة المواضيع التي تصلح ريلًا، وتفتحها في استوديو الريلز، وتصدّرها بترجمة؛ ومع «صدّر باقة الريلز» يُصدَّر كل مقطع يصلح وحده حين ينتهي التحليل. الرابط لا يُنزَّل: تكفي ترجمته (أو صوته)، وتصدير مقطع ينزّل جزءه فقط. وزر **مقاطع ريلز** بجانب زر التنزيل يرسل الرابط الملصوق إلى هنا، والمحوّل يدلّ على هذا التبويب لفيديو واحد (المواضيع لعدة ملفات تبقى في التحويل ← التحليل والاستخراج).
+
+وقائمة العمليات تحت التنزيل والريلز والتحويل قائمة واحدة: كل تبويب يعرض عملياته أولًا، والأزرار فوقها تعرض **الكل** أو قسمًا آخر مع العدد.
+
 ### المحوّل
 
 محوّل مدمج للملفات الموجودة على جهازك: اسحب الملفات، واختر **ماذا تريد أن تفعل** (لا الكودك)، وابدأ. الأحجام والسرعة وأي برنامج يقرأ كل صيغة: [docs/PRESETS.md](docs/PRESETS.md). يقبل أيضًا ‎.ts و‎.vob و‎.m2v و‎.ogv و‎.f4v و‎.3g2 و‎.wma و‎.mka و‎.ac3 و‎.caf و‎.mp2 و‎.amr (القائمة نفسها في الاختيار والسحب والمجلدات المراقَبة).
@@ -197,6 +212,7 @@ The **Mini** button in the top bar turns Khama into a small always-on-top window
 - **تحسين الصورة** (بدون نموذج): خفيف أو قوي أو توضيح فقط، مع معاينة «قبل وبعد» وتقدير مقيس للوقت.
 - **أدوات**: تغيير الحاوية بدون إعادة ترميز، التقاط إطار، سلسلة صور، كشف المشاهد والشاشات السوداء والصمت ثم التقسيم عندها. **استخراج المواضيع**: يقسّم الكلام (من الترجمة، أو بتفريغه على الجهاز) إلى مواضيع بأوقاتها، ويصنّفها: «يصلح ريلًا»، و«يصلح بعد تقسيمه» (مع نقاط تقسيم عند الوقفات بعد جمل كاملة)، و«لا يصلح»، ويعرض مدة كل موضوع قبل حذف الصمت وبعده، ويصدّر ما تحدّده من مواضيع وأجزاء فيديو واحدًا أو ملفات منفصلة. لكل مقطع ملف SRT توقيته يبدأ من أوله ويُعاد حسابه بعد حذف الصمت، بحد أقصى لكلمات السطر ومدته؛ ووقت كل كلمة من ترجمة يوتيوب أو من whisper.cpp («موازنة الترجمة مع الصوت»). وكشف الصمت يعرض مستوى الكلام والضجيج والعتبة المختارة، وما يبقى قبل الكلام منفصل عمّا يبقى بعده. وموجود أيضًا في قائمة ⋯ لأي تنزيل مكتمل، وقبل التنزيل: زر **حلّل الفيديو** بجانب زر التنزيل يقرأ ترجمة الموقع (أو ينزّل الصوت وحده ويفرّغه)، وتصدير مقطع ينزّل جزءه فقط.
 - **استوديو الريلز**: المواضيع المكتشفة تُفتح فوق الفيديو على تايم لاين مثل برامج المونتاج (المواضيع، والأجزاء، وموجة الصوت مع الصمت المكتشف والمحذوف، وأسطر الترجمة). لكل مقطع بدايته ونهايته وطوله ووقفاته وطوله بعد حذفها؛ اسحب حدّيه (يلتصقان بالوقفات وحدود الأسطر)، أو I/O عند رأس التشغيل، وشغّله بدون صمت مع ترجمة 4 كلمات على الصورة. وتبويب **نص الترجمة** يعرض كل أسطر المقطع لتعدّلها باليد (نقر مزدوج على سطر في التايم لاين يفتحه، وCtrl+Z يتراجع)، والتعديل يدخل ملف SRT ويبقى بعد إغلاق التطبيق مثل تعديلات الوقفات. و**الوقفات**: انقر وقفة في مسار الصوت لتبقيها كلها (K أو نقر مزدوج) أو اسحب حدّي الجزء المحذوف منها؛ وتبويب «الوقفات» يعرض وقفات المقطع، وكل تعديل يدخل التصدير ويبقى بعد إغلاق التطبيق (تحليل الملف نفسه مرة أخرى يرجعه). ومدة السطر **تلقائية** افتراضيًا: ينتهي السطر حين يسكت المتكلم، فلا يبقى على الشاشة أثناء الوقفة. و**باقة الريلز** بنقرة (أو وحدها حين ينتهي التحليل): كل مقطع يصلح ريلًا يُصدَّر وحده بدون صمت، H.264 للمونتاج (معدل إطارات ثابت)، مع SRT متزامن بعد القص، 4 كلمات في السطر افتراضيًا (أي عدد يُكتب أو بـ − و+)، وخيار **إزالة الموسيقى** (Voc_FT على المقطع وحده).
+- **ابحث في الأدوات**: اكتب ما تريد («إزالة الموسيقى»، «سرعة»، «ترجمة») فوق الأقسام، فيُفتح القسم عليه. وفي النافذة العريضة صار المحوّل عمودين: الملفات والأدوات، ثم المعاينة والوصفة والعمليات.
 - **خيارات**: قص، مقاس، قص لنسبة، معدل إطارات، سرعة، تدوير، إزالة التداخل، تقليل التشويش، HDR ← SDR، ملفات LUT، ترجمة مطبوعة (تدعم العربية)، شعار، تايم كود، توحيد مستوى الصوت، استبدال الصوت أو حذفه، ودمج عدة ملفات.
 - **فحص ذكي** لكل ملف مع اقتراح الصيغة المناسبة، و**تسريع بكرت الشاشة**، وطابور وتقدير للحجم والوقت، و**مجلدات مراقَبة** تحوّل كل ملف جديد تلقائيًا.
 
