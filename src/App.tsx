@@ -17,7 +17,7 @@ import {
 } from "./api";
 import { ConvertView, defaultOptions, MEDIA_FILTER, newConvertSession, type SourceFile } from "./components/ConvertView";
 import { DownloadView, newDownloadSession, type StartMeta } from "./components/DownloadView";
-import { newReelsSession, ReelsView, type ReelsStart } from "./components/ReelsView";
+import type { ReelsSession, ReelsStart } from "./components/ReelsView";
 import { Icon, type IconName } from "./components/Icon";
 import { Dialog, useConfirm } from "./components/Dialog";
 import type { ErrorFix } from "./components/ErrorBox";
@@ -52,6 +52,8 @@ const GuideView = lazy(() => import("./components/GuideView").then((m) => ({ def
 // السجلّ والإعدادات خارج حزمة الإقلاع أيضًا (ميزانية الحجم 600 KB)، وتُحمَّل مسبقًا بعد الإقلاع بقليل
 const HistoryView = lazy(() => import("./components/HistoryView").then((m) => ({ default: m.HistoryView })));
 const SettingsView = lazy(() => import("./components/SettingsView").then((m) => ({ default: m.SettingsView })));
+// الريلز تُحمَّل حين يُفتح تبويبها: لا تثقل الإقلاع
+const ReelsView = lazy(() => import("./components/ReelsView").then((m) => ({ default: m.ReelsView })));
 
 type Tab = "download" | "reels" | "convert" | "history" | "settings" | "guide";
 /** تبويب كل قسم من العمليات */
@@ -240,7 +242,7 @@ export default function App() {
   // حالة شاشة التنزيل التي تبقى بين التبويبات (الرابط والمعاينة)
   const [downloadSession] = useState(newDownloadSession);
   const [convertSession] = useState(newConvertSession);
-  const [reelsSession] = useState(newReelsSession);
+  const [reelsSession] = useState<ReelsSession>(() => ({ text: "", file: null, range: null, lastInject: 0 }));
   // رابط أو ملف يُرسَل لقسم الريلز (زر «مقاطع ريلز» في التنزيل، أو ملف أُفلت على القسم)
   const [reelsInject, setReelsInject] = useState<{
     source: string;
@@ -1579,7 +1581,11 @@ ${navigator.userAgent}`).catch(() => {})
                     toast={toast}
                   />
                 )}
-                {tab === "reels" && <ReelsView settings={settings} session={reelsSession} inject={reelsInject} onStart={startReels} />}
+                {tab === "reels" && (
+                  <Suspense fallback={null}>
+                    <ReelsView settings={settings} session={reelsSession} inject={reelsInject} onStart={startReels} />
+                  </Suspense>
+                )}
                 {tab === "convert" && (
                   <ConvertView
                     settings={settings}

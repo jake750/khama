@@ -63,7 +63,6 @@ export interface ReelsSession {
   range: Range | null;
   lastInject: number;
 }
-export const newReelsSession = (): ReelsSession => ({ text: "", file: null, range: null, lastInject: 0 });
 
 export interface ReelsStart {
   source: ReelsSource;
