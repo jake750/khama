@@ -116,6 +116,10 @@ const LOCAL_SUFFIXES = [
   ".intranet",
   ".nip.io",
   ".sslip.io",
+  // أسماء عامة تُترجم إلى 127.0.0.1 (للتطوير): الفحص بالاسم لا يرى العنوان، فتُعدّ محلية
+  "lvh.me",
+  "localtest.me",
+  ".traefik.me",
 ];
 
 /**
@@ -132,7 +136,7 @@ export function isPublicUrl(url: string): boolean {
   }
   if (host.startsWith("[")) {
     const h = host.slice(1, -1);
-    return !(h === "::1" || h === "::" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith("::ffff:"));
+    return !(h === "::1" || h === "::" || /^f[cd]/.test(h) || /^fe[89a-f]/.test(h) || h.startsWith("::ffff:") || h.startsWith("64:ff9b:"));
   }
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
   if (v4) {

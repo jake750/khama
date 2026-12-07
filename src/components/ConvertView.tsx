@@ -525,7 +525,7 @@ export const ConvertView = memoView(function ConvertView(props: {
   ].filter((x): x is string => !!x);
   const frameOn = [
     o.size && (o.size === 2160 ? "4K" : `${o.size}p`),
-    o.aspect,
+    o.aspect && (o.aspect === "original" ? t.original : o.aspect),
     o.fps && `${o.fps} fps`,
     o.speed && o.speed !== 1 && `${o.speed}×`,
     o.rotate && t.rotate,
@@ -1339,9 +1339,13 @@ export const ConvertView = memoView(function ConvertView(props: {
                         />
                         <Pick
                           label={t.aspect}
-                          value={opts.aspect ?? null}
+                          // «عمودي» يقتص إلى 9:16 ما لم يُختر غيره: يظهر ذلك، و«الأصلي» يُرسل صراحة فيُبقي الإطار
+                          value={opts.aspect ?? (convPreset.id === "vertical" ? "9:16" : null)}
                           onChange={(aspect) => set({ aspect })}
-                          options={[null, "16:9", "9:16", "1:1", "4:5", "21:9"].map((v) => ({ value: v, label: v ?? t.original }))}
+                          options={[convPreset.id === "vertical" ? "original" : null, "16:9", "9:16", "1:1", "4:5", "21:9"].map((v) => ({
+                            value: v,
+                            label: v == null || v === "original" ? t.original : v,
+                          }))}
                         />
                         <Pick
                           label={t.fps}

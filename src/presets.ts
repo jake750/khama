@@ -544,8 +544,10 @@ export function estimateSize(p: PresetDef, m: MediaInfo, o: ConvertOptions): num
     const base = pick(p.mbps1080);
     if (base == null) return null;
     let { width: w, height: h } = m.video;
-    if (o.aspect) {
-      const [x, y] = o.aspect.split(":").map(Number);
+    // «عمودي» بلا اختيار يقتص إلى 9:16 (args.rs preset_defaults)، و«original» يُبقي الإطار
+    const aspect = o.aspect ?? (p.id === "vertical" ? "9:16" : null);
+    if (aspect && aspect !== "original") {
+      const [x, y] = aspect.split(":").map(Number);
       if (w / h > x / y) w = (h * x) / y;
       else h = (w * y) / x;
     }

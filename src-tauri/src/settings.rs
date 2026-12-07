@@ -459,11 +459,20 @@ pub fn read_settings_file(path: String) -> Result<Settings, AppError> {
     // مجلد مراقبة على مجلد مشترك في الشبكة من ملف مستورَد يبقى معطّلًا حتى يشغّله المستخدم: الفحص كل 4 ثوانٍ
     // كان يبدأ وحده، وويندوز يرسل بصمة دخول المستخدم إلى ذلك الخادم
     for w in &mut s.watch_folders {
-        if w.dir.starts_with("\\\\") || w.dir.starts_with("//") {
+        if is_share_path(&w.dir) {
             w.enabled = false;
         }
     }
     Ok(s)
+}
+
+/// مجلد على خادم في الشبكة (\\server أو \\?\UNC\)، لا المسار الطويل المحلي \\?\C:\ أو \\.\
+fn is_share_path(dir: &str) -> bool {
+    let d = dir.replace('/', "\\");
+    if d.to_uppercase().starts_with("\\\\?\\UNC\\") {
+        return true;
+    }
+    d.starts_with("\\\\") && !d.starts_with("\\\\?\\") && !d.starts_with("\\\\.\\")
 }
 
 fn parse_backup(text: &str) -> Result<Settings, AppError> {
@@ -550,6 +559,16 @@ pub fn delete_cookies(app: AppHandle) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn share_paths_but_not_local_long_paths() {
+        assert!(is_share_path(r"\\nas\videos"));
+        assert!(is_share_path("//nas/videos"));
+        assert!(is_share_path(r"\\?\UNC\nas\videos"));
+        assert!(!is_share_path(r"\\?\C:\Users\me\Videos"));
+        assert!(!is_share_path(r"\\.\D:\x"));
+        assert!(!is_share_path(r"C:\Users\me\Videos"));
+    }
 
     #[test]
     fn migrate_gives_old_projects_their_name_as_id() {

@@ -334,7 +334,9 @@ const SubTrack = memo(function SubTrack(p: {
 /** حقول الكتابة: فيها تبقى الحروف والمسافة والأسهم للكتابة. مربعات الاختيار ليست منها (المسافة فيها للتشغيل) */
 const TYPING = "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable='true']";
 /** نافذة أخرى مفتوحة (فوق الاستوديو أو داخله): الاستوديو نفسه نافذة، فكل ما سواه يعني أن المفاتيح ليست له */
-const modalAbove = () => [...document.querySelectorAll('[aria-modal="true"]')].some((m) => !m.classList.contains("studio"));
+/** نافذة تُغلق تبقى لحظة (inert) لحركة الخروج: لا تُحسب، وإلا ضاعت مفاتيح الاستوديو بعد إغلاقها */
+const modalAbove = () =>
+  [...document.querySelectorAll('[aria-modal="true"]')].some((m) => !m.classList.contains("studio") && !m.closest("[inert]"));
 
 export function ReelsStudio(props: StudioProps) {
   const { t } = useI18n();
@@ -563,6 +565,8 @@ export function ReelsStudio(props: StudioProps) {
     return pts;
   }, [props.silences, props.cues]);
   const drag = useRef<0 | 1 | null>(null);
+  // رأس التشغيل عند بدء السحب: يتبع الحد أثناءه، فالالتصاق به كان يعيد الحد إلى مكانه ويقفز 8 نقاط
+  const dragNow = useRef(0);
   const edgeOf = (el: HTMLElement): 0 | 1 => (el.dataset.edge === "1" ? 1 : 0);
   const moveEdge = (edge: 0 | 1, at: number) => {
     if (!sel) return;
@@ -579,10 +583,11 @@ export function ReelsStudio(props: StudioProps) {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = edgeOf(e.currentTarget);
+    dragNow.current = now;
   };
   const edgeMove = (e: RPointerEvent<HTMLSpanElement>) => {
     if (drag.current == null) return;
-    moveEdge(drag.current, snapTime(timeAt(e.clientX), [...snaps, now], SNAP_PX / pps));
+    moveEdge(drag.current, snapTime(timeAt(e.clientX), [...snaps, dragNow.current], SNAP_PX / pps));
   };
   const edgeUp = () => {
     drag.current = null;
@@ -608,7 +613,8 @@ export function ReelsStudio(props: StudioProps) {
       if (e.defaultPrevented) return;
       // وفي حقل كتابة (اسم المقطع): يخرج من الحقل، وEsc ثانية تغلق
       const field = (e.target as HTMLElement | null)?.closest?.(TYPING);
-      if (field instanceof HTMLElement) return field.blur();
+      // التركيز إلى الاستوديو لا إلى الصفحة خلفه (قارئ الشاشة وTab يبقيان فيه)
+      if (field instanceof HTMLElement) return card.current?.focus();
       if (keys.current?.open) {
         keys.current.open = false;
         return keys.current.querySelector("summary")?.focus();

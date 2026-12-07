@@ -105,6 +105,10 @@ describe("extractUrls", () => {
       "http://[::1]/",
       "http://[fe80::1]/",
       "http://[::ffff:192.168.1.1]/",
+      "http://[fec0::1]/",
+      "http://[64:ff9b::c0a8:101]/",
+      "http://lvh.me:3000/",
+      "http://127.0.0.1.traefik.me/",
       "not a url",
     ])
       expect(isPublicUrl(u), u).toBe(false);

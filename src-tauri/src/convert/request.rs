@@ -75,6 +75,10 @@ pub struct ConvertOptions {
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     pub audio_track: Option<usize>,
+    /// داخلي: بلا البحث المبكر في TS (seek_lead). عيّنات التقدير قصيرة، و15 ث زائدة لكل عيّنة تضخّم الوقت المقدَّر
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub no_lead: bool,
 }
 
 impl Default for ConvertOptions {
@@ -118,6 +122,7 @@ impl Default for ConvertOptions {
             reels_pack: false,
             line_words: None,
             audio_track: None,
+            no_lead: false,
         }
     }
 }

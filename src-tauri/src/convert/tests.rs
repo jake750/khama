@@ -1112,3 +1112,87 @@ fn crop_to_ratio_follows_rotation() {
     let f = video_filters(&preset("edit_h264").unwrap(), &o, &video(1920, 1080).video.unwrap(), false).join(",");
     assert!(f.find("transpose=1").unwrap() < f.find("crop=1080:1920").unwrap(), "{f}");
 }
+
+#[test]
+fn ts_lead_spares_the_replacement_audio_and_odd_rates_stay() {
+    let ts = MediaInfo {
+        path: "in.ts".into(),
+        ..video(1920, 1080)
+    };
+    // الصوت البديل يبدأ عند بداية القص المطلوبة: فترة البحث المبكر لا تُحذف منه
+    let o = ConvertOptions {
+        start: Some(8.0),
+        end: Some(12.0),
+        replace_audio: Some("voice.wav".into()),
+        ..Default::default()
+    };
+    let s = joined(
+        &build_plan(
+            &preset("edit_h264").unwrap(),
+            &o,
+            std::slice::from_ref(&ts),
+            &[],
+            Path::new("o.mp4"),
+            None,
+        )
+        .unwrap(),
+    );
+    assert!(s.contains("-to 12.000 -i in.ts -i voice.wav"), "{s}");
+    assert!(!s.contains("[1:a:0]aresample"), "{s}");
+    // بلا نهاية: لا حد للمدة (مدة حاوية TS قد تكون أقصر من الحقيقة)
+    let open = ConvertOptions {
+        start: Some(20.0),
+        ..Default::default()
+    };
+    let s = joined(
+        &build_plan(
+            &preset("edit_h264").unwrap(),
+            &open,
+            std::slice::from_ref(&ts),
+            &[],
+            Path::new("o.mp4"),
+            None,
+        )
+        .unwrap(),
+    );
+    assert!(!s.contains(" -t "), "{s}");
+    // GIF من TS: بلا بحث مبكر
+    let g = ConvertOptions {
+        start: Some(20.0),
+        end: Some(22.0),
+        ..Default::default()
+    };
+    let s = joined(
+        &build_plan(
+            &preset("gif").unwrap(),
+            &g,
+            std::slice::from_ref(&ts),
+            &[],
+            Path::new("o.gif"),
+            None,
+        )
+        .unwrap(),
+    );
+    assert!(s.contains("-ss 20.000 -to 22.000"), "{s}");
+    // 15 إطارًا يبقى 15 مع التسريع ومع الترجمة، لا 23.976
+    let mut v15 = video(1280, 720);
+    if let Some(v) = v15.video.as_mut() {
+        v.fps = Some(15.0);
+    }
+    let sp = ConvertOptions {
+        speed: Some(1.5),
+        ..Default::default()
+    };
+    let s = joined(
+        &build_plan(
+            &preset("edit_h264").unwrap(),
+            &sp,
+            std::slice::from_ref(&v15),
+            &[],
+            Path::new("o.mp4"),
+            None,
+        )
+        .unwrap(),
+    );
+    assert!(s.contains("setpts=PTS/1.5000,fps=15"), "{s}");
+}

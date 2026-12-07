@@ -96,6 +96,8 @@ const BROWSERS = ["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chr
 export const SettingsView = memoView(function SettingsView(props: {
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
+  /** الإعدادات الحالية عند «تراجع» ولو أُزيلت الشاشة بعد الحذف */
+  live?: () => Settings | null;
   outputDir: string;
   onChooseDir: () => void;
   onOpenDir: () => void;
@@ -284,9 +286,9 @@ export const SettingsView = memoView(function SettingsView(props: {
 
         <DownloadsSection settings={s} update={update} />
         <BackgroundSection settings={s} update={update} />
-        {<ProjectsSection settings={s} update={update} outputDir={props.outputDir} toast={props.toast} />}
+        {<ProjectsSection settings={s} live={props.live} update={update} outputDir={props.outputDir} toast={props.toast} />}
         <CookiesSection settings={s} update={update} toast={props.toast} />
-        {!isMobile && <WatchSection settings={s} update={update} toast={props.toast} />}
+        {!isMobile && <WatchSection settings={s} live={props.live} update={update} toast={props.toast} />}
         <ToolsSection toast={props.toast} settings={s} update={update} />
 
         <Section id="about" title={t.aboutTitle}>
@@ -634,7 +636,13 @@ function BackgroundSection(props: { settings: Settings; update: (p: Partial<Sett
 }
 
 /** المشاريع: لقطة من مجلد الحفظ وخيارات التنزيل، يُبدَّل بينها من شاشة التنزيل */
-function ProjectsSection(props: { settings: Settings; update: (p: Partial<Settings>) => void; outputDir: string; toast: Toast }) {
+function ProjectsSection(props: {
+  settings: Settings;
+  live?: () => Settings | null;
+  update: (p: Partial<Settings>) => void;
+  outputDir: string;
+  toast: Toast;
+}) {
   const { t } = useI18n();
   const { settings: s, update } = props;
   // آخر إعدادات، لـ«تراجع» يأتي بعد ثوانٍ: يُعاد المحذوف وحده إلى القائمة الحالية
@@ -671,7 +679,7 @@ function ProjectsSection(props: { settings: Settings; update: (p: Partial<Settin
     update({ projects: s.projects.filter((x) => x.id !== id), activeProject: wasActive ? null : s.activeProject });
     // التراجع يعيد هذا المشروع وحده: كان يكتب القائمة كلها كما كانت فيمحو ما أُضيف أو سُمّي بعد الحذف
     const undo = () => {
-      const cur = latest.current;
+      const cur = props.live?.() ?? latest.current;
       if (cur.projects.some((x) => x.id === id)) return;
       const k = Math.min(at, cur.projects.length);
       update({
@@ -981,7 +989,7 @@ function ToolsSection(props: { toast: Toast; settings: Settings; update: (p: Par
 }
 
 /** المجلدات المراقَبة: كل ملف جديد فيها يُحوَّل تلقائيًا */
-function WatchSection(props: { settings: Settings; update: (p: Partial<Settings>) => void; toast: Toast }) {
+function WatchSection(props: { settings: Settings; live?: () => Settings | null; update: (p: Partial<Settings>) => void; toast: Toast }) {
   const { t, lang } = useI18n();
   const list = props.settings.watchFolders;
   const set = (watchFolders: WatchFolder[]) => props.update({ watchFolders });
@@ -1033,7 +1041,7 @@ function WatchSection(props: { settings: Settings; update: (p: Partial<Settings>
               set(list.filter((_, k) => k !== i));
               // يعيد هذا المجلد وحده إلى القائمة الحالية، لا القائمة كلها كما كانت
               const undo = () => {
-                const cur = latest.current;
+                const cur = props.live?.()?.watchFolders ?? latest.current;
                 if (cur.some((x) => x.dir === w.dir)) return;
                 set([...cur.slice(0, i), w, ...cur.slice(i)]);
               };

@@ -257,8 +257,8 @@ function withHistory(request: DownloadRequest, base: { title: string; meta: stri
 /** نقرة مزدوجة على زر تصدير كانت تبدأ كل المقاطع مرتين: الطلب نفسه خلال ثانية ونصف يُتجاهل */
 function firstClick(recent: Map<string, number>, key: string): boolean {
   const now = Date.now();
-  const at = recent.get(key);
-  if (at !== undefined && now - at < 1500) return false;
+  for (const [k, at] of recent) if (now - at >= 1500) recent.delete(k);
+  if (recent.has(key)) return false;
   recent.set(key, now);
   return true;
 }
@@ -292,6 +292,8 @@ export default function App() {
   const [touring, setTouring] = useState(false);
   const jobsRef = useRef<Job[]>([]);
   const settingsRef = useRef<Settings | null>(null);
+  /** الإعدادات الحالية لـ«تراجع» يأتي بعد مغادرة الإعدادات (الشاشة تُزال، فنسختها قديمة) */
+  const liveSettings = useCallback(() => settingsRef.current, []);
   // التنزيلات المجدولة: بطاقات بـ id سالب (محلي)، تُحفظ في scheduled.json
   const nextLocalId = useRef(-1);
   // حالة شاشة التنزيل التي تبقى بين التبويبات (الرابط والمعاينة)
@@ -1215,6 +1217,8 @@ ${navigator.userAgent}`).catch(() => {})
   const removeJobs = (gone: Job[]) => {
     if (!gone.length) return;
     const ids = new Set(gone.map((j) => j.id));
+    // الخطوة التالية لمهمة ملغاة تبقى لإعادة المحاولة: تُنسى مع بطاقتها (فيها النص كله لتصدير من رابط)
+    for (const id of ids) afterDownload.current.delete(id);
     const before = jobs.map((j) => j.id);
     setJobs((p) => p.filter((j) => !ids.has(j.id)));
     toast(t.removedN(gone.length), {
@@ -1811,6 +1815,7 @@ ${navigator.userAgent}`).catch(() => {})
                   <Suspense fallback={null}>
                     <SettingsView
                       settings={settings}
+                      live={liveSettings}
                       update={update}
                       outputDir={outputDir}
                       onChooseDir={chooseDir}
@@ -1998,7 +2003,7 @@ ${navigator.userAgent}`).catch(() => {})
                   {t.stay}
                 </button>
                 <button className="btn btn-danger" onClick={() => api.quitApp().catch(logError("quitApp"))}>
-                  {t.stopAndQuit}
+                  {running.length === 0 ? t.quit : t.stopAndQuit}
                 </button>
                 <button
                   className="btn btn-primary"

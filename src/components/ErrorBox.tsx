@@ -33,8 +33,14 @@ export function suggestedFix(e: AppError): ErrorFix | null {
 export function scrub(detail: string, home: string): string {
   let out = detail;
   const h = home.replace(/[\\/]+$/, "");
-  if (h.length > 3) for (const v of [h, h.replace(/\\/g, "/")]) out = out.split(v).join("~");
-  return out.replace(/(https?:\/\/[^\s?#]+)\?[^\s]*/g, "$1?…");
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // بلا حساسية لحالة الأحرف (ffmpeg يعيد «c:\users\…»)، وعند حد المسار فقط: «C:\Users\ali» لا يمس «C:\Users\alice»
+  if (h.length > 3) out = out.replace(new RegExp(`(${esc(h)}|${esc(h.replace(/\\/g, "/"))})(?=[\\\\/]|$|[\\s"'])`, "gi"), "~");
+  // معاملات الروابط تُحذف إلا ما يعرّف الفيديو (v وlist وt على يوتيوب)، ويتوقف عند علامات الاقتباس والأقواس
+  return out.replace(/(https?:\/\/[^\s?#"'<>)]+)\?([^\s#"'<>)]*)/gi, (_, base: string, q: string) => {
+    const keep = q.split("&").filter((p) => /^(v|list|t)=/.test(p));
+    return `${base}?${[...keep, "…"].join("&")}`;
+  });
 }
 
 export function ErrorBox(props: {

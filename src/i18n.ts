@@ -522,8 +522,8 @@ const en = {
   closeAskScheduledTitle: "Scheduled downloads are waiting",
   closeAskScheduled: (n: number) =>
     n === 1
-      ? "1 scheduled download runs only while Khama is open. Quitting now means it won't start."
-      : `${n} scheduled downloads run only while Khama is open. Quitting now means they won't start.`,
+      ? "1 scheduled download runs only while Khama is open. Quitting now means it won't start on time."
+      : `${n} scheduled downloads run only while Khama is open. Quitting now means they won't start on time.`,
   stopAndQuit: "Stop and quit",
   keepInBackground: "Keep going in the background",
   shortcutsTitle: "Keyboard shortcuts",
@@ -1628,7 +1628,7 @@ const ar: Dict = {
   stay: "ابقَ",
   closeAskScheduledTitle: "تنزيلات مجدولة تنتظر",
   closeAskScheduled: (n: number) =>
-    `${arCount(n, { one: "تنزيل مجدول واحد", two: "تنزيلان مجدولان", few: "# تنزيلات مجدولة", many: "# تنزيلًا مجدولًا", other: "# تنزيل مجدول" })} لا ${n === 1 ? "يبدأ" : n === 2 ? "يبدآن" : "تبدأ"} إلا وخامة مفتوحة. الخروج الآن يعني أنها لن تبدأ.`,
+    `${arCount(n, { one: "تنزيل مجدول واحد", two: "تنزيلان مجدولان", few: "# تنزيلات مجدولة", many: "# تنزيلًا مجدولًا", other: "# تنزيل مجدول" })} لا ${n === 1 ? "يبدأ" : n === 2 ? "يبدآن" : "تبدأ"} إلا وخامة مفتوحة. الخروج الآن يعني ${n === 1 ? "أنه لن يبدأ في وقته" : n === 2 ? "أنهما لن يبدآ في وقتهما" : "أنها لن تبدأ في وقتها"}.`,
   stopAndQuit: "أوقف واخرج",
   keepInBackground: "أكمل في الخلفية",
   shortcutsTitle: "اختصارات لوحة المفاتيح",

@@ -68,6 +68,7 @@ pub async fn sample_estimate(
         let o = ConvertOptions {
             start: Some(s),
             end: Some(e),
+            no_lead: true,
             ..base.clone()
         };
         let plan = build_plan(&p, &o, std::slice::from_ref(&info), &[], &out, None)?;

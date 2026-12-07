@@ -65,7 +65,7 @@ function mockPreview(o: Record<string, unknown>) {
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#1e3a5f"/><stop offset="1" stop-color="${tint}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><text x="50%" y="50%" fill="#fff" font-family="sans-serif" font-size="${Math.round(h / 10)}" text-anchor="middle">${label}</text></svg>`,
     );
   let [w, h] = [480, 270];
-  const aspect = typeof o.aspect === "string" ? o.aspect.split(":").map(Number) : null;
+  const aspect = typeof o.aspect === "string" && o.aspect.includes(":") ? o.aspect.split(":").map(Number) : null;
   if (aspect)
     [w, h] = aspect[0] / aspect[1] > w / h ? [w, Math.round(w / (aspect[0] / aspect[1]))] : [Math.round(h * (aspect[0] / aspect[1])), h];
   if (o.rotate === "90" || o.rotate === "270") [w, h] = [h, w];
