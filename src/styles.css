@@ -144,7 +144,8 @@ img {
   -webkit-user-drag: none;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.5;
 }

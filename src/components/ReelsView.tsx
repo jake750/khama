@@ -218,7 +218,8 @@ export const ReelsView = memoView(function ReelsView(props: {
   });
   /** ما بدأ أو مُسح لا يعود من الحافظة عند الرجوع إلى النافذة (ولو لصقه المستخدم بنفسه) */
   const markSeen = () => {
-    if (url) takeAutoLink(url);
+    // ما لصقته خامة مسجَّل كاملًا (قد يكون في الحافظة أكثر من رابط): استبداله بالأول يعيد لصقه
+    if (url && url !== autoPasted) takeAutoLink(url);
   };
 
   const clear = () => {

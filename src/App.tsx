@@ -1169,7 +1169,10 @@ ${navigator.userAgent}`).catch(() => {})
       startConvert(j.convert, j.title, j.meta, j.error, j.inDownloads, j.section)
         .then((id) => {
           // تحليل شاشة الريلز يبقى مشروعها برقمه الجديد، وصورة الفيديو تبقى على البطاقة
-          if (j.id === reelsProjectRef.current) setReelsProjectId(id);
+          if (j.id === reelsProjectRef.current) {
+            reelsProjectRef.current = id;
+            setReelsProjectId(id);
+          }
           if (j.thumbnail) setJobs((p) => p.map((x) => (x.id === id && !x.thumbnail ? { ...x, thumbnail: j.thumbnail } : x)));
         })
         .catch(logError("retryConvert"));

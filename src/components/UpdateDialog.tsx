@@ -143,22 +143,24 @@ export function UpdateDialog(props: {
   const runCheckRef = useRef(runCheck);
   runCheckRef.current = runCheck;
 
+  // الفحص التلقائي يتبع الإعداد وهو يتغيّر: إطفاؤه يوقف فحص الـ12 ساعة فورًا (يقول ذلك شرحه)، وتشغيله يبدؤه
   useEffect(() => {
+    if (!props.enabled) return;
     // StrictMode يركّب ويفكّ ثم يركّب في التطوير: الإلغاء يمسح المؤقّت الأول،
-    // والعلَم يُرفع عند انطلاق الفحص فعلًا، فيحدث مرة واحدة فقط
-    if (started.current || !props.enabled) return;
-    const timer = window.setTimeout(() => {
-      started.current = true;
-      void runCheckRef.current(false);
-    }, CHECK_DELAY_MS);
+    // والعلَم يُرفع عند انطلاق الفحص فعلًا، فيحدث فحص الفتح مرة واحدة فقط
+    const timer = started.current
+      ? 0
+      : window.setTimeout(() => {
+          started.current = true;
+          void runCheckRef.current(false);
+        }, CHECK_DELAY_MS);
     // التطبيق يبقى مفتوحًا في الخلفية أيامًا: فحص كل 12 ساعة، وإلا لا يرى الإصدار الجديد حتى يُعاد تشغيله (R2-16)
     const every = window.setInterval(() => void runCheckRef.current(false), RECHECK_MS);
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(every);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- مرة عند الفتح فقط
-  }, []);
+  }, [props.enabled]);
 
   // وُجد تحديث أثناء تنزيل أو تحويل: تظهر نافذته حين ينتهي آخرها، مرة واحدة
   useEffect(() => {

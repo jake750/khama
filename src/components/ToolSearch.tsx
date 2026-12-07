@@ -94,9 +94,12 @@ export function ToolSearch<C extends string>(props: {
           onKeyDown={(e) => {
             if ((e.key === "ArrowDown" || e.key === "ArrowUp") && found.length) {
               e.preventDefault();
-              setOpen(true);
               const n = found.length;
-              setHi((h) => (Math.min(h, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+              // القائمة مغلقة: السهم يفتحها على الأولى ولا يتخطّاها
+              if (!shown) {
+                setOpen(true);
+                setHi(0);
+              } else setHi((h) => (Math.min(h, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
             } else if (e.key === "Enter" && active >= 0) {
               e.preventDefault();
               pick(found[active]);
@@ -135,7 +138,7 @@ export function ToolSearch<C extends string>(props: {
               </li>
             ))
           ) : (
-            <li className="faint tool-none" aria-disabled="true">
+            <li className="faint tool-none" role="option" aria-selected={false} aria-disabled="true">
               {t.toolSearchNone}
             </li>
           )}
