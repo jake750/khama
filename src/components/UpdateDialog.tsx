@@ -25,7 +25,8 @@ type Phase =
   | { step: "downloading"; got: number; total: number | null }
   | { step: "installing" }
   /** أندرويد: الملف نزل، ومثبّت النظام مفتوح (أو ينتظر إذن «تثبيت التطبيقات») */
-  | { step: "apk"; path: string; allow: boolean }
+  /** again: الرجوع من شاشة السماح يكمل التثبيت مرة واحدة، لا كلما عاد المستخدم إلى خامة */
+  | { step: "apk"; path: string; allow: boolean; again?: boolean }
   | { step: "failed" };
 
 /** حال البحث عن تحديث كما تظهر في الإعدادات ← حول */
@@ -123,6 +124,8 @@ export function UpdateDialog(props: {
 
   const show = (u: Available) => {
     shownFor.current = u.version;
+    // محاولة فاشلة سابقة لا تمنع محاولة جديدة: النافذة تبدأ من «حدّث» لا من «فشل»
+    setPhase((p) => (p.step === "downloading" || p.step === "installing" ? p : { step: "ask" }));
     setUpdate(u);
   };
   /** بحث واحد. التلقائي يعرض النافذة مرة لكل نسخة ولا أثناء عملية (تبقى الشارة وتظهر حين تنتهي)،
@@ -179,21 +182,22 @@ export function UpdateDialog(props: {
   const busy = phase.step === "downloading" || phase.step === "installing";
 
   /** أندرويد: يفتح مثبّت النظام، أو شاشة السماح بالتثبيت أول مرة */
-  const openInstaller = async (path: string) => {
+  const openInstaller = async (path: string, auto = false) => {
     try {
       const allow = await invoke<boolean>("install_app_update", { path });
-      setPhase({ step: "apk", path, allow });
+      setPhase({ step: "apk", path, allow, again: allow && !auto });
     } catch (e) {
       logError("installApk")(e);
       setPhase({ step: "failed" });
     }
   };
 
-  // بعد الرجوع من شاشة السماح بالتثبيت نكمل تلقائيًا
+  // بعد الرجوع من شاشة السماح بالتثبيت نكمل تلقائيًا، مرة واحدة: من رفض السماح لا يُعاد إلى الإعدادات
+  // كلما رجع إلى خامة، ويبقى له زر «حدّث»
   useEffect(() => {
-    if (phase.step !== "apk" || !phase.allow) return;
+    if (phase.step !== "apk" || !phase.allow || !phase.again) return;
     const path = phase.path;
-    const onVisible = () => document.visibilityState === "visible" && void openInstaller(path);
+    const onVisible = () => document.visibilityState === "visible" && void openInstaller(path, true);
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [phase]);
@@ -219,6 +223,8 @@ export function UpdateDialog(props: {
     // «لاحقًا» أثناء عملية: تعود النافذة حين تنتهي آخرها، كما تقول
     if (props.busy) shownFor.current = null;
     setUpdate(null);
+    // لا يبقى مستمع «الرجوع من شاشة السماح» بعد الإغلاق
+    setPhase((p) => (p.step === "apk" ? { ...p, again: false } : p));
   };
   const backdropClose = useBackdropClose(close);
 
@@ -238,7 +244,8 @@ export function UpdateDialog(props: {
       });
       // على Windows يغلق المثبّت التطبيق بنفسه؛ على الأنظمة الأخرى نعيد تشغيله
       await relaunch();
-    } catch {
+    } catch (e) {
+      logError("appUpdate")(e);
       setPhase({ step: "failed" });
     }
   };

@@ -42,7 +42,11 @@ function dayLabel(lang: string, ms: number): string {
   });
 }
 
+/** عناصر السجلّ المحذوفة أو التي تنتظر «تراجع» في هذا التشغيل */
+const hiddenIds = new Set<number>();
+
 /** سجلّ التنزيلات: يبقى بعد إغلاق التطبيق، مع بحث وفتح المجلد وإعادة التنزيل */
+
 export const HistoryView = memoView(function HistoryView(props: {
   /** يتغيّر بعد كل تنزيل مكتمل، فنعيد القراءة */
   version: number;
@@ -85,18 +89,20 @@ export const HistoryView = memoView(function HistoryView(props: {
   }, [props.version, reload]);
   const fail = (e: unknown) => props.toast(errorText(t, asAppError(e)));
 
-  // ما يُحذف الآن ويُنتظر «تراجع» عنه: مخفي من القائمة حتى يُكتب الحذف أو يُلغى
-  const [hidden, setHidden] = useState<Set<number>>(() => new Set());
+  // ما يُحذف الآن ويُنتظر «تراجع» عنه، وما حُذف: مخفي من القائمة. في الوحدة لا في الشاشة (hiddenIds)،
+  // فلا يعود إن خرج المستخدم من التبويب ورجع في المهلة. hiddenVer يعيد الرسم حين يتغيّر
+  const [hiddenVer, setHiddenVer] = useState(0);
   // كل ما يطابق البحث والفلتر (قبل حد العرض): عدده يقرر زر «المزيد» ويظهر بجانب البحث (R2-12، R2-82)
   const filtered = useMemo(() => {
     // eslint-disable-next-line react-hooks/purity -- يكفي حساب الوقت عند تغيّر الفلتر
     const from = since === "all" ? 0 : Date.now() - Number(since) * 86_400_000;
     return (list ?? [])
-      .filter((e) => !hidden.has(e.id))
+      .filter((e) => !hiddenIds.has(e.id))
       .filter((e) => matches(q, [e.title, e.url, e.meta, e.file]))
       .filter((e) => kind === "all" || e.kind === kind)
       .filter((e) => e.date >= from);
-  }, [list, q, kind, since, hidden]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hiddenVer يقول متى تغيّر hiddenIds
+  }, [list, q, kind, since, hiddenVer]);
   const shown = useMemo(() => {
     // مجموعات حسب اليوم
     const groups: { label: string; items: HistoryEntry[] }[] = [];
@@ -114,14 +120,13 @@ export const HistoryView = memoView(function HistoryView(props: {
   const remove = (gone: HistoryEntry[]) => {
     if (!gone.length) return;
     const ids = gone.map((e) => e.id);
-    setHidden((h) => new Set([...h, ...ids]));
+    ids.forEach((id) => hiddenIds.add(id));
+    setHiddenVer((v) => v + 1);
     let undone = false;
-    const unhide = () =>
-      setHidden((h) => {
-        const n = new Set(h);
-        ids.forEach((id) => n.delete(id));
-        return n;
-      });
+    const unhide = () => {
+      ids.forEach((id) => hiddenIds.delete(id));
+      setHiddenVer((v) => v + 1);
+    };
     props.toast(t.removedN(gone.length), {
       label: t.undo,
       ms: UNDO_MS,
@@ -134,10 +139,8 @@ export const HistoryView = memoView(function HistoryView(props: {
       if (undone) return;
       api
         .removeHistoryMany(ids)
-        .then(() => {
-          setList((l) => l?.filter((e) => !ids.includes(e.id)) ?? null);
-          unhide();
-        })
+        // حُذف: يبقى مخفيًا (الشاشة المبنية من جديد قد تحمل نسخة قرأتها قبل الحذف)
+        .then(() => setList((l) => l?.filter((e) => !ids.includes(e.id)) ?? null))
         .catch((e) => {
           unhide();
           fail(e);
@@ -172,7 +175,7 @@ export const HistoryView = memoView(function HistoryView(props: {
       <div className="history-head">
         <div>
           <h2>{t.historyTitle}</h2>
-          {list && list.length > 0 && <p className="faint">{t.historyCount(list.length - hidden.size)}</p>}
+          {list && list.length > 0 && <p className="faint">{t.historyCount(list.filter((e) => !hiddenIds.has(e.id)).length)}</p>}
         </div>
         {/* R3-D48: الفعل الجماعي الخطِر داخل ⋯ لا زرًا أحمر بجانب العنوان (والتأكيد باقٍ) */}
         {list && list.length > 0 && <MoreMenu label={t.moreActions} items={[{ label: t.historyClear, icon: "trash", onClick: clear }]} />}

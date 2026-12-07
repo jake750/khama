@@ -4,9 +4,10 @@ import { extractUrls } from "./format";
 
 /**
  * الرابط المنسوخ يُلصق وحده في حقل الرابط حين تُفتح خامة أو يرجع إليها المستخدم (والحقل فارغ)، مع «إزالة».
- * آخر رابط لُصق محفوظ هنا لا في كل شاشة: لا يُلصق الرابط نفسه في التنزيل بعد أن مسحه من الريلز، أو العكس
+ * الروابط التي لُصقت أو بدأت أو مُسحت محفوظة هنا لا في كل شاشة: لا يُلصق الرابط نفسه في التنزيل بعد أن مسحه
+ * من الريلز، أو العكس. كل رابط وحده لا النص كله: تعديل رابط ملصوق أو لصق حافظة فيها عدة روابط كان يعيده
  */
-let lastAuto = "";
+const seen = new Set<string>();
 
 /** يقرأ الروابط في الحافظة (عبر Tauri: يعمل على الكمبيوتر والهاتف)، أو null */
 export async function clipboardLinks(): Promise<string | null> {
@@ -17,11 +18,14 @@ export async function clipboardLinks(): Promise<string | null> {
   }
 }
 
-/** رابط جديد لم يُلصق تلقائيًا من قبل؟ يُسجَّل فلا يتكرر */
+/** فيه رابط لم يُرَ من قبل؟ تُسجَّل روابطه كلها فلا تتكرر */
 export function takeAutoLink(link: string | null | undefined): string | null {
-  if (!link || link === lastAuto) return null;
-  lastAuto = link;
-  return link;
+  if (!link?.trim()) return null;
+  const urls = extractUrls(link);
+  const list = urls.length ? urls : [link.trim()];
+  const fresh = list.some((u) => !seen.has(u));
+  list.forEach((u) => seen.add(u));
+  return fresh ? link : null;
 }
 
 /**

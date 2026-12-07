@@ -266,6 +266,8 @@ export const DownloadView = memoView(function DownloadView(props: {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      // خلف نافذة حوار أو الاستوديو لا يُستبدل الرابط في الحقل
+      if (document.querySelector('[aria-modal="true"]')) return;
       // e.code: مع لوحة المفاتيح العربية يكون الحرف «ر» لا «v»
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === "KeyV") {
         e.preventDefault();
@@ -332,7 +334,7 @@ export const DownloadView = memoView(function DownloadView(props: {
     if (!info || savingThumb) return;
     setSavingThumb(true);
     try {
-      const path = await api.saveThumbnail(url.trim());
+      const path = await api.saveThumbnail(singleUrl(url));
       props.toast(
         t.toastThumbSaved,
         isMobile ? undefined : { label: t.show, run: () => api.revealFile(path).catch(logError("revealFile")) },
@@ -422,7 +424,7 @@ export const DownloadView = memoView(function DownloadView(props: {
           : null;
   const canStart = (multiLinks || isHttpUrl(singleUrl(url))) && !starting && !(entries && selected.size === 0);
   // اقتراح من مراقبة الحافظة حين يكون في الحقل رابط آخر (U-82)
-  const clipSuggest = props.clipUrl && props.clipUrl !== url.trim() ? props.clipUrl : null;
+  const clipSuggest = props.clipUrl && props.clipUrl !== singleUrl(url) ? props.clipUrl : null;
 
   // الحجم المتوقّع والمساحة الحرة (U-36، U-37، T-96)
   const clipFraction = activeClips && duration ? activeClips.reduce((n, c) => n + (c.end - c.start), 0) / duration : 1;
@@ -547,7 +549,7 @@ export const DownloadView = memoView(function DownloadView(props: {
             </button>
           )}
         </div>
-        {autoPasted && autoPasted === url.trim() && !startedUrl && (
+        {autoPasted && autoPasted === singleUrl(url) && !startedUrl && (
           <div className="url-note clip-note" role="status">
             <Icon name="paste" size={16} /> <span className="grow">{t.pastedFromClipboard}</span>
             <button
@@ -561,7 +563,7 @@ export const DownloadView = memoView(function DownloadView(props: {
             </button>
           </div>
         )}
-        {startedUrl && startedUrl === url.trim() && (
+        {startedUrl && startedUrl === singleUrl(url) && (
           <div className="url-note">
             <Icon name="check" size={16} /> <span className="grow">{t.addedToQueue}</span>
             <button className="btn btn-sm btn-ghost" onClick={clearUrl}>

@@ -39,7 +39,7 @@ import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
 import { allCuts, jobKind, packClips, removalCuts, topicsView, wordsOf, type JobKind } from "./jobView";
 import { REELS_PACK, editableWords, fittingKeys } from "./studio";
-import { exportCues, fileStem, keptSource, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
+import { exportCues, fileStem, keptSource, mergeRanges, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
 import { pausesFor, readSavedEdits, saveEdits, textDiff, textFor } from "./savedEdits";
 import type { ExportOptions } from "./components/TopicPanel";
 import { optionsFromMeta } from "./downloadPlan";
@@ -64,12 +64,21 @@ const kindOf = (j: Job): JobKind => {
   return isMobile && k === "reels" ? "convert" : k;
 };
 
+/** آخر ضغطة مفتاح: الاستوديو لا يُفتح وحده في وسط الكتابة */
+let lastKeyAt = -Infinity;
+window.addEventListener("keydown", () => (lastKeyAt = performance.now()), true);
+
 /** R3-U40: ما لم يكتمل عند الإغلاق (بطاقات وملفات المحوّل) */
 const UNFINISHED_KEY = "khama-unfinished";
 function readUnfinished(): { jobs: Job[]; files: string[] } {
   try {
     const v = JSON.parse(localStorage.getItem(UNFINISHED_KEY) || "null");
-    return { jobs: Array.isArray(v?.jobs) ? v.jobs : [], files: Array.isArray(v?.files) ? v.files : [] };
+    // بطاقة ناقصة (نسخة أقدم أو ملف تالف) كانت تُسقط الواجهة عند كل تشغيل، وإعادة التحميل تقرأ الشيء نفسه
+    const ok = (j: Partial<Job> | null) => !!j && typeof j.type === "string" && typeof j.title === "string" && typeof j.meta === "string";
+    return {
+      jobs: Array.isArray(v?.jobs) ? v.jobs.filter(ok) : [],
+      files: Array.isArray(v?.files) ? v.files.filter((f: unknown) => typeof f === "string") : [],
+    };
   } catch {
     return { jobs: [], files: [] };
   }
@@ -88,12 +97,24 @@ function saveBoot() {
   }
 }
 
+/**
+ * ثيم النظام كما رأيناه آخر مرة وخامة لا تفرض ثيمها. مع ثيم صريح تفرضه setTheme على النافذة والـ WebView،
+ * فيقرأ prefers-color-scheme الثيم المفروض لا ثيم النظام؛ زر الشريط يحتاج الحقيقي ليعرف متى يرجع إلى «حسب النظام»
+ */
+let osLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+
 /** يطبّق الثيم ويعيد الثيم الفعلي. "system" يتبع إعداد النظام ويتغيّر معه */
 function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark" | "light" {
   const media = useMemo(() => window.matchMedia("(prefers-color-scheme: light)"), []);
   const [systemLight, setSystemLight] = useState(media.matches);
+  const following = theme === "system" || !theme;
+  const followingRef = useRef(following);
+  followingRef.current = following;
   useEffect(() => {
-    const onChange = () => setSystemLight(media.matches);
+    const onChange = () => {
+      setSystemLight(media.matches);
+      if (followingRef.current) osLight = media.matches;
+    };
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
   }, [media]);
@@ -107,6 +128,19 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
     return () => window.removeEventListener("pointerdown", onDown, true);
   }, []);
   const switching = useRef(0);
+  // R3-V16: شريط عنوان Windows وmacOS يتبع ثيم خامة لا ثيم النظام. «حسب النظام» = null لا الثيم الحالي:
+  // ثيم صريح يوقف متابعة النظام (tao) ويثبّت prefers-color-scheme، فكان «حسب النظام» يتجمّد على أول قيمة
+  const windowTheme = following ? null : resolved;
+  useEffect(() => {
+    if (!loaded || isMobile) return;
+    try {
+      getCurrentWindow()
+        .setTheme(windowTheme)
+        .catch(() => {});
+    } catch {
+      /* خارج Tauri (معاينة المتصفح) */
+    }
+  }, [windowTheme, loaded]);
   const firstApply = useRef(true);
   useEffect(() => {
     // R3-V3: قبل قراءة الإعدادات يبقى ثيم boot.js (آخر ثيم)، وأول تطبيق بعدها فوري بلا انتقال
@@ -116,16 +150,6 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
       root.setAttribute("data-theme", resolved);
       saveBoot();
     };
-    // R3-V16: شريط عنوان Windows وmacOS يتبع ثيم خامة لا ثيم النظام
-    if (!isMobile) {
-      try {
-        getCurrentWindow()
-          .setTheme(resolved)
-          .catch(() => {});
-      } catch {
-        /* خارج Tauri (معاينة المتصفح) */
-      }
-    }
     const from = root.getAttribute("data-theme");
     const first = firstApply.current;
     firstApply.current = false;
@@ -386,8 +410,18 @@ export default function App() {
     // تحليل بدأ من شاشة الريلز وهي المفتوحة: يُفتح الاستوديو وحده بعد أن تصل المواضيع إلى البطاقة
     // (والنافذة في الخلفية: يجده المستخدم مفتوحًا حين يرجع)
     if (u.state === "done" && job.id === reelsProjectRef.current && tabNowRef.current === "reels") {
-      // لا فوق استوديو مفتوح لمشروع آخر: يستمع كلاهما للمسافة وEsc
-      window.setTimeout(() => !document.body.classList.contains("studio-open") && openStudioFor(job.id), 400);
+      // لا فوق استوديو مفتوح لمشروع آخر (يستمع كلاهما للمسافة وEsc) ولا فوق نافذة حوار، ولا والمستخدم يكتب:
+      // يأخذ الاستوديو التركيز فتصير الحروف أوامر («o» تضع نهاية المقطع). يبقى زر «افتح الاستوديو»
+      window.setTimeout(() => {
+        // يكتب الآن: حقل كتابة مركَّز وضغطة مفتاح للتوّ (شاشة الريلز تضع المؤشر في حقل الرابط بعد البدء)
+        const typing =
+          performance.now() - lastKeyAt < 1500 &&
+          (document.activeElement as HTMLElement | null)?.closest(
+            "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable='true']",
+          );
+        if (document.body.classList.contains("studio-open") || document.querySelector('[aria-modal="true"]') || typing) return;
+        openStudioFor(job.id);
+      }, 400);
     }
     // أول ملف مكتمل: نلفت النظر لسحب البطاقة إلى برنامج المونتاج، مرة واحدة فقط (U-38)
     if (u.state === "done" && u.file && !isMobile) {
@@ -403,7 +437,8 @@ export default function App() {
   }, []);
 
   /** ما يُفعل بملف تنزيل حين يكتمل (رقم التنزيل ← الدالة) */
-  const afterDownload = useRef(new Map<number, (file: string) => void>());
+  // الخطوة التالية بعد اكتمال عملية، برقم العملية التي اكتملت (قد يكون رقم «إعادة المحاولة» لا الأول)
+  const afterDownload = useRef(new Map<number, (file: string, id: number) => void>());
 
   // نستمع لأحداث التقدّم القادمة من Rust.
   // التقدّم وحده يُجمَع ويُطبَّق مرة كل 150 ms (كل مهمة ترسل 4-5 تحديثات في الثانية، وكل تحديث كان يعيد رسم App كله)،
@@ -445,10 +480,11 @@ export default function App() {
         onFinished(job, u);
       }
       // تصدير من تحليل رابط: ينتظر تنزيل المدى المطلوب، ثم يقص الملف المنزَّل
+      // بعد فشل تبقى الخطوة التالية محفوظة: «إعادة المحاولة» تنقلها إلى الرقم الجديد (القص والترجمة والتسمية)
       const then = afterDownload.current.get(u.id);
-      if (then && ["done", "error", "canceled"].includes(u.state)) {
+      if (then && (u.state === "done" || u.state === "canceled")) {
         afterDownload.current.delete(u.id);
-        if (u.state === "done" && u.file) then(u.file);
+        if (u.state === "done" && u.file) then(u.file, u.id);
       }
       // البطاقة تُضاف قبل أن يبدأ Rust (newJobId)، فلا تحديث يسبقها (T-18)
       pending.push(u);
@@ -624,8 +660,9 @@ export default function App() {
     if (typeof dir === "string") pickDir(dir);
   }, [settings?.outputDir, defaultDir, pickDir]);
 
-  const addJob = useCallback((id: number, job: Omit<Job, "id" | "state">) => {
-    api.rememberJob(id, job).catch(logError("rememberJob"));
+  /** remember: Rust يحفظ البطاقة لإعادة التحميل، ولا يقبلها إلا لرقم بدأ فعلًا (claim) */
+  const addJob = useCallback((id: number, job: Omit<Job, "id" | "state">, remember = true) => {
+    if (remember) api.rememberJob(id, job).catch(logError("rememberJob"));
     setJobs((prev) => [{ id, state: "starting", ...job } as Job, ...prev]);
   }, []);
 
@@ -633,13 +670,16 @@ export default function App() {
   const launch = useCallback(
     async (job: Omit<Job, "id" | "state">, start: (id: number) => Promise<number>) => {
       const id = await api.newJobId();
-      addJob(id, job);
+      addJob(id, job, false);
       try {
         await start(id);
       } catch (e) {
         setJobs((prev) => prev.filter((j) => j.id !== id));
         throw e;
       }
+      // بعد البدء لا قبله: قبل start لم يحجز Rust الرقم فكان يتجاهل البطاقة، فلا تعود العملية الجارية
+      // بعد إعادة التحميل وتظهر «توقفت حين أُغلقت خامة» وهي ما زالت تعمل (T-17)
+      api.rememberJob(id, job).catch(logError("rememberJob"));
       return id;
     },
     [addJob],
@@ -966,6 +1006,9 @@ export default function App() {
       ? ["download", "convert", "history", "settings", "guide"]
       : ["download", "reels", "convert", "history", "settings", "guide"];
     const onKey = (e: KeyboardEvent) => {
+      // نافذة حوار أو الاستوديو مفتوح: تغيير التبويب يغلق الاستوديو ويضيّع تعديلاته، وCtrl+Enter يضغط
+      // زر البدء المخفي خلفه فيبدأ تنزيلًا مكررًا. اختصاراته هو تعمل كما هي
+      if (document.body.classList.contains("studio-open") || document.querySelector('[aria-modal="true"]')) return;
       const typing = (e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable]");
       // بالمفتاح الفعلي (e.code) لا بالحرف: مع لوحة المفاتيح العربية يكون «,» حرف «و» و«?» «؟»
       const digit = /^Digit([1-6])$/.exec(e.code)?.[1];
@@ -986,7 +1029,7 @@ export default function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.code === "Comma") {
         e.preventDefault();
         setTab("settings");
-      } else if (!typing && (e.key === "?" || e.key === "؟") && !document.querySelector('[aria-modal="true"]')) {
+      } else if (!typing && (e.key === "?" || e.key === "؟")) {
         setShortcuts((v) => !v);
       }
     };
@@ -1137,6 +1180,16 @@ ${navigator.userAgent}`).catch(() => {})
   const finished = shown.filter((j) => !isActive(j) && j.state !== "scheduled");
   const doneFiles = shown.filter((j) => j.state === "done" && j.file).map((j) => j.file!);
 
+  /**
+   * «تراجع» بعد مسح ملفات المحوّل أو حذفها: ترجع بمواضعها، وما أُضيف في الثواني الخمس يبقى بعدها
+   * (كانت لقطة ما قبل المسح تحلّ محلّ القائمة فتختفي الملفات الجديدة)
+   */
+  const restoreFiles = (prev: SourceFile[], cur: SourceFile[]) => {
+    const now = new Map(cur.map((f) => [f.path, f]));
+    const was = new Set(prev.map((f) => f.path));
+    return [...prev.map((f) => now.get(f.path) ?? { ...f, ...analyzed.current.get(f.path) }), ...cur.filter((f) => !was.has(f.path))];
+  };
+
   /** إزالة عمليات من القائمة مع «تراجع» لمدة 5 ثوانٍ (U-20، U-91) */
   const removeJobs = (gone: Job[]) => {
     if (!gone.length) return;
@@ -1160,14 +1213,22 @@ ${navigator.userAgent}`).catch(() => {})
   const activeShown = shown.filter((j) => isActive(j) || j.state === "scheduled");
 
   const retry = (j: Job) => {
+    // أُزيلت البطاقة أو أُعيدت من قبل (زر الإصلاح ينتظر تحديث yt-dlp ثوانيَ والزرّان ما زالا يعملان): لا تكرار
+    if (!jobsRef.current.some((x) => x.id === j.id)) return;
     setJobs((p) => p.filter((x) => x.id !== j.id));
+    const then = afterDownload.current.get(j.id);
+    afterDownload.current.delete(j.id);
+    const carry = (id: number | void) => {
+      if (then && id != null) afterDownload.current.set(id, then);
+    };
     if (j.type === "download" && j.request)
-      startDownload(j.request, { title: j.title, thumbnail: j.thumbnail, lastError: j.error, section: j.section }).catch(
-        logError("retryDownload"),
-      );
+      startDownload(j.request, { title: j.title, thumbnail: j.thumbnail, lastError: j.error, section: j.section })
+        .then(carry)
+        .catch(logError("retryDownload"));
     if (j.type === "convert" && j.convert)
       startConvert(j.convert, j.title, j.meta, j.error, j.inDownloads, j.section)
         .then((id) => {
+          carry(id);
           // تحليل شاشة الريلز يبقى مشروعها برقمه الجديد، وصورة الفيديو تبقى على البطاقة
           if (j.id === reelsProjectRef.current) {
             reelsProjectRef.current = id;
@@ -1271,8 +1332,10 @@ ${navigator.userAgent}`).catch(() => {})
    * يصدّر المواضيع والأجزاء المختارة: ملف لكل مقطع، أو فيديو واحد يصلها (ما بينها يُحذف كما يُحذف الصمت).
    * بجانب كل ناتج ترجمته بتوقيت يبدأ من صفره، ويُعاد حسابه بعد حذف الصمت.
    */
-  const exportTopics = (j: Job, sections: Range[], o: ExportOptions) => {
-    if (!j.convert || !sections.length) return;
+  const exportTopics = (j: Job, picked: Range[], o: ExportOptions) => {
+    if (!j.convert || !picked.length) return;
+    // فيديو واحد أو تايم لاين: المقاطع المتداخلة مقطع واحد (ملف لكل مقطع يبقى كما اختير)
+    const sections = o.join || o.as === "timeline" ? mergeRanges(picked) : picked;
     const input = j.convert.inputs[0];
     if (/^https?:\/\//.test(input)) {
       exportFromUrl(j, input, sections, o);
@@ -1408,10 +1471,10 @@ ${navigator.userAgent}`).catch(() => {})
       }
       // عنوان الموضوع اسمًا للملف (R3-U5): يُعاد تسمية الناتج حين يكتمل، ومعه ترجمته وسطره في السجلّ
       launch({ type: "convert", convert, title, meta, section: "reels" }, (id) => {
-        afterDownload.current.set(id, (file) =>
+        afterDownload.current.set(id, (file, doneId) =>
           api
             .renameExport(file, name)
-            .then((renamed) => setJobs((prev) => prev.map((x) => (x.id === id ? { ...x, file: renamed } : x))))
+            .then((renamed) => setJobs((prev) => prev.map((x) => (x.id === doneId ? { ...x, file: renamed } : x))))
             .catch(logError("renameExport")),
         );
         return api.startConvert(convert, id).catch((e) => {
@@ -1533,6 +1596,7 @@ ${navigator.userAgent}`).catch(() => {})
       const file = j.convert?.inputs[0];
       if (file) saveEdits(file, { text: words ? textDiff(editableWords(j.cues, j.words), words) : null });
     },
+    editClips: (j, edits) => setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, clipEdits: edits } : x))),
     editSilences: (j, edits) => {
       setJobs((p) => p.map((x) => (x.id === j.id ? { ...x, silenceEdits: edits ?? undefined } : x)));
       const file = j.convert?.inputs[0];
@@ -1610,7 +1674,7 @@ ${navigator.userAgent}`).catch(() => {})
                 (resolvedTheme === "light" ? t.themeNowLight : t.themeNowDark) + (settings?.theme === "system" ? t.themeFollowsSystem : "")
               }
               aria-label={resolvedTheme === "light" ? t.themeNowLight : t.themeNowDark}
-              onClick={() => update({ theme: nextTheme(resolvedTheme, window.matchMedia("(prefers-color-scheme: light)").matches) })}
+              onClick={() => update({ theme: nextTheme(resolvedTheme, osLight) })}
             >
               <span className="theme-icon" key={resolvedTheme}>
                 <Icon name={resolvedTheme === "light" ? "sun" : "moon"} size={20} />
@@ -1684,7 +1748,7 @@ ${navigator.userAgent}`).catch(() => {})
                       toast(t.filesCleared(prev.length), {
                         label: t.undo,
                         ms: 5000,
-                        run: () => setFiles(() => prev.map((f) => ({ ...f, ...analyzed.current.get(f.path) }))),
+                        run: () => setFiles((cur) => restoreFiles(prev, cur)),
                       });
                     }}
                     onRemoveFiles={(paths) => {
@@ -1695,7 +1759,7 @@ ${navigator.userAgent}`).catch(() => {})
                       toast(t.filesRemoved(paths.length), {
                         label: t.undo,
                         ms: 5000,
-                        run: () => setFiles(() => prev.map((f) => ({ ...f, ...analyzed.current.get(f.path) }))),
+                        run: () => setFiles((cur) => restoreFiles(prev, cur)),
                       });
                     }}
                     onStart={startConvert}
@@ -1781,7 +1845,10 @@ ${navigator.userAgent}`).catch(() => {})
                           onClick={async () =>
                             (await confirm(t.cancelAll, t.cancelAllConfirm(activeShown.length))) &&
                             // القائمة بعد التأكيد لا قبله: ما انتهى أثناء السؤال لا يُلغى (FE23)
-                            jobsRef.current.filter((j) => isActive(j) && activeShown.some((a) => a.id === j.id)).forEach(cancel)
+                            jobsRef.current
+                              // المجدولة محسوبة في رسالة التأكيد، فتُلغى معها لا تبدأ الليلة
+                              .filter((j) => (isActive(j) || j.state === "scheduled") && activeShown.some((a) => a.id === j.id))
+                              .forEach(cancel)
                           }
                         >
                           <Icon name="x" size={16} /> {t.cancelAll}
@@ -1833,7 +1900,7 @@ ${navigator.userAgent}`).catch(() => {})
               <Icon name="filePlus" size={24} />
               <b>{t.dropHere}</b>
               {/* يقول مسبقًا إلى أين تذهب الملفات بدل نقلة مفاجئة (D-56) */}
-              <span className="faint">{t.dropHereSub}</span>
+              <span className="faint">{tab === "reels" ? t.dropHereReels : t.dropHereSub}</span>
             </div>
           </div>
         </Presence>
@@ -1875,7 +1942,9 @@ ${navigator.userAgent}`).catch(() => {})
           onStatus={setUpdateStatus}
         />
 
-        <Presence show={!settings.acceptedNotice}>
+        {/* بعد الترحيب والجولة لا معهما (D15): كانت النافذة فوق الترحيب والتركيز في الترحيب المخفي تحتها،
+            فيبدأ Enter الجولة تحت التنبيه */}
+        <Presence show={!settings.acceptedNotice && (settings.seenTour || compact) && !touring}>
           <Dialog
             title={t.noticeTitle}
             actions={
