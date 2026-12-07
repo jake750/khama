@@ -29,6 +29,7 @@ import { logError } from "../log";
 import { RATES } from "../downloadPlan";
 import { memoView } from "../stable";
 import { getVersion } from "@tauri-apps/api/app";
+import type { UpdateStatus } from "./UpdateDialog";
 import { invoke } from "@tauri-apps/api/core";
 
 const REPO = "https://github.com/jake750/khama";
@@ -103,7 +104,9 @@ export const SettingsView = memoView(function SettingsView(props: {
   section?: { id: string; n: number } | null;
   /** إصدار أحدث من خامة متاح (U-32) */
   updateVersion?: string | null;
+  /** «حدّث» حين وُجد تحديث، و«ابحث الآن» قبله: كلاهما يمرّ بنافذة التحديث */
   onInstallUpdate?: () => void;
+  updateStatus?: UpdateStatus;
   onOpenGuide: () => void;
   onTour: () => void;
 }) {
@@ -288,6 +291,36 @@ export const SettingsView = memoView(function SettingsView(props: {
               </button>
             </div>
           )}
+          {/* التحديثات هنا لا في «الخلفية»: يبحث عنها المستخدم في «حول» */}
+          {!props.updateVersion && props.onInstallUpdate && (
+            <div className="setting-row update-row">
+              <div className="min-w-0">
+                <div>{t.updatesTitle}</div>
+                <div className={`faint${props.updateStatus === "failed" ? " danger-text" : ""}`} role="status">
+                  {props.updateStatus === "checking"
+                    ? t.updatesChecking
+                    : props.updateStatus === "latest"
+                      ? t.updatesLatest
+                      : props.updateStatus === "failed"
+                        ? t.updatesFailed
+                        : s.checkUpdates
+                          ? t.updatesAuto
+                          : t.updatesManual}
+                </div>
+              </div>
+              <button className="btn" onClick={props.onInstallUpdate} disabled={props.updateStatus === "checking"}>
+                <Icon name="retry" size={16} /> {t.updatesCheckNow}
+              </button>
+            </div>
+          )}
+          <div className="setting-row">
+            <Toggle
+              checked={s.checkUpdates}
+              onChange={(checkUpdates) => update({ checkUpdates })}
+              title={t.checkUpdates}
+              hint={t.checkUpdatesHint}
+            />
+          </div>
           <div className="setting-row">
             <div style={{ minWidth: 0 }}>
               <div>{t.guideTitle}</div>
@@ -575,14 +608,6 @@ function BackgroundSection(props: { settings: Settings; update: (p: Partial<Sett
           onChange={(clipboardOnFocus) => update({ clipboardOnFocus })}
           title={t.clipboardOnFocus}
           hint={t.clipboardOnFocusHint}
-        />
-      </div>
-      <div className="setting-row">
-        <Toggle
-          checked={s.checkUpdates}
-          onChange={(checkUpdates) => update({ checkUpdates })}
-          title={t.checkUpdates}
-          hint={t.checkUpdatesHint}
         />
       </div>
     </Section>

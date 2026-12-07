@@ -410,7 +410,7 @@ export const ConvertView = memoView(function ConvertView(props: {
   /** «امسح القائمة» مع «تراجع» (U-98) */
   onClearFiles: () => void;
   onRemoveFiles: (paths: string[]) => void;
-  onStart: (req: ConvertRequest, title: string, meta: string) => Promise<void>;
+  onStart: (req: ConvertRequest, title: string, meta: string) => Promise<unknown>;
   /** خطوتان على ملف واحد: الثانية تبدأ على ناتج الأولى حين تكتمل */
   onChain: (
     first: ConvertRequest,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Cue, SilenceLevels, TimelineMarker, Word } from "../api";
 import { formatDuration, formatTimecode } from "../format";
 import { useI18n } from "../i18n";
@@ -85,6 +85,8 @@ export function LevelsLine({ levels }: { levels: SilenceLevels }) {
  * مربع اختيار لكل موضوع ولكل جزء، ثم تصديرها فيديو واحدًا أو ملفات منفصلة، مع ترجمة لكل مقطع.
  */
 export function TopicPanel(props: {
+  /** يتغيّر حين يُطلب فتح الاستوديو من خارج البطاقة (شاشة الريلز) */
+  openStudio?: number;
   rows: TopicRow[];
   plans: TopicPlan[];
   summary: string;
@@ -131,6 +133,10 @@ export function TopicPanel(props: {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [o, setO] = useState<ExportOptions>(exportDefaults);
   const [studio, setStudio] = useState(false);
+  // طلب حديث فقط: البطاقة تُركَّب من جديد حين يعود المستخدم إلى التبويب، والطلب القديم باقٍ على المهمة
+  useEffect(() => {
+    if (props.openStudio && Date.now() - props.openStudio < 5000) setStudio(true);
+  }, [props.openStudio]);
   // R3-U5: حدود كل موضوع وجزء بعد التعديل (فرقها عن المقترح)، وعنوان كل موضوع (اسم ملفه عند التصدير)
   const [shift, setShift] = useState<Record<string, Range>>({});
   const [titles, setTitles] = useState<Record<number, string>>({});

@@ -679,6 +679,13 @@ const en = {
   clipboardOnFocusHint:
     "When you open or return to Khama and the link box is empty, it reads the clipboard once and pastes the link if there is one, with Remove next to it. Nothing is saved or sent.",
   checkUpdates: "Check for Khama updates at launch",
+  updatesTitle: "Khama updates",
+  updatesCheckNow: "Check now",
+  updatesChecking: "Looking for a new version…",
+  updatesLatest: "You have the latest version.",
+  updatesFailed: "Couldn't reach GitHub. Check your connection and try again.",
+  updatesAuto: "Khama looks for a new version each time it opens.",
+  updatesManual: "Automatic checks are off: press Check now.",
   checkUpdatesHint:
     "Asks GitHub (api.github.com) once per launch, which shows GitHub your IP address. Turn it off to check by hand from the releases page.",
   watchClipboardHint:
@@ -776,6 +783,9 @@ const en = {
   toolSearchNone: "No tool by that name",
   reelsPointer: "Reels from one video?",
   reelsPointerText: "The Reels tab does it in one step, with the studio and the package.",
+  reelsProjectRunning: "Finding the topics. The studio opens here when it's done.",
+  reelsProjectFailed: "The analysis failed: the details are in the list below.",
+  reelsProjectNone: "No topics were found in the speech.",
   reelsPointerGo: "Open Reels",
   jobsAllTitle: "Activity",
   jobsFilter: "Show",
@@ -1757,6 +1767,13 @@ const ar: Dict = {
   clipboardOnFocusHint:
     "حين تفتح خامة أو ترجع إليها وحقل الرابط فارغ، تقرأ الحافظة مرة واحدة وتلصق الرابط إن وجدته، وبجانبه «إزالة». لا يُحفظ شيء ولا يُرسل.",
   checkUpdates: "البحث عن تحديثات خامة عند الفتح",
+  updatesTitle: "تحديثات خامة",
+  updatesCheckNow: "ابحث الآن",
+  updatesChecking: "يبحث عن نسخة جديدة…",
+  updatesLatest: "عندك آخر نسخة.",
+  updatesFailed: "تعذّر الوصول إلى GitHub. تحقق من الاتصال وأعد المحاولة.",
+  updatesAuto: "تبحث خامة عن نسخة جديدة كل مرة تُفتح.",
+  updatesManual: "البحث التلقائي مطفأ: اضغط «ابحث الآن».",
   checkUpdatesHint: "يسأل GitHub (api.github.com) مرة عند كل فتح، فيرى GitHub عنوان IP الخاص بك. أطفئه لتتحقق بنفسك من صفحة الإصدارات.",
   watchClipboardHint: "أثناء عملها تفحص خامة الحافظة كل ثانية تقريبًا، ولا تأخذ منها إلا الرابط إن وجدته. لا يُحفظ شيء ولا يُرسل لأي مكان.",
   projectsIntro:
@@ -1842,6 +1859,9 @@ const ar: Dict = {
   toolSearchNone: "لا أداة بهذا الاسم",
   reelsPointer: "ريلز من فيديو واحد؟",
   reelsPointerText: "قسم الريلز يفعلها في خطوة واحدة، ومعها الاستوديو والباقة.",
+  reelsProjectRunning: "يبحث عن المواضيع. يُفتح الاستوديو هنا حين ينتهي.",
+  reelsProjectFailed: "تعذّر التحليل: التفاصيل في القائمة بالأسفل.",
+  reelsProjectNone: "لم تُوجد مواضيع في الكلام.",
   reelsPointerGo: "افتح الريلز",
   jobsAllTitle: "العمليات",
   jobsFilter: "اعرض",

@@ -86,7 +86,20 @@ type Preview =
  * قسم الريلز: رابط أو ملف ← مواضيع تصلح ريلز ← الاستوديو ← باقة جاهزة بترجمة.
  * الرابط لا يُنزَّل كاملًا: يُقرأ صوته أو ترجمته فقط، وعند التصدير يُنزَّل مدى كل مقطع
  */
+/** آخر تحليل بدأ من هذه الشاشة كما يظهر فوقها: تقدّمه، ثم ما وُجد وزر الاستوديو */
+export interface ReelsProject {
+  title: string;
+  thumbnail?: string | null;
+  active: boolean;
+  percent?: number;
+  failed: boolean;
+  topics: number;
+  fit: number;
+}
+
 export const ReelsView = memoView(function ReelsView(props: {
+  project?: ReelsProject | null;
+  onOpenStudio?: () => void;
   settings: Settings;
   session: ReelsSession;
   inject: { source: string; title?: string; thumbnail?: string | null; range?: Range | null; n: number } | null;
@@ -251,218 +264,257 @@ export const ReelsView = memoView(function ReelsView(props: {
     { icon: "captions", title: t.reelsStep4, text: t.reelsStep4Text },
   ];
 
+  const project = props.project;
+  const pct = project?.percent;
   return (
-    <div className="card reels-card">
-      <div className="hero motif reels-hero">
-        <div className="card-head">
-          <h2>{t.reelsTitle}</h2>
-          <p className="faint">{t.reelsSub}</p>
-        </div>
-        {file ? (
-          <div className="url-field reels-file">
-            <Icon name="film" size={20} />
-            <span className="reels-file-name" title={file}>
-              {baseName(file)}
-            </span>
-            <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsClear}>
-              <Icon name="x" size={20} />
-            </button>
+    <>
+      {project && (
+        <div className={`card reels-project${project.active ? " active" : ""}`} aria-live="polite">
+          {project.thumbnail ? <img className="reels-thumb" src={project.thumbnail} alt="" /> : <span className="reels-thumb" />}
+          <div className="reels-project-text">
+            <b dir="auto">{project.title}</b>
+            {project.active ? (
+              <>
+                <span className="faint">{t.reelsProjectRunning}</span>
+                <div
+                  className={`progress${pct == null ? " indeterminate" : ""}`}
+                  role="progressbar"
+                  aria-label={project.title}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={pct == null ? undefined : Math.round(pct)}
+                >
+                  <div style={{ width: `${pct ?? 0}%` }} />
+                </div>
+              </>
+            ) : project.failed ? (
+              <span className="danger-text">{t.reelsProjectFailed}</span>
+            ) : project.topics ? (
+              <span className="faint">{t.studioSummary(project.topics, project.fit)}</span>
+            ) : (
+              <span className="faint">{t.reelsProjectNone}</span>
+            )}
           </div>
-        ) : (
-          <div className={`url-field ${preview.status === "error" ? "has-error" : ""}`}>
-            <Icon name="link" size={20} />
-            <input
-              ref={input}
-              className="url-input ltr"
-              placeholder={t.reelsPlaceholder}
-              value={text}
-              spellCheck={false}
-              autoComplete="off"
-              inputMode="url"
-              aria-label={t.reelsPlaceholder}
-              onChange={(e) => {
-                setText(e.target.value);
-                setRange(null);
-                setStarted(null);
-                setAutoPasted(null);
-                known.current = null;
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && canStart) void start();
-                else if (e.key === "Escape" && text) {
-                  e.preventDefault();
-                  clear();
-                }
-              }}
-            />
-            {text ? (
+          {project.active && pct != null && <span className="spec reels-project-pct">{pct.toFixed(1)}%</span>}
+          {!project.active && project.topics > 0 && props.onOpenStudio && (
+            <button className="btn btn-primary" onClick={props.onOpenStudio}>
+              <Icon name="film" size={16} /> {t.studioOpen}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="card reels-card">
+        <div className="hero motif reels-hero">
+          <div className="card-head">
+            <h2>{t.reelsTitle}</h2>
+            <p className="faint">{t.reelsSub}</p>
+          </div>
+          {file ? (
+            <div className="url-field reels-file">
+              <Icon name="film" size={20} />
+              <span className="reels-file-name" title={file}>
+                {baseName(file)}
+              </span>
               <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsClear}>
                 <Icon name="x" size={20} />
               </button>
-            ) : (
-              <button className="url-action paste" onClick={paste} title={t.pasteTooltip}>
-                <Icon name="paste" size={20} /> <span>{t.paste}</span>
+            </div>
+          ) : (
+            <div className={`url-field ${preview.status === "error" ? "has-error" : ""}`}>
+              <Icon name="link" size={20} />
+              <input
+                ref={input}
+                className="url-input ltr"
+                placeholder={t.reelsPlaceholder}
+                value={text}
+                spellCheck={false}
+                autoComplete="off"
+                inputMode="url"
+                aria-label={t.reelsPlaceholder}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setRange(null);
+                  setStarted(null);
+                  setAutoPasted(null);
+                  known.current = null;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && canStart) void start();
+                  else if (e.key === "Escape" && text) {
+                    e.preventDefault();
+                    clear();
+                  }
+                }}
+              />
+              {text ? (
+                <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsClear}>
+                  <Icon name="x" size={20} />
+                </button>
+              ) : (
+                <button className="url-action paste" onClick={paste} title={t.pasteTooltip}>
+                  <Icon name="paste" size={20} /> <span>{t.paste}</span>
+                </button>
+              )}
+            </div>
+          )}
+          <div className="reels-or">
+            <span className="faint">{t.reelsOr}</span>
+            <button className="btn btn-sm" onClick={chooseFile}>
+              <Icon name="filePlus" size={16} /> {t.reelsChooseFile}
+            </button>
+            <span className="faint reels-drop">{t.reelsDrop}</span>
+          </div>
+          {autoPasted && autoPasted === text.trim() && (
+            <div className="url-note clip-note" role="status">
+              <Icon name="paste" size={16} /> <span className="grow">{t.pastedFromClipboard}</span>
+              <button className="btn btn-sm btn-ghost" onClick={clear}>
+                <Icon name="x" size={14} /> {t.removePasted}
+              </button>
+            </div>
+          )}
+          {started && !source && !project && (
+            <div className="url-note" role="status">
+              <Icon name="check" size={16} /> <span className="grow">{t.reelsStarted(started)}</span>
+            </div>
+          )}
+        </div>
+
+        {preview.status === "loading" && (
+          <div className="reels-preview loading" aria-busy="true">
+            <span className="reels-thumb" />
+            <span className="faint">{t.reelsReading}</span>
+          </div>
+        )}
+        {preview.status === "ok" && (
+          <div className="reels-preview">
+            {preview.thumb ? <img className="reels-thumb" src={preview.thumb} alt="" /> : <span className="reels-thumb" />}
+            <div className="reels-preview-text">
+              <b dir="auto">{preview.title}</b>
+              <span className="faint">
+                {[preview.site, preview.duration ? formatDuration(preview.duration) : null].filter(Boolean).join(" · ")}
+                {range && ` · ${t.reelsRange(formatDuration(range[0]), formatDuration(range[1]))}`}
+              </span>
+            </div>
+            {range && (
+              <button className="btn btn-sm btn-ghost" onClick={() => setRange(null)}>
+                {t.reelsWhole}
               </button>
             )}
           </div>
         )}
-        <div className="reels-or">
-          <span className="faint">{t.reelsOr}</span>
-          <button className="btn btn-sm" onClick={chooseFile}>
-            <Icon name="filePlus" size={16} /> {t.reelsChooseFile}
-          </button>
-          <span className="faint reels-drop">{t.reelsDrop}</span>
-        </div>
-        {autoPasted && autoPasted === text.trim() && (
-          <div className="url-note clip-note" role="status">
-            <Icon name="paste" size={16} /> <span className="grow">{t.pastedFromClipboard}</span>
-            <button className="btn btn-sm btn-ghost" onClick={clear}>
-              <Icon name="x" size={14} /> {t.removePasted}
-            </button>
+        {playlist && (
+          <div className="alert warn" role="alert">
+            <Icon name="alert" size={16} /> <span>{t.reelsPlaylist}</span>
           </div>
         )}
-        {started && !source && (
-          <div className="url-note" role="status">
-            <Icon name="check" size={16} /> <span className="grow">{t.reelsStarted(started)}</span>
-          </div>
-        )}
-      </div>
+        {preview.status === "error" && <ErrorBox error={preview.error} inline />}
+        {error && <ErrorBox error={error} inline />}
 
-      {preview.status === "loading" && (
-        <div className="reels-preview loading" aria-busy="true">
-          <span className="reels-thumb" />
-          <span className="faint">{t.reelsReading}</span>
-        </div>
-      )}
-      {preview.status === "ok" && (
-        <div className="reels-preview">
-          {preview.thumb ? <img className="reels-thumb" src={preview.thumb} alt="" /> : <span className="reels-thumb" />}
-          <div className="reels-preview-text">
-            <b dir="auto">{preview.title}</b>
-            <span className="faint">
-              {[preview.site, preview.duration ? formatDuration(preview.duration) : null].filter(Boolean).join(" · ")}
-              {range && ` · ${t.reelsRange(formatDuration(range[0]), formatDuration(range[1]))}`}
-            </span>
+        <div className="reels-options">
+          <div className="pick-grid">
+            <Pick
+              label={`${t.reelLength} · ${t.reelMin}`}
+              value={opts.reelMin}
+              onChange={(v) => set({ reelMin: v })}
+              options={[5, 10, 15, 20, 30, 45, 60].map((v) => ({ value: v, label: t.secs(v) }))}
+            />
+            <Pick
+              label={`${t.reelLength} · ${t.reelMax}`}
+              value={opts.reelMax}
+              onChange={(v) => set({ reelMax: v })}
+              options={[30, 45, 60, 90, 120, 180].map((v) => ({ value: v, label: t.secs(v) }))}
+            />
           </div>
-          {range && (
-            <button className="btn btn-sm btn-ghost" onClick={() => setRange(null)}>
-              {t.reelsWhole}
-            </button>
-          )}
-        </div>
-      )}
-      {playlist && (
-        <div className="alert warn" role="alert">
-          <Icon name="alert" size={16} /> <span>{t.reelsPlaylist}</span>
-        </div>
-      )}
-      {preview.status === "error" && <ErrorBox error={preview.error} inline />}
-      {error && <ErrorBox error={error} inline />}
-
-      <div className="reels-options">
-        <div className="pick-grid">
-          <Pick
-            label={`${t.reelLength} · ${t.reelMin}`}
-            value={opts.reelMin}
-            onChange={(v) => set({ reelMin: v })}
-            options={[5, 10, 15, 20, 30, 45, 60].map((v) => ({ value: v, label: t.secs(v) }))}
-          />
-          <Pick
-            label={`${t.reelLength} · ${t.reelMax}`}
-            value={opts.reelMax}
-            onChange={(v) => set({ reelMax: v })}
-            options={[30, 45, 60, 90, 120, 180].map((v) => ({ value: v, label: t.secs(v) }))}
-          />
-        </div>
-        <div className="reels-toggles">
-          <Toggle checked={opts.pack} onChange={(pack) => set({ pack })} title={t.reelsPackAuto} hint={t.reelsPackAutoHint} />
-          {opts.pack && (
-            <>
+          <div className="reels-toggles">
+            <Toggle checked={opts.pack} onChange={(pack) => set({ pack })} title={t.reelsPackAuto} hint={t.reelsPackAutoHint} />
+            {opts.pack && (
+              <>
+                <div className="pick-grid">
+                  <LineWords label={t.packLineWords} value={opts.lineWords} onChange={(n) => set({ lineWords: n })} />
+                </div>
+                <Toggle
+                  checked={opts.removeMusic}
+                  onChange={(removeMusic) => set({ removeMusic })}
+                  title={t.removeMusic}
+                  hint={t.removeMusicHint}
+                />
+              </>
+            )}
+          </div>
+          <details className="extras reels-advanced">
+            <summary>
+              <Icon name="settings" size={16} /> <span className="summary-label">{t.reelsAdvanced}</span>
+              <Icon name="chevron" size={16} />
+            </summary>
+            <div className="reels-advanced-body">
               <div className="pick-grid">
-                <LineWords label={t.packLineWords} value={opts.lineWords} onChange={(n) => set({ lineWords: n })} />
+                <Pick<number | null>
+                  label={t.silenceLevel}
+                  value={opts.silenceDb}
+                  onChange={(v) => set({ silenceDb: v })}
+                  options={[
+                    { value: null, label: t.silenceAuto },
+                    ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `${v} dB` })),
+                  ]}
+                />
+                <Pick
+                  label={t.silenceMin}
+                  value={opts.silenceMin}
+                  onChange={(v) => set({ silenceMin: v })}
+                  options={[0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3].map((v) => ({ value: v, label: t.secs(v) }))}
+                />
+                <Pick<number | null>
+                  label={t.silencePadBefore}
+                  value={opts.silencePadBefore}
+                  onChange={(v) => set({ silencePadBefore: v })}
+                  options={[
+                    { value: null, label: t.sameAsAfter },
+                    ...[0, 0.05, 0.1, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) })),
+                  ]}
+                />
+                <Pick
+                  label={t.silencePad}
+                  value={opts.silencePad}
+                  onChange={(v) => set({ silencePad: v })}
+                  options={[0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) }))}
+                />
               </div>
-              <Toggle
-                checked={opts.removeMusic}
-                onChange={(removeMusic) => set({ removeMusic })}
-                title={t.removeMusic}
-                hint={t.removeMusicHint}
-              />
-            </>
-          )}
+              <Hint className="mt-2" icon="wave" text={t.silenceHint} />
+              <div className="mt-2">
+                <Toggle
+                  checked={opts.alignSpeech}
+                  onChange={(alignSpeech) => set({ alignSpeech })}
+                  title={t.alignSpeech}
+                  hint={t.alignSpeechHint}
+                />
+              </div>
+            </div>
+          </details>
         </div>
-        <details className="extras reels-advanced">
-          <summary>
-            <Icon name="settings" size={16} /> <span className="summary-label">{t.reelsAdvanced}</span>
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="reels-advanced-body">
-            <div className="pick-grid">
-              <Pick<number | null>
-                label={t.silenceLevel}
-                value={opts.silenceDb}
-                onChange={(v) => set({ silenceDb: v })}
-                options={[
-                  { value: null, label: t.silenceAuto },
-                  ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `${v} dB` })),
-                ]}
-              />
-              <Pick
-                label={t.silenceMin}
-                value={opts.silenceMin}
-                onChange={(v) => set({ silenceMin: v })}
-                options={[0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3].map((v) => ({ value: v, label: t.secs(v) }))}
-              />
-              <Pick<number | null>
-                label={t.silencePadBefore}
-                value={opts.silencePadBefore}
-                onChange={(v) => set({ silencePadBefore: v })}
-                options={[
-                  { value: null, label: t.sameAsAfter },
-                  ...[0, 0.05, 0.1, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) })),
-                ]}
-              />
-              <Pick
-                label={t.silencePad}
-                value={opts.silencePad}
-                onChange={(v) => set({ silencePad: v })}
-                options={[0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) }))}
-              />
-            </div>
-            <Hint className="mt-2" icon="wave" text={t.silenceHint} />
-            <div className="mt-2">
-              <Toggle
-                checked={opts.alignSpeech}
-                onChange={(alignSpeech) => set({ alignSpeech })}
-                title={t.alignSpeech}
-                hint={t.alignSpeechHint}
-              />
-            </div>
-          </div>
-        </details>
-      </div>
 
-      <div className="action-row reels-action">
-        <span className="faint reels-note">{source?.kind === "url" ? t.reelsUrlNote : t.reelsFileNote}</span>
-        <span className="spacer" />
-        <button className="btn btn-primary btn-lg" data-primary disabled={!canStart} onClick={() => void start()}>
-          <Icon name="scissors" /> {starting ? t.reelsStarting : t.reelsStart}
-        </button>
-      </div>
+        <div className="action-row reels-action">
+          <span className="faint reels-note">{source?.kind === "url" ? t.reelsUrlNote : t.reelsFileNote}</span>
+          <span className="spacer" />
+          <button className="btn btn-primary btn-lg" data-primary disabled={!canStart} onClick={() => void start()}>
+            <Icon name="scissors" /> {starting ? t.reelsStarting : t.reelsStart}
+          </button>
+        </div>
 
-      <ol className="reels-steps" aria-label={t.reelsHow}>
-        {steps.map((s, i) => (
-          <li key={s.title}>
-            <span className="reels-step-icon">
-              <Icon name={s.icon} size={18} />
-              <span className="reels-step-n">{i + 1}</span>
-            </span>
-            <span>
-              <b>{s.title}</b>
-              <span className="faint">{s.text}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
+        <ol className="reels-steps" aria-label={t.reelsHow}>
+          {steps.map((s, i) => (
+            <li key={s.title}>
+              <span className="reels-step-icon">
+                <Icon name={s.icon} size={18} />
+                <span className="reels-step-n">{i + 1}</span>
+              </span>
+              <span>
+                <b>{s.title}</b>
+                <span className="faint">{s.text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </>
   );
 });

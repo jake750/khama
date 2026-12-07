@@ -17,14 +17,14 @@ import {
 } from "./api";
 import { ConvertView, defaultOptions, MEDIA_FILTER, newConvertSession, type SourceFile } from "./components/ConvertView";
 import { DownloadView, newDownloadSession, type StartMeta } from "./components/DownloadView";
-import type { ReelsSession, ReelsStart } from "./components/ReelsView";
+import type { ReelsProject, ReelsSession, ReelsStart } from "./components/ReelsView";
 import { Icon, type IconName } from "./components/Icon";
 import { Dialog, useConfirm } from "./components/Dialog";
 import type { ErrorFix } from "./components/ErrorBox";
 import { isActive, mergeUpdate, overallPercent, type Job } from "./components/JobCard";
 import { JobList, type JobActions } from "./components/JobList";
 import { Tour, Welcome, type TourStep } from "./components/Tour";
-import { UpdateDialog } from "./components/UpdateDialog";
+import { UpdateDialog, type UpdateStatus } from "./components/UpdateDialog";
 import { extractUrls, formatTimecode } from "./format";
 import { dictionaries, errorText, I18n, type Dict, type Lang } from "./i18n";
 import { isMixed, resolveDir } from "./layoutDir";
@@ -37,8 +37,8 @@ import { nextTheme } from "./theme";
 import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
-import { allCuts, jobKind, packClips, removalCuts, wordsOf, type JobKind } from "./jobView";
-import { REELS_PACK, editableWords } from "./studio";
+import { allCuts, jobKind, packClips, removalCuts, topicsView, wordsOf, type JobKind } from "./jobView";
+import { REELS_PACK, editableWords, fittingKeys } from "./studio";
 import { exportCues, fileStem, keptSource, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
 import { pausesFor, readSavedEdits, saveEdits, textDiff, textFor } from "./savedEdits";
 import type { ExportOptions } from "./components/TopicPanel";
@@ -234,6 +234,7 @@ export default function App() {
   // تحديث خامة متاح: شارة على «الإعدادات» بدل نافذة عند الإقلاع (U-31، U-32)
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   const [updateRequest, setUpdateRequest] = useState(0);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
   const [touring, setTouring] = useState(false);
   const jobsRef = useRef<Job[]>([]);
   const settingsRef = useRef<Settings | null>(null);
@@ -253,6 +254,15 @@ export default function App() {
   } | null>(null);
   // قائمة العمليات المشتركة: ما يُعرض منها في كل تبويب (قسمه افتراضيًا، أو الكل)
   const [listKind, setListKind] = useState<Partial<Record<Tab, JobKind | "all">>>({});
+  // آخر تحليل بدأ من شاشة الريلز: يظهر فوقها بتقدّمه، ويُفتح استوديوه حين ينتهي
+  const [reelsProjectId, setReelsProjectId] = useState<number | null>(null);
+  const reelsProjectRef = useRef<number | null>(null);
+  reelsProjectRef.current = reelsProjectId;
+  /** يفتح استوديو مهمة تحليل: بطاقتها تُعرض في قائمة الريلز، والاستوديو نافذة فوق كل شيء */
+  const openStudioFor = useCallback((id: number) => {
+    setListKind((k) => ({ ...k, reels: undefined }));
+    setJobs((prev) => prev.map((j) => (j.id === id && j.topics?.length ? { ...j, studioAsk: Date.now() } : j)));
+  }, []);
   const [scheduledLoaded, setScheduledLoaded] = useState(false);
 
   const lang = settings?.language ?? "en";
@@ -354,6 +364,11 @@ export default function App() {
     }
     // عنصر السجلّ كتبه Rust قبل إرسال "done" (T-19)؛ نعيد قراءة السجلّ فقط
     if (u.state === "done") setHistoryVersion((v) => v + 1);
+    // تحليل بدأ من شاشة الريلز وهي المفتوحة: يُفتح الاستوديو وحده بعد أن تصل المواضيع إلى البطاقة
+    // (والنافذة في الخلفية: يجده المستخدم مفتوحًا حين يرجع)
+    if (u.state === "done" && job.id === reelsProjectRef.current && tabNowRef.current === "reels") {
+      window.setTimeout(() => openStudioFor(job.id), 400);
+    }
     // أول ملف مكتمل: نلفت النظر لسحب البطاقة إلى برنامج المونتاج، مرة واحدة فقط (U-38)
     if (u.state === "done" && u.file && !isMobile) {
       try {
@@ -751,7 +766,7 @@ export default function App() {
 
   const startConvert = useCallback(
     async (convert: ConvertRequest, title: string, meta: string, lastError?: AppError, inDownloads?: boolean, section?: JobKind) => {
-      await launch({ type: "convert", convert, title, meta, lastError, inDownloads, section }, (id) => api.startConvert(convert, id));
+      return launch({ type: "convert", convert, title, meta, lastError, inDownloads, section }, (id) => api.startConvert(convert, id));
     },
     [launch],
   );
@@ -1068,6 +1083,19 @@ ${navigator.userAgent}`).catch(() => {})
 
   const outputDir = settings.outputDir || defaultDir;
   // قائمة واحدة للعمليات كلها: كل تبويب يعرض قسمه افتراضيًا، والأزرار فوقها تعرض الكل أو قسمًا آخر
+  const reelsJob = reelsProjectId != null ? jobs.find((j) => j.id === reelsProjectId) : undefined;
+  const reelsProject: ReelsProject | null =
+    reelsJob && reelsJob.state !== "canceled"
+      ? {
+          title: reelsJob.title,
+          thumbnail: reelsJob.thumbnail,
+          active: isActive(reelsJob),
+          percent: overallPercent(reelsJob),
+          failed: reelsJob.state === "error",
+          topics: reelsJob.topics?.length ?? 0,
+          fit: reelsJob.topics ? fittingKeys(topicsView(reelsJob)?.plans ?? []).size : 0,
+        }
+      : null;
   const tabKind: JobKind | null = tab === "download" || tab === "reels" || tab === "convert" ? tab : null;
   const kindCounts: Record<JobKind, number> = { download: 0, reels: 0, convert: 0 };
   for (const j of jobs) kindCounts[jobKind(j)]++;
@@ -1371,7 +1399,7 @@ ${navigator.userAgent}`).catch(() => {})
   /** قسم الريلز: تحليل المواضيع لرابط (بلا تنزيل الفيديو كله) أو لملف، بخيارات القسم */
   const startReels = async ({ source, title, thumbnail, range, opts }: ReelsStart) => {
     const input = source.kind === "url" ? source.url : source.path;
-    await startConvert(
+    const id = await startConvert(
       {
         inputs: [input],
         preset: "topics",
@@ -1396,7 +1424,8 @@ ${navigator.userAgent}`).catch(() => {})
       title,
       presetById("topics")?.name[lang] ?? "topics",
     );
-    if (thumbnail) setJobs((prev) => prev.map((j) => (j.convert?.inputs[0] === input && !j.thumbnail ? { ...j, thumbnail } : j)));
+    setReelsProjectId(id);
+    if (thumbnail) setJobs((prev) => prev.map((j) => (j.id === id && !j.thumbnail ? { ...j, thumbnail } : j)));
   };
 
   /** من بطاقة تنزيل مكتمل: تحليل مواضيعه، مع رابط الصفحة لأخذ ترجمتها (إن نُزّل كاملًا) */
@@ -1583,7 +1612,14 @@ ${navigator.userAgent}`).catch(() => {})
                 )}
                 {tab === "reels" && (
                   <Suspense fallback={null}>
-                    <ReelsView settings={settings} session={reelsSession} inject={reelsInject} onStart={startReels} />
+                    <ReelsView
+                      project={reelsProject}
+                      onOpenStudio={reelsProjectId != null ? () => openStudioFor(reelsProjectId) : undefined}
+                      settings={settings}
+                      session={reelsSession}
+                      inject={reelsInject}
+                      onStart={startReels}
+                    />
                   </Suspense>
                 )}
                 {tab === "convert" && (
@@ -1656,6 +1692,7 @@ ${navigator.userAgent}`).catch(() => {})
                       section={settingsSection}
                       updateVersion={updateVersion}
                       onInstallUpdate={() => setUpdateRequest((n) => n + 1)}
+                      updateStatus={updateStatus}
                       onOpenGuide={() => setTab("guide")}
                       onTour={startTour}
                     />
@@ -1792,7 +1829,13 @@ ${navigator.userAgent}`).catch(() => {})
 
         {/* تحديثات خامة: الكمبيوتر يثبّتها بنفسه، والهاتف يفتح رابط ملف APK الجديد */}
         {whatsNew && <WhatsNewDialog from={whatsNew.from} to={whatsNew.to} onClose={() => setWhatsNew(null)} />}
-        <UpdateDialog enabled={settings.checkUpdates} busy={running.length > 0} request={updateRequest} onAvailable={setUpdateVersion} />
+        <UpdateDialog
+          enabled={settings.checkUpdates}
+          busy={running.length > 0}
+          request={updateRequest}
+          onAvailable={setUpdateVersion}
+          onStatus={setUpdateStatus}
+        />
 
         <Presence show={!settings.acceptedNotice}>
           <Dialog

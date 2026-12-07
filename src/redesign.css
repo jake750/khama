@@ -800,6 +800,19 @@ button.menu-item:hover {
   padding: 20px;
 }
 
+/* ستة تبويبات منذ الريلز (0.3.57): بأسمائها تحتاج نحو 870px بالإنجليزية، فكان زر المظهر يخرج من النافذة
+   تحت ذلك. اسم «مصغّر» يختفي تحت 1000px، وأسماء التبويبات تحت 900px (الأيقونة واسمها في التلميح) */
+@media (max-width: 1000px) {
+  .topbar-btn-label {
+    display: none;
+  }
+}
+@media (min-width: 561px) and (max-width: 900px) {
+  .tabs .tab > span:not(.tab-dot) {
+    display: none;
+  }
+}
+
 /* ---------- الشاشات الضيقة (والهاتف) ---------- */
 @media (max-width: 700px) {
   .settings-layout {
@@ -886,18 +899,18 @@ button.menu-item:hover {
   line-height: 16px;
 }
 
-/* ---------- الزخرفة: موجات إشارة تنساب ببطء ----------
-   خطوط جيبية بطبقتين تتحركان بسرعتين واتجاهين (عمق/parallax)، كموجة صوت على شريط المونتاج.
+/* ---------- الزخرفة: شريطا إشارة ينسابان ببطء (0.3.60: كانت ثلاث موجات رفيعة صغيرة) ----------
+   كل شريط خطوط جيبية تلتفّ وتتباعد (موجة + جيب تمام بإزاحة لكل خط) بدورة بعرض الرأس تقريبًا، بطبقتين تتحركان بسرعتين واتجاهين (عمق/parallax)، كموجة صوت على شريط المونتاج.
    ترسمها قناع SVG فيأخذ لونها من --motif-color في كل وضع. تُستعمل في 3 أماكن فقط:
    بطل التنزيل، ومنطقة الإفلات في المحوّل، ونافذة التحديث. الحركة transform فقط (رخيصة على الهاتف). */
 .motif {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  --wave-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 160' preserveAspectRatio='none'%3E%3Cpath d='M0 80 C50 22 150 22 200 80 S350 138 400 80' fill='none' stroke='black' stroke-width='2' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M0 92 C60 50 140 50 200 92 S340 134 400 92' fill='none' stroke='black' stroke-width='1.2' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M0 68 C50 48 150 48 200 68 S350 88 400 68' fill='none' stroke='black' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-  --wave-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 160' preserveAspectRatio='none'%3E%3Cpath d='M0 100 C25 76 75 76 100 100 S175 124 200 100 S275 76 300 100 S375 124 400 100' fill='none' stroke='black' stroke-width='1.2' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M0 56 C25 44 75 44 100 56 S175 68 200 56 S275 44 300 56 S375 68 400 56' fill='none' stroke='black' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
-  --wave-a-w: 560px;
-  --wave-b-w: 380px;
+  --wave-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='none'%3E%3Cstyle%3Epath%7Bvector-effect:non-scaling-stroke%7D%3C/style%3E%3Cg fill='none' stroke='black'%3E%3Cpath d='M0 78C50 96 100 116 150 134C200 151 250 165 300 172C350 179 400 178 450 170C500 163 550 148 600 130C650 112 700 92 750 74C800 57 850 43 900 36C950 29 1000 30 1050 38C1100 45 1150 60 1200 78' stroke-opacity='0.35' stroke-width='0.7'/%3E%3Cpath d='M0 84C50 102 100 122 150 138C200 154 250 167 300 172C350 177 400 175 450 166C500 157 550 141 600 124C650 106 700 86 750 70C800 54 850 41 900 36C950 31 1000 33 1050 42C1100 51 1150 67 1200 84' stroke-opacity='0.58' stroke-width='1.0'/%3E%3Cpath d='M0 91C50 109 100 128 150 143C200 158 250 169 300 172C350 175 400 171 450 161C500 151 550 135 600 117C650 99 700 80 750 65C800 50 850 39 900 36C950 33 1000 37 1050 47C1100 57 1150 73 1200 91' stroke-opacity='0.77' stroke-width='1.2'/%3E%3Cpath d='M0 98C50 115 100 134 150 147C200 161 250 170 300 172C350 174 400 168 450 157C500 145 550 128 600 111C650 93 700 74 750 61C800 47 850 38 900 36C950 34 1000 40 1050 51C1100 63 1150 80 1200 97' stroke-opacity='0.92' stroke-width='1.5'/%3E%3Cpath d='M0 104C50 122 100 139 150 152C200 165 250 172 300 172C350 172 400 165 450 152C500 139 550 122 600 104C650 86 700 69 750 56C800 43 850 36 900 36C950 36 1000 43 1050 56C1100 69 1150 86 1200 104' stroke-opacity='1.00' stroke-width='1.8'/%3E%3Cpath d='M0 110C50 128 100 145 150 157C200 168 250 174 300 172C350 170 400 161 450 147C500 134 550 115 600 98C650 80 700 63 750 51C800 40 850 34 900 36C950 38 1000 47 1050 61C1100 74 1150 93 1200 110' stroke-opacity='0.92' stroke-width='1.5'/%3E%3Cpath d='M0 117C50 135 100 151 150 161C200 171 250 175 300 172C350 169 400 158 450 143C500 128 550 109 600 91C650 73 700 57 750 47C800 37 850 33 900 36C950 39 1000 50 1050 65C1100 80 1150 99 1200 117' stroke-opacity='0.77' stroke-width='1.2'/%3E%3Cpath d='M0 124C50 141 100 157 150 166C200 175 250 177 300 172C350 167 400 154 450 138C500 122 550 102 600 85C650 67 700 51 750 42C800 33 850 31 900 36C950 41 1000 54 1050 70C1100 86 1150 106 1200 123' stroke-opacity='0.58' stroke-width='1.0'/%3E%3Cpath d='M0 130C50 148 100 163 150 170C200 178 250 179 300 172C350 165 400 151 450 134C500 116 550 96 600 78C650 60 700 45 750 38C800 30 850 29 900 36C950 43 1000 57 1050 74C1100 92 1150 112 1200 130' stroke-opacity='0.35' stroke-width='0.7'/%3E%3C/g%3E%3C/svg%3E");
+  --wave-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 200' preserveAspectRatio='none'%3E%3Cstyle%3Epath%7Bvector-effect:non-scaling-stroke%7D%3C/style%3E%3Cg fill='none' stroke='black'%3E%3Cpath d='M0 120C50 132 100 137 150 134C200 131 250 120 300 106C350 92 400 75 450 64C500 52 550 47 600 50C650 53 700 64 750 78C800 92 850 109 900 120' stroke-opacity='0.40' stroke-width='0.6'/%3E%3Cpath d='M0 123C50 133 100 136 150 131C200 126 250 114 300 99C350 85 400 70 450 61C500 51 550 48 600 53C650 58 700 70 750 85C800 99 850 114 900 123' stroke-opacity='0.72' stroke-width='0.8'/%3E%3Cpath d='M0 126C50 134 100 134 150 127C200 121 250 107 300 93C350 79 400 65 450 58C500 50 550 50 600 57C650 63 700 77 750 91C800 105 850 119 900 126' stroke-opacity='0.95' stroke-width='1.1'/%3E%3Cpath d='M0 129C50 134 100 132 150 124C200 115 250 101 300 87C350 73 400 60 450 55C500 50 550 52 600 60C650 69 700 83 750 97C800 111 850 124 900 129' stroke-opacity='0.95' stroke-width='1.1'/%3E%3Cpath d='M0 132C50 135 100 131 150 120C200 110 250 94 300 80C350 67 400 55 450 52C500 49 550 53 600 64C650 74 700 90 750 104C800 117 850 129 900 132' stroke-opacity='0.72' stroke-width='0.8'/%3E%3Cpath d='M0 135C50 136 100 129 150 117C200 105 250 88 300 74C350 60 400 50 450 49C500 48 550 55 600 67C650 79 700 96 750 110C800 124 850 134 900 135' stroke-opacity='0.40' stroke-width='0.6'/%3E%3C/g%3E%3C/svg%3E");
+  --wave-a-w: 1200px;
+  --wave-b-w: 900px;
 }
 
 .motif::before,
@@ -907,8 +920,8 @@ button.menu-item:hover {
   z-index: -1;
   /* اتجاه فيزيائي عمدًا: الحركة أفقية وتتكرّر، فلا تتأثر بـ RTL */
   left: 0;
-  /* النصف السفلي: خلف حقل الرابط (زجاجه يُنعّمها)، والعنوان فوقها هادئ */
-  inset-block: 34% -4%;
+  /* الرأس كله: الشريط يصعد إلى جانب العنوان وينزل إلى الحافة، ويعبر خلف حقل الرابط (زجاجه يُنعّمه) */
+  inset-block: 2% -8%;
   background: var(--motif-color, var(--on-hero));
   pointer-events: none;
   -webkit-mask-repeat: repeat-x;
@@ -923,23 +936,23 @@ button.menu-item:hover {
 
 .motif::after {
   width: calc(100% + var(--wave-a-w));
-  opacity: calc(var(--motif-opacity, 0.11) * 2.4);
+  opacity: calc(var(--motif-opacity, 0.11) * 3);
   -webkit-mask-image: var(--wave-a);
   mask-image: var(--wave-a);
   -webkit-mask-size: var(--wave-a-w) 100%;
   mask-size: var(--wave-a-w) 100%;
-  animation: motif-drift-a 26s linear infinite;
+  animation: motif-drift-a 56s linear infinite;
 }
 
 .motif::before {
   width: calc(100% + var(--wave-b-w));
-  opacity: calc(var(--motif-opacity, 0.11) * 1.4);
+  opacity: calc(var(--motif-opacity, 0.11) * 1.7);
   -webkit-mask-image: var(--wave-b);
   mask-image: var(--wave-b);
   -webkit-mask-size: var(--wave-b-w) 100%;
   mask-size: var(--wave-b-w) 100%;
   transform: translateX(calc(var(--wave-b-w) * -1));
-  animation: motif-drift-b 19s linear infinite;
+  animation: motif-drift-b 44s linear infinite;
 }
 
 /* الإزاحة = عرض بلاطة واحدة بالضبط، فلا يظهر أي قفز عند التكرار */
@@ -1923,6 +1936,44 @@ details.extras .schedule-row {
   color: var(--accent-ink);
   font-size: 11px;
   font-weight: var(--fw-bold, 700);
+}
+/* المشروع الجاري فوق شاشة الريلز: تقدّمه، ثم ما وُجد وزر الاستوديو (0.3.60) */
+.reels-project {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.reels-project .reels-thumb {
+  width: 112px;
+}
+.reels-project-text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.reels-project-text b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reels-project-text .progress {
+  margin-top: 4px;
+}
+.reels-project-pct {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  .reels-project {
+    flex-wrap: wrap;
+  }
+  .reels-project .reels-thumb {
+    width: 80px;
+  }
 }
 /* «مقاطع ريلز» في التنزيل: زر ثانٍ واضح بلون التمييز */
 .btn.reels-btn {

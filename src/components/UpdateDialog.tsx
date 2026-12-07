@@ -28,6 +28,9 @@ type Phase =
   | { step: "apk"; path: string; allow: boolean }
   | { step: "failed" };
 
+/** حال البحث عن تحديث كما تظهر في الإعدادات ← حول */
+export type UpdateStatus = "idle" | "checking" | "latest" | "available" | "failed";
+
 /** تحديث متاح: على الكمبيوتر نثبّته بأنفسنا (native)، وعلى الهاتف نفتح رابط ملف APK (url) */
 type Available = { version: string; current: string; notes?: string; native?: Update; url?: string; size?: number };
 
@@ -97,12 +100,18 @@ export function UpdateDialog(props: {
   enabled: boolean;
   /** وُجد تحديث: نافذة عند الفتح، وشارة على «الإعدادات» تبقى إن أُجّل */
   onAvailable: (version: string | null) => void;
+  /** نتيجة آخر بحث، لسطر «تحديثات خامة» في الإعدادات */
+  onStatus?: (s: UpdateStatus) => void;
 }) {
   const { t } = useI18n();
   const [update, setUpdate] = useState<Available | null>(null);
   const found = useRef<Available | null>(null);
   const onAvailable = useRef(props.onAvailable);
   onAvailable.current = props.onAvailable;
+  const onStatus = useRef(props.onStatus);
+  onStatus.current = props.onStatus;
+  /** آخر نسخة عُرضت نافذتها: تُعرض مرة واحدة لكل نسخة، والشارة على «الإعدادات» تبقى */
+  const shownFor = useRef<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ step: "ask" });
   const [shown, leaving] = usePresence(update, EXIT_MS);
   const started = useRef(false);
@@ -111,28 +120,38 @@ export function UpdateDialog(props: {
     busyRef.current = props.busy;
   }, [props.busy]);
 
+  const show = (u: Available) => {
+    shownFor.current = u.version;
+    setUpdate(u);
+  };
+  /** بحث واحد. التلقائي يعرض النافذة مرة لكل نسخة ولا أثناء عملية (تبقى الشارة وتظهر حين تنتهي)،
+   * واليدوي (زر «ابحث الآن») يعرضها فورًا ويكتب نتيجته في الإعدادات، حتى الفشل */
+  const runCheck = async (manual: boolean) => {
+    if (manual) onStatus.current?.("checking");
+    try {
+      const u = await (isMobile ? checkMobile() : checkDesktop());
+      found.current = u;
+      onAvailable.current(u?.version ?? null);
+      onStatus.current?.(u ? "available" : "latest");
+      if (u && (manual || (!busyRef.current && shownFor.current !== u.version))) show(u);
+    } catch {
+      // بلا اتصال، أو لا يوجد إصدار منشور بعد: التلقائي يفشل بصمت
+      if (manual) onStatus.current?.("failed");
+    }
+  };
+  const runCheckRef = useRef(runCheck);
+  runCheckRef.current = runCheck;
+
   useEffect(() => {
     // StrictMode يركّب ويفكّ ثم يركّب في التطوير: الإلغاء يمسح المؤقّت الأول،
     // والعلَم يُرفع عند انطلاق الفحص فعلًا، فيحدث مرة واحدة فقط
     if (started.current || !props.enabled) return;
-    const check = (first: boolean) =>
-      (isMobile ? checkMobile() : checkDesktop())
-        .then((u) => {
-          // فحص لاحق لا يعيد فتح نافذة رآها المستخدم لنفس الإصدار
-          const fresh = u && u.version !== found.current?.version;
-          found.current = u;
-          onAvailable.current(u?.version ?? null);
-          // نخبر المستخدم فور الفتح، إلا إن بدأ تنزيلًا: عندها تبقى الشارة على «الإعدادات».
-          // في الفحوص اللاحقة الشارة وحدها، بلا نافذة تقاطع عمله
-          if (u && first && fresh && !busyRef.current) setUpdate(u);
-        })
-        .catch(() => {}); // بلا اتصال، أو لا يوجد إصدار منشور بعد
     const timer = window.setTimeout(() => {
       started.current = true;
-      void check(true);
+      void runCheckRef.current(false);
     }, CHECK_DELAY_MS);
     // التطبيق يبقى مفتوحًا في الخلفية أيامًا: فحص كل 12 ساعة، وإلا لا يرى الإصدار الجديد حتى يُعاد تشغيله (R2-16)
-    const every = window.setInterval(() => void check(false), RECHECK_MS);
+    const every = window.setInterval(() => void runCheckRef.current(false), RECHECK_MS);
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(every);
@@ -140,9 +159,17 @@ export function UpdateDialog(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- مرة عند الفتح فقط
   }, []);
 
-  // تُفتح النافذة فقط حين يطلبها المستخدم، ولا أثناء تنزيل
+  // وُجد تحديث أثناء تنزيل أو تحويل: تظهر نافذته حين ينتهي آخرها، مرة واحدة
   useEffect(() => {
-    if (props.request > 0 && found.current && !props.busy) setUpdate(found.current);
+    const u = found.current;
+    if (!props.busy && u && shownFor.current !== u.version) show(u);
+  }, [props.busy]);
+
+  // «حدّث» أو «ابحث الآن» في الإعدادات: يفتح النافذة إن وُجد تحديث، وإلا يبحث الآن (ولو أُطفئ البحث التلقائي)
+  useEffect(() => {
+    if (props.request <= 0) return;
+    if (found.current) show(found.current);
+    else void runCheckRef.current(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.request]);
 

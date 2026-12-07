@@ -49,6 +49,8 @@ export interface Job {
   section?: "download" | "reels" | "convert";
   /** صورة الفيديو (من المعاينة) */
   thumbnail?: string | null;
+  /** طلب فتح استوديو الريلز لهذه المهمة (وقت الطلب): من شاشة الريلز، أو وحده حين ينتهي تحليل بدأ منها */
+  studioAsk?: number;
   /** تنزيل مجدول: وقت البدء (ms) */
   at?: number;
   /** إعادة تلقائية بعد خطأ عابر (R3-F4) */
@@ -337,6 +339,7 @@ export function JobCard(props: {
 
         {j.state === "done" && props.topicRows && props.topicRows.length > 0 && (
           <TopicPanel
+            openStudio={j.studioAsk}
             rows={props.topicRows}
             plans={props.topicPlans ?? []}
             summary={[
