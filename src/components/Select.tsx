@@ -53,7 +53,8 @@ export function Select(props: {
     else if (e.key === "ArrowUp") go(i - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(all.length - 1);
-    else if (e.key === "Tab") close(false);
+    // التركيز يرجع إلى الزر أولًا، ثم ينقله Tab إلى ما بعده كقائمة النظام (لا إلى خيار يُعطَّل فيضيع إلى أول الصفحة)
+    else if (e.key === "Tab") close(true);
     else if (e.key.length === 1) {
       const k = e.key.toLowerCase();
       const txt = (n: number) => (props.options[n]?.text ?? all[n]?.textContent ?? "").trim().toLowerCase();

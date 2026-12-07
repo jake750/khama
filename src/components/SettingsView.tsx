@@ -142,14 +142,22 @@ export const SettingsView = memoView(function SettingsView(props: {
       .then(() => props.toast(t.settingsExported))
       .catch((e) => props.toast(errorText(t, asAppError(e))));
   };
+  // الاستيراد يبدّل كل شيء (المشاريع، مجلدات المراقبة، مجلد الحفظ): «تراجع» يعيد ما كان، كحذف مشروع
   const importBackup = async () => {
-    const path = await open({ multiple: false, filters: [{ name: "JSON", extensions: ["json"] }] });
+    let path: string | string[] | null;
+    try {
+      path = await open({ multiple: false, filters: [{ name: "JSON", extensions: ["json"] }] });
+    } catch (e) {
+      props.toast(errorText(t, asAppError(e)));
+      return;
+    }
     if (typeof path !== "string") return;
+    const before = s;
     api
       .readSettingsFile(path)
       .then((imported) => {
         update(imported);
-        props.toast(t.settingsImported);
+        props.toast(t.settingsImported, { label: t.undo, ms: 8000, run: () => update(before) });
       })
       .catch((e) => props.toast(errorText(t, asAppError(e))));
   };

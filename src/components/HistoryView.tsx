@@ -1,6 +1,7 @@
+import { Announce } from "./Announce";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { Toast } from "../toast";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { matches } from "../search";
 import { api, asAppError, type AppError, type HistoryEntry } from "../api";
 import { errorText, numLocale, useI18n } from "../i18n";
@@ -44,6 +45,19 @@ function dayLabel(lang: string, ms: number): string {
 
 /** عناصر السجلّ المحذوفة أو التي تنتظر «تراجع» في هذا التشغيل */
 const hiddenIds = new Set<number>();
+// كل شاشة سجلّ مركّبة تُعاد رسمها حين يتغيّر hiddenIds: «تراجع» من إشعار شاشة سابقة يُظهر العناصر في الحالية
+let hiddenVersion = 0;
+const hiddenSubs = new Set<() => void>();
+function setHidden(ids: number[], hide: boolean) {
+  ids.forEach((id) => (hide ? hiddenIds.add(id) : hiddenIds.delete(id)));
+  hiddenVersion++;
+  hiddenSubs.forEach((f) => f());
+}
+const subscribeHidden = (f: () => void) => {
+  hiddenSubs.add(f);
+  return () => void hiddenSubs.delete(f);
+};
+const hiddenSnapshot = () => hiddenVersion;
 
 /** سجلّ التنزيلات: يبقى بعد إغلاق التطبيق، مع بحث وفتح المجلد وإعادة التنزيل */
 
@@ -91,10 +105,10 @@ export const HistoryView = memoView(function HistoryView(props: {
 
   // ما يُحذف الآن ويُنتظر «تراجع» عنه، وما حُذف: مخفي من القائمة. في الوحدة لا في الشاشة (hiddenIds)،
   // فلا يعود إن خرج المستخدم من التبويب ورجع في المهلة. hiddenVer يعيد الرسم حين يتغيّر
-  const [hiddenVer, setHiddenVer] = useState(0);
+  const hiddenVer = useSyncExternalStore(subscribeHidden, hiddenSnapshot);
   // كل ما يطابق البحث والفلتر (قبل حد العرض): عدده يقرر زر «المزيد» ويظهر بجانب البحث (R2-12، R2-82)
   const filtered = useMemo(() => {
-    // eslint-disable-next-line react-hooks/purity -- يكفي حساب الوقت عند تغيّر الفلتر
+    // الوقت يُحسب عند تغيّر الفلتر فقط: يكفي
     const from = since === "all" ? 0 : Date.now() - Number(since) * 86_400_000;
     return (list ?? [])
       .filter((e) => !hiddenIds.has(e.id))
@@ -120,13 +134,9 @@ export const HistoryView = memoView(function HistoryView(props: {
   const remove = (gone: HistoryEntry[]) => {
     if (!gone.length) return;
     const ids = gone.map((e) => e.id);
-    ids.forEach((id) => hiddenIds.add(id));
-    setHiddenVer((v) => v + 1);
+    setHidden(ids, true);
     let undone = false;
-    const unhide = () => {
-      ids.forEach((id) => hiddenIds.delete(id));
-      setHiddenVer((v) => v + 1);
-    };
+    const unhide = () => setHidden(ids, false);
     props.toast(t.removedN(gone.length), {
       label: t.undo,
       ms: UNDO_MS,
@@ -172,6 +182,9 @@ export const HistoryView = memoView(function HistoryView(props: {
 
   return (
     <div className="card history">
+      <Announce
+        text={list && list.length > 0 && (q.trim() || kind !== "all" || since !== "all") && t.historyFound(filtered.length, total)}
+      />
       <div className="history-head">
         <div>
           <h2>{t.historyTitle}</h2>
@@ -257,9 +270,7 @@ export const HistoryView = memoView(function HistoryView(props: {
         <div className="history-found mt-2">
           {/* كم يطابق من كم (R2-82) */}
           {(q.trim() || kind !== "all" || since !== "all") && (
-            <span className="faint ltr-num" role="status">
-              {t.historyFound(filtered.length, total)}
-            </span>
+            <span className="faint ltr-num">{t.historyFound(filtered.length, total)}</span>
           )}
           <span className="spacer" />
           {/* كل ما فُقد ملفه بنقرة، مع تراجع (R2-35) */}

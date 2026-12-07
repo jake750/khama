@@ -109,7 +109,9 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
   const [systemLight, setSystemLight] = useState(media.matches);
   const following = theme === "system" || !theme;
   const followingRef = useRef(following);
-  followingRef.current = following;
+  useEffect(() => {
+    followingRef.current = following;
+  }, [following]);
   useEffect(() => {
     const onChange = () => {
       setSystemLight(media.matches);
@@ -1621,7 +1623,8 @@ ${navigator.userAgent}`).catch(() => {})
     <I18n.Provider value={i18n}>
       {confirmNode}
       <div className={`app ${compact ? "compact" : ""}`}>
-        <header className="topbar">
+        {/* أثناء الجولة الواجهة خلفها لا تُصل بـTab ولا يُضغط فيها Enter: بطاقة الجولة وحدها (aria-modal) */}
+        <header className="topbar" inert={touring || undefined}>
           <div className="brand">
             <img className="brand-mark" src="/logo.svg" alt="" />
             <h1 className="brand-name">{t.appName}</h1>
@@ -1688,7 +1691,7 @@ ${navigator.userAgent}`).catch(() => {})
           )}
         </header>
 
-        <main className="main">
+        <main className="main" inert={touring || undefined}>
           <div className="container">
             <SlideSwitch id={tab} index={tab === "guide" ? tabs.length : tabs.findIndex((x) => x.id === tab)} fade={!isMobile}>
               <div className="view">

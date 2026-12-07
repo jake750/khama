@@ -1,4 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
+import { maxAbove, minBelow, REEL_MAX, REEL_MIN } from "../reels";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   api,
@@ -151,6 +152,8 @@ function speedTag(p: PresetDef): "fast" | "heavy" | null {
 interface Scoped {
   opts: ConvertOptions;
   trimOn: boolean;
+  /** المشتركة: الملف الذي اختير له القص (القص المشترك لا يصح إلا لملف واحد) */
+  trimPath?: string | null;
 }
 
 /** ما لا يغيّر إطارًا ثابتًا: تغييره لا يطلب معاينة جديدة */
@@ -483,6 +486,14 @@ export const ConvertView = memoView(function ConvertView(props: {
   const loading = files.some((f) => !f.info && !f.error);
   const failedFiles = files.filter((f) => f.error);
   const single = ready.length === 1 ? ready[0].info! : null;
+  // ملف آخر وحده في القائمة يبدأ بلا قص: لا يُقص الملف الجديد بحدود الملف السابق (10:00–20:00 من مقطع دقيقتين)
+  const singlePath = ready.length === 1 ? ready[0].path : null;
+  useEffect(() => {
+    if (!singlePath) return;
+    setShared((sc) =>
+      sc.trimPath === singlePath ? sc : { ...sc, trimPath: singlePath, trimOn: false, opts: { ...sc.opts, start: null, end: null } },
+    );
+  }, [singlePath, setShared]);
   const fits = (p: PresetDef) => ready.every((f) => presetFits(p, f.info));
   const suggestion = single ? suggestPreset(single.issues) : null;
   const reason = single ? suggestReason(single.issues) : null;
@@ -516,7 +527,9 @@ export const ConvertView = memoView(function ConvertView(props: {
   const textOn = [trimOn && canTrim && t.optTrim, o.subtitles && t.subtitles, o.watermark && t.watermark, o.timecode && t.timecode].filter(
     (x): x is string => !!x,
   );
-  const audioOptsOn = [o.loudness != null && t.loudness, o.replaceAudio && t.replaceAudio, o.mute && t.mute].filter(
+  // كتم الصوت لا معنى له في صيغة صوت (MP3، AAC): لا يظهر ولا يُعدّ في الوصفة
+  const muteApplies = anyVideo && (!formatOn || fmt.kind === "video" || fmt.kind === "copy");
+  const audioOptsOn = [o.loudness != null && t.loudness, o.replaceAudio && t.replaceAudio, o.mute && muteApplies && t.mute].filter(
     (x): x is string => !!x,
   );
   // أدوات تحتاج تمريرة تحويل حتى لو لم تُختر صيغة (القص وحده لا، إن كانت معه أداة أخرى تقص)
@@ -595,7 +608,8 @@ export const ConvertView = memoView(function ConvertView(props: {
     if (kind === "video") {
       Object.assign(o, { subtitles: opts.subtitles, watermark: opts.watermark, watermarkPos: opts.watermarkPos, timecode: opts.timecode });
       // ترجمة كل فيديو باسمه، إلا ملفًا اختار له المستخدم ترجمة بنفسه
-      if (batchSubs && f && sc === shared) o.subtitles = subsFound[f.path] ?? null;
+      // وكذا ملف له خيارات خاصة لم يختر فيها ترجمة (فتح خياراته لتغيير السرعة كان يُسقط ترجمته)
+      if (batchSubs && f && (sc === shared || !sc.opts.subtitles)) o.subtitles = subsFound[f.path] ?? null;
     }
     return o;
   };
@@ -1260,7 +1274,7 @@ export const ConvertView = memoView(function ConvertView(props: {
                         {/* ما يكلّفه كل خيار مكتوبًا تحته (F-40، F-41) */}
                         {opts.loudness != null && <Hint className="mt-2" icon="volume" text={t.loudHint} />}
                         {opts.replaceAudio && <Hint className="mt-2" icon="music" text={t.replaceAudioHint} />}
-                        {anyVideo && <Toggle checked={opts.mute} onChange={(mute) => set({ mute })} title={t.mute} />}
+                        {muteApplies && <Toggle checked={opts.mute} onChange={(mute) => set({ mute })} title={t.mute} />}
                       </>
                     ) : (
                       fmt.kind === "copy" && <Toggle checked={opts.mute} onChange={(mute) => set({ mute })} title={t.mute} />
@@ -1411,14 +1425,21 @@ export const ConvertView = memoView(function ConvertView(props: {
                               <Pick
                                 label={`${t.reelLength} · ${t.reelMin}`}
                                 value={opts.reelMin ?? 15}
-                                onChange={(v) => set({ reelMin: v === 15 ? null : v })}
-                                options={[5, 10, 15, 20, 30, 45, 60].map((v) => ({ value: v, label: t.secs(v) }))}
+                                // الأقصر فوق الأطول يجعل كل موضوع «لا يصلح»: الآخر يتبعه كما في شاشة الريلز
+                                onChange={(v) => {
+                                  const max = maxAbove(v, opts.reelMax ?? 90);
+                                  set({ reelMin: v === 15 ? null : v, reelMax: max === 90 ? null : max });
+                                }}
+                                options={REEL_MIN.map((v) => ({ value: v, label: t.secs(v) }))}
                               />
                               <Pick
                                 label={`${t.reelLength} · ${t.reelMax}`}
                                 value={opts.reelMax ?? 90}
-                                onChange={(v) => set({ reelMax: v === 90 ? null : v })}
-                                options={[30, 45, 60, 90, 120, 180].map((v) => ({ value: v, label: t.secs(v) }))}
+                                onChange={(v) => {
+                                  const min = minBelow(v, opts.reelMin ?? 15);
+                                  set({ reelMax: v === 90 ? null : v, reelMin: min === 15 ? null : min });
+                                }}
+                                options={REEL_MAX.map((v) => ({ value: v, label: t.secs(v) }))}
                               />
                             </>
                           )}

@@ -176,7 +176,6 @@ export function UpdateDialog(props: {
     if (props.request <= 0) return;
     if (found.current) show(found.current);
     else void runCheckRef.current(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.request]);
 
   const busy = phase.step === "downloading" || phase.step === "installing";

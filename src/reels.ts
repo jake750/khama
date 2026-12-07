@@ -520,3 +520,11 @@ export function planTopic(start: number, end: number, cues: Cue[], silences: Ran
   for (let i = last; i > 0; i = best[i].prev) parts.unshift([pts[best[i].prev].t, pts[i].t]);
   return { kind: "split", parts };
 }
+
+/** خيارات أقصر وأطول ريل (ث)، في شاشة الريلز والمحوّل */
+export const REEL_MIN = [5, 10, 15, 20, 30, 45, 60];
+export const REEL_MAX = [30, 45, 60, 90, 120, 180];
+/** اختير أقصر ريل: الأطول يرتفع إن لم يعد أطول منه (وإلا صار كل موضوع «لا يصلح» ولا ريل يخرج) */
+export const maxAbove = (min: number, max: number) => (min >= max ? (REEL_MAX.find((x) => x > min) ?? min * 2) : max);
+/** اختير أطول ريل: الأقصر ينزل إن لم يعد أقصر منه */
+export const minBelow = (max: number, min: number) => (max <= min ? ([...REEL_MIN].reverse().find((x) => x < max) ?? 5) : min);

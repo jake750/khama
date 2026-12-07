@@ -162,7 +162,9 @@ export function TopicPanel(props: {
   const [titles, setTitles] = useState<Record<number, string>>(() => init?.titles ?? {});
   // إلى المهمة بعد توقف قصير (سحب الحد يغيّره مع كل حركة)، وفورًا حين تُزال البطاقة
   const onClipEdits = useRef(props.onClipEdits);
-  onClipEdits.current = props.onClipEdits;
+  useEffect(() => {
+    onClipEdits.current = props.onClipEdits;
+  });
   const pendingEdits = useRef<ClipEdits | null>(null);
   const firstEdits = useRef(true);
   useEffect(() => {
@@ -185,7 +187,9 @@ export function TopicPanel(props: {
   );
   const player = useRangePlayer(props.path, props.cuts ?? []);
   const stopPlayer = useRef(player.stop);
-  stopPlayer.current = player.stop;
+  useEffect(() => {
+    stopPlayer.current = player.stop;
+  });
   // الاستوديو له مشغّله: معاينة القائمة تتوقف حين يُفتح، من الزر أو وحده
   useEffect(() => {
     if (studio) stopPlayer.current();
@@ -216,7 +220,7 @@ export function TopicPanel(props: {
       <button
         type="button"
         className="btn btn-sm btn-ghost topic-play"
-        aria-label={player.playing === key ? t.svPause : t.svPlay}
+        aria-label={`${player.playing === key ? t.svPause : t.svPlay} ${formatTimecode(range[0])}–${formatTimecode(range[1])}`}
         title={player.playing === key ? t.svPause : t.svPlay}
         onClick={() => player.toggle(key, range, o.tight)}
       >
@@ -361,7 +365,14 @@ export function TopicPanel(props: {
                     return (
                       <li key={k}>
                         <label>
-                          {props.onExport && <input type="checkbox" checked={picked.has(key)} onChange={() => toggle(key)} />}
+                          {props.onExport && (
+                            <input
+                              type="checkbox"
+                              checked={picked.has(key)}
+                              onChange={() => toggle(key)}
+                              aria-label={`${titleOf(i)} · ${t.topicPart(k + 1)}`}
+                            />
+                          )}
                           <span>{t.topicPart(k + 1)}</span>
                         </label>
                         {playButton(key, pr)}

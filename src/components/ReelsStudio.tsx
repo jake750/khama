@@ -1,4 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { stopRangePlayers } from "./SilenceView";
 import {
   memo,
   useCallback,
@@ -593,6 +594,10 @@ export function ReelsStudio(props: StudioProps) {
     // وEsc مع وقفة مختارة يلغي اختيارها أولًا
     if (e.key === "Escape") {
       if (e.defaultPrevented) return;
+      if (keys.current?.open) {
+        keys.current.open = false;
+        return keys.current.querySelector("summary")?.focus();
+      }
       return void (selPause != null ? setSelPause(null) : props.onClose());
     }
     const el = e.target as HTMLElement | null;
@@ -801,9 +806,12 @@ export function ReelsStudio(props: StudioProps) {
   );
 
   const card = useRef<HTMLDivElement>(null);
+  const keys = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     card.current?.focus();
+    // معاينة مقطع من بطاقة أخرى تتوقف وتختفي: الاستوديو له مشغّله
+    stopRangePlayers();
     const down = (e: KeyboardEvent) => act.current.onKey(e);
     // المسافة تنقر الزر المركَّز عند رفعها: نمنعها ما دامت للتشغيل
     // ومربعات الاختيار مثل الأزرار: المسافة تشغّل ولا تُلغي «ضمن التصدير» أو «أبقِ» بصمت
@@ -871,9 +879,23 @@ export function ReelsStudio(props: StudioProps) {
         <Icon name="film" size={18} />
         <h2 dir="auto">{props.title}</h2>
         <span className="faint">{t.studioSummary(topics.length, props.packCount)}</span>
-        <span className="st-keys faint" title={t.studioKeysHint}>
-          <Icon name="help" size={14} /> {t.studioKeys}
-        </span>
+        {/* قائمة الاختصارات تُفتح بالنقر أو Enter، لا بالمرور وحده (يصلها لوح المفاتيح واللمس) */}
+        <details
+          className="st-keys"
+          ref={keys}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false;
+          }}
+        >
+          <summary className="faint" title={t.studioKeys}>
+            <Icon name="help" size={14} /> <span>{t.studioKeys}</span>
+          </summary>
+          <ul className="st-keys-list more-menu-list">
+            {t.studioKeysHint.split(" · ").map((k) => (
+              <li key={k}>{k}</li>
+            ))}
+          </ul>
+        </details>
         <button type="button" className="icon-btn" aria-label={t.studioClose} title={t.studioClose} onClick={props.onClose}>
           <Icon name="x" size={18} />
         </button>

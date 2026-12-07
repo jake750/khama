@@ -117,6 +117,10 @@ export function SceneExport(props: { path: string; changes: Range[]; range: Rang
   return <EditorExport actions={actions} />;
 }
 
+/** كل مشغّلات المدى المركّبة: يُشغَّل واحد في كل مرة، وفتح الاستوديو يوقفها كلها (لا صوتان، ولا مشغّل فوقه) */
+const rangePlayers = new Set<{ stop: () => void }>();
+export const stopRangePlayers = (except?: object) => rangePlayers.forEach((p) => p !== except && p.stop());
+
 /** مقطع يُشغَّل: مداه، وهل يقفز فوق الصمت المحذوف */
 interface RangeClip {
   range: Range;
@@ -141,6 +145,17 @@ export function useRangePlayer(path: string | null | undefined, cuts: Range[]) {
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [key, setKey] = useState<string | null>(null);
+  const self = useRef({ stop: () => {} });
+  useEffect(() => {
+    const me = self.current;
+    me.stop = () => {
+      media.current?.pause();
+      want.current = null;
+      setKey(null);
+    };
+    rangePlayers.add(me);
+    return () => void rangePlayers.delete(me);
+  }, []);
   const [playing, setPlaying] = useState(false);
   const [hasVideo, setHasVideo] = useState(false);
 
@@ -169,6 +184,7 @@ export function useRangePlayer(path: string | null | undefined, cuts: Range[]) {
       el.pause();
       return;
     }
+    stopRangePlayers(self.current);
     const c = { range, skip };
     cur.current = c;
     setKey(k);
@@ -185,11 +201,7 @@ export function useRangePlayer(path: string | null | undefined, cuts: Range[]) {
     cancelAnimationFrame(raf.current);
   };
   /** يوقف التشغيل ويخفي المشغّل (فتح الاستوديو: لا صوتان معًا، ولا مشغّل لا يُصل إلى زر إغلاقه تحته) */
-  const stop = () => {
-    media.current?.pause();
-    want.current = null;
-    setKey(null);
-  };
+  const stop = () => self.current.stop();
   const element =
     src && !failed
       ? createPortal(
@@ -317,17 +329,23 @@ export function SilenceView(props: {
       el.removeEventListener("ended", stop);
     };
   }, [src]);
+  // قفزة طُلبت قبل أن يُحمَّل الملف: تنفَّذ حين تُعرف مدته، لا بعد مهلة ثابتة قد تسبق الإذن بالملف فيضيع أول «شغّل»
+  const pending = useRef<{ sec: number; play: boolean } | null>(null);
   const seek = (sec: number, andPlay = true) => {
     load();
     setNow(sec);
-    const go = () => {
-      const el = media.current;
-      if (!el) return;
+    const el = media.current;
+    if (el?.readyState) {
       el.currentTime = sec;
       if (andPlay) el.play().catch(() => {});
-    };
-    if (media.current?.readyState) go();
-    else setTimeout(go, 150);
+    } else pending.current = { sec, play: andPlay };
+  };
+  const onLoaded = (e: { currentTarget: HTMLMediaElement }) => {
+    const p = pending.current;
+    pending.current = null;
+    if (!p) return;
+    e.currentTarget.currentTime = p.sec;
+    if (p.play) e.currentTarget.play().catch(() => {});
   };
 
   // ===== خط الزمن =====
@@ -486,9 +504,9 @@ export function SilenceView(props: {
         <div className="sv-player">
           {src &&
             (props.video ? (
-              <video ref={media} src={src} preload="metadata" playsInline className="sv-video" />
+              <video ref={media} src={src} preload="metadata" playsInline className="sv-video" onLoadedMetadata={onLoaded} />
             ) : (
-              <audio ref={media} src={src} preload="metadata" />
+              <audio ref={media} src={src} preload="metadata" onLoadedMetadata={onLoaded} />
             ))}
           <div className="sv-controls">
             <button

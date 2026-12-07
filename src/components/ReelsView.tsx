@@ -1,3 +1,5 @@
+import { Announce } from "./Announce";
+import { maxAbove, minBelow, REEL_MAX, REEL_MIN } from "../reels";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type Settings } from "../api";
@@ -96,10 +98,6 @@ export interface ReelsProject {
   topics: number;
   fit: number;
 }
-
-/** خيارات مدة الريل (ث) */
-const REEL_MIN = [5, 10, 15, 20, 30, 45, 60];
-const REEL_MAX = [30, 45, 60, 90, 120, 180];
 
 export const ReelsView = memoView(function ReelsView(props: {
   project?: ReelsProject | null;
@@ -349,7 +347,7 @@ export const ReelsView = memoView(function ReelsView(props: {
           {file ? (
             <div className="url-field reels-file">
               <Icon name="film" size={20} />
-              <span className="reels-file-name" title={file}>
+              <span className="reels-file-name" dir="auto" title={file}>
                 {baseName(file)}
               </span>
               <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsClear}>
@@ -402,7 +400,7 @@ export const ReelsView = memoView(function ReelsView(props: {
             <span className="faint reels-drop">{t.reelsDrop}</span>
           </div>
           {autoPasted && autoPasted === text.trim() && (
-            <div className="url-note clip-note" role="status">
+            <div className="url-note clip-note">
               <Icon name="paste" size={16} /> <span className="grow">{t.pastedFromClipboard}</span>
               <button className="btn btn-sm btn-ghost" onClick={clear}>
                 <Icon name="x" size={14} /> {t.removePasted}
@@ -410,10 +408,15 @@ export const ReelsView = memoView(function ReelsView(props: {
             </div>
           )}
           {started && !source && !project && (
-            <div className="url-note" role="status">
+            <div className="url-note">
               <Icon name="check" size={16} /> <span className="grow">{t.reelsStarted(started)}</span>
             </div>
           )}
+          <Announce
+            text={
+              autoPasted && autoPasted === text.trim() ? t.pastedFromClipboard : started && !source && !project && t.reelsStarted(started)
+            }
+          />
         </div>
 
         {preview.status === "loading" && (
@@ -453,15 +456,13 @@ export const ReelsView = memoView(function ReelsView(props: {
               label={`${t.reelLength} · ${t.reelMin}`}
               value={opts.reelMin}
               // الأقصر فوق الأطول كان يجعل كل موضوع «لا يصلح» بلا تقسيم ممكن: الآخر يتبعه
-              onChange={(v) => set({ reelMin: v, ...(v >= opts.reelMax ? { reelMax: REEL_MAX.find((x) => x > v) ?? v * 2 } : {}) })}
+              onChange={(v) => set({ reelMin: v, reelMax: maxAbove(v, opts.reelMax) })}
               options={REEL_MIN.map((v) => ({ value: v, label: t.secs(v) }))}
             />
             <Pick
               label={`${t.reelLength} · ${t.reelMax}`}
               value={opts.reelMax}
-              onChange={(v) =>
-                set({ reelMax: v, ...(v <= opts.reelMin ? { reelMin: [...REEL_MIN].reverse().find((x) => x < v) ?? 5 } : {}) })
-              }
+              onChange={(v) => set({ reelMax: v, reelMin: minBelow(v, opts.reelMin) })}
               options={REEL_MAX.map((v) => ({ value: v, label: t.secs(v) }))}
             />
           </div>

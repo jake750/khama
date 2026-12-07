@@ -1,3 +1,4 @@
+import { Announce } from "./Announce";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import type { Toast } from "../toast";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -38,7 +39,12 @@ import { StemsRow } from "./download/StemsRow";
 
 const QUALITIES = ["best", "2160", "1440", "1080", "720", "480"] as const;
 
-type ProbeState = { status: "idle" } | { status: "loading" } | { status: "ok"; info: ProbeInfo } | { status: "error"; error: AppError };
+// النتيجة تحمل رابطها: في نصف الثانية قبل معاينة رابط جديد تبقى نتيجة القديم، ولا تُستعمل له (Enter يبدأ القديم)
+type ProbeState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ok"; url: string; info: ProbeInfo }
+  | { status: "error"; url: string; error: AppError };
 
 /**
  * ما يجب أن يبقى عند الانتقال لتبويب آخر والعودة (الشاشة تُبنى من جديد).
@@ -160,7 +166,7 @@ export const DownloadView = memoView(function DownloadView(props: {
       setSelected(new Set(info.entries?.map((_, i) => i) ?? []));
       setPicked(new Set());
       setEntryClips(new Map());
-      setProbe({ status: "ok", info });
+      setProbe({ status: "ok", url: clean, info });
       return;
     }
     const timer = setTimeout(async () => {
@@ -172,10 +178,10 @@ export const DownloadView = memoView(function DownloadView(props: {
           setSelected(new Set(info.entries?.map((_, i) => i) ?? []));
           setPicked(new Set());
           setEntryClips(new Map());
-          setProbe({ status: "ok", info });
+          setProbe({ status: "ok", url: clean, info });
         }
       } catch (e) {
-        if (token === probeToken.current) setProbe({ status: "error", error: asAppError(e) });
+        if (token === probeToken.current) setProbe({ status: "error", url: clean, error: asAppError(e) });
       }
     }, 500);
     return () => clearTimeout(timer);
@@ -278,7 +284,9 @@ export const DownloadView = memoView(function DownloadView(props: {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const info = probe.status === "ok" && !multiLinks ? probe.info : null;
+  // نتيجة رابط غير الذي في الحقل الآن كأنها لم تكن
+  const shown: ProbeState = "url" in probe && probe.url !== singleUrl(url) ? { status: "idle" } : probe;
+  const info = shown.status === "ok" && !multiLinks ? shown.info : null;
   const entries = info?.entries ?? null;
   const maxHeight = info?.heights[0];
   const duration = info && !entries && !info.isLive && info.duration ? info.duration : null;
@@ -474,6 +482,15 @@ export const DownloadView = memoView(function DownloadView(props: {
 
   return (
     <div className="card download-card">
+      <Announce
+        text={
+          clipSuggest
+            ? t.clipboardBanner
+            : autoPasted && autoPasted === singleUrl(url) && !startedUrl
+              ? t.pastedFromClipboard
+              : probe.status === "loading" && !multiLinks && t.probeReading
+        }
+      />
       <div className="hero motif" ref={heroRef}>
         <div className="card-head">
           <h2>{t.pasteTitle}</h2>
@@ -481,7 +498,7 @@ export const DownloadView = memoView(function DownloadView(props: {
         </div>
 
         {clipSuggest && (
-          <div className="clip-banner" role="status">
+          <div className="clip-banner">
             <Icon name="link" size={16} />
             <span className="clip-banner-text">
               <b>{t.clipboardBanner}</b>
@@ -503,7 +520,7 @@ export const DownloadView = memoView(function DownloadView(props: {
           </div>
         )}
 
-        <div className={`url-field ${probe.status === "error" || startError ? "has-error" : ""}`}>
+        <div className={`url-field ${shown.status === "error" || startError ? "has-error" : ""}`}>
           <Icon name="link" size={20} />
           <input
             ref={input}
@@ -516,7 +533,7 @@ export const DownloadView = memoView(function DownloadView(props: {
             autoCorrect="off"
             inputMode="url"
             enterKeyHint="go"
-            aria-invalid={probe.status === "error" || !!startError || undefined}
+            aria-invalid={shown.status === "error" || !!startError || undefined}
             autoFocus={!isMobile}
             onChange={(e) => {
               setUrl(e.target.value);
@@ -524,7 +541,7 @@ export const DownloadView = memoView(function DownloadView(props: {
             }}
             // Enter يبدأ فقط بعد اكتمال المعاينة: لا تنزيل بخيارات لم يرها المستخدم بعد (U-1)
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.ctrlKey && (multiLinks || probe.status === "ok")) start();
+              if (e.key === "Enter" && !e.ctrlKey && (multiLinks || shown.status === "ok")) start();
               // Esc يمسح الرابط (R2-48)
               else if (e.key === "Escape" && url) {
                 e.preventDefault();
@@ -550,7 +567,7 @@ export const DownloadView = memoView(function DownloadView(props: {
           )}
         </div>
         {autoPasted && autoPasted === singleUrl(url) && !startedUrl && (
-          <div className="url-note clip-note" role="status">
+          <div className="url-note clip-note">
             <Icon name="paste" size={16} /> <span className="grow">{t.pastedFromClipboard}</span>
             <button
               className="btn btn-sm btn-ghost"
@@ -573,7 +590,7 @@ export const DownloadView = memoView(function DownloadView(props: {
         )}
       </div>
 
-      {probe.status === "error" && !multiLinks && <ErrorBox error={probe.error} inline onFix={fix} onCookies={useBrowserCookies} />}
+      {shown.status === "error" && !multiLinks && <ErrorBox error={shown.error} inline onFix={fix} onCookies={useBrowserCookies} />}
       {startError && <ErrorBox error={startError} inline onFix={fix} onCookies={useBrowserCookies} />}
       {before && !multiLinks && (
         <div className="alert info already">
@@ -655,7 +672,7 @@ export const DownloadView = memoView(function DownloadView(props: {
               <span className="skeleton skeleton-tag" />
             </div>
             {/* نص صريح وعدّاد بدل هيكل رمادي فقط (U-77)، وإلغاء لمعاينة عالقة (U-78) */}
-            <div className="faint probe-wait" role="status">
+            <div className="faint probe-wait">
               {t.probeReading}
               {probeSecs >= 3 && <span className="ltr-num"> {t.probeSecs(probeSecs)}</span>}
             </div>
