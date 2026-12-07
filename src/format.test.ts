@@ -6,6 +6,7 @@ import {
   timeTicks,
   extractUrls,
   formatBytes,
+  ltrRun,
   formatDuration,
   formatEta,
   formatTimecode,
@@ -115,8 +116,8 @@ describe("isHttpUrl (T-70)", () => {
 describe("formatBytes (T-69)", () => {
   const t = dictionaries.en;
   it("وحدات 1024 مثل مستكشف Windows", () => {
-    expect(formatBytes(t, 1024)).toBe(`1 ${t.bytes[1]}`);
-    expect(formatBytes(t, 1536 * 1024)).toBe(`1.5 ${t.bytes[2]}`);
+    expect(formatBytes(t, 1024)).toBe(ltrRun(`1 ${t.bytes[1]}`));
+    expect(formatBytes(t, 1536 * 1024)).toBe(ltrRun(`1.5 ${t.bytes[2]}`));
     expect(formatBytes(t, null)).toBe("");
   });
 });
@@ -134,8 +135,8 @@ describe("youtubeChapters (U-60)", () => {
 describe("formatBytes / formatEta at unit edges (R2-61, R2-62)", () => {
   const t = dictionaries.en;
   it("rolls 1023.7 KB over to MB", () => {
-    expect(formatBytes(t, 1023.7 * 1024)).toBe(`1.0 ${t.bytes[2]}`);
-    expect(formatBytes(t, 1023.4 * 1024)).toBe(`1023 ${t.bytes[1]}`);
+    expect(formatBytes(t, 1023.7 * 1024)).toBe(ltrRun(`1.0 ${t.bytes[2]}`));
+    expect(formatBytes(t, 1023.4 * 1024)).toBe(ltrRun(`1023 ${t.bytes[1]}`));
   });
   it("never says 60 seconds or 60 minutes", () => {
     expect(formatEta(t, 59.6)).toBe(t.minLeft(1));

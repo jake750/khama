@@ -2015,6 +2015,9 @@ details.extras .schedule-row {
   display: grid;
   color: var(--text);
 }
+.reels-pointer .faint {
+  color: var(--text-dim);
+}
 
 /* ============ قائمة العمليات المشتركة: قسم التبويب، أو الكل ============ */
 .jobs-header {

@@ -19,7 +19,7 @@ import { estimateSize, presetById, presetFits, PRESETS, suggestPreset, suggestRe
 import { ErrorBox } from "./ErrorBox";
 import { Hint, splitHint } from "./Hint";
 import { Icon, type IconName } from "./Icon";
-import { AnimatedList, SlideSwitch } from "../motion";
+import { AnimatedList, reducedMotion, SlideSwitch } from "../motion";
 import { Segmented, Toggle } from "./Segmented";
 import { LineWords } from "./LineWords";
 import { REELS_PACK } from "../studio";
@@ -897,7 +897,7 @@ export const ConvertView = memoView(function ConvertView(props: {
       const el =
         (!e.id.startsWith("opt:") && document.querySelector<HTMLElement>(`.cat-body [data-preset="${e.id}"]`)) ||
         document.querySelector<HTMLElement>(".cat-body");
-      el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      el?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
       // التركيز يتبع الاختيار: نتيجة البحث اختفت، فلا يسقط تركيز لوحة المفاتيح إلى الصفحة
       if (el && !el.matches("button:disabled")) {
         if (!el.matches("button")) el.tabIndex = -1;
@@ -1429,7 +1429,7 @@ export const ConvertView = memoView(function ConvertView(props: {
                             onChange={(v) => set({ silenceDb: v })}
                             options={[
                               { value: null, label: t.silenceAuto },
-                              ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `${v} dB` })),
+                              ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `\u200E\u2212${-v} dB` })),
                             ]}
                           />
                           <Pick

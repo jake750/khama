@@ -14,8 +14,14 @@ export function formatBytes(t: Dict, n?: number | null): string {
     n /= 1024;
     i++;
   }
-  return `${n.toFixed(digits(i))} ${t.bytes[i]}`;
+  return ltrRun(`${n.toFixed(digits(i))} ${t.bytes[i]}`);
 }
+
+/**
+ * رقم بوحدة لاتينية («175.5 MB») يبقى كتلة من اليسار إلى اليمين داخل جملة عربية أو قائمة
+ * منسدلة، فلا يُعرض «MB 175.5» (D-8). علامتا عزل غير مرئيتين (LRI…PDI) تعملان حيث لا يصل CSS
+ */
+export const ltrRun = (s: string) => `\u2066${s}\u2069`;
 
 export function formatSpeed(t: Dict, bps?: number | null): string {
   const b = formatBytes(t, bps);
