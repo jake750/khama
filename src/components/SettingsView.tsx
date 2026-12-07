@@ -293,7 +293,7 @@ export const SettingsView = memoView(function SettingsView(props: {
           )}
           {/* التحديثات هنا لا في «الخلفية»: يبحث عنها المستخدم في «حول» */}
           {!props.updateVersion && props.onInstallUpdate && (
-            <div className="setting-row update-row">
+            <div className="setting-row">
               <div className="min-w-0">
                 <div>{t.updatesTitle}</div>
                 <div className={`faint${props.updateStatus === "failed" ? " danger-text" : ""}`} role="status">
@@ -308,7 +308,12 @@ export const SettingsView = memoView(function SettingsView(props: {
                           : t.updatesManual}
                 </div>
               </div>
-              <button className="btn" onClick={props.onInstallUpdate} disabled={props.updateStatus === "checking"}>
+              {/* aria-disabled لا disabled: الزر المعطّل يُسقط تركيز لوحة المفاتيح إلى الصفحة */}
+              <button
+                className="btn"
+                aria-disabled={props.updateStatus === "checking"}
+                onClick={() => props.updateStatus !== "checking" && props.onInstallUpdate?.()}
+              >
                 <Icon name="retry" size={16} /> {t.updatesCheckNow}
               </button>
             </div>

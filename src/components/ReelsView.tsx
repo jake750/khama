@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type Settings } from "../api";
-import { clipboardLinks, useClipboardLink } from "../clipboardLink";
+import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
 import { extractUrls, formatDuration, isHttpUrl } from "../format";
 import { useI18n } from "../i18n";
 import { MEDIA_EXTENSIONS } from "../mediaExt";
@@ -209,14 +209,27 @@ export const ReelsView = memoView(function ReelsView(props: {
   const playlist = preview.status === "playlist";
   const canStart = !!source && !starting && !playlist;
 
+  // يعود التركيز إلى حقل الرابط بعد «مسح» أو «ابدأ»: الحقل لا يُرسم وشريحة الملف ظاهرة، فيُركَّز بعد الرسم
+  const focusInput = useRef(false);
+  useEffect(() => {
+    if (!focusInput.current || file) return;
+    focusInput.current = false;
+    input.current?.focus();
+  });
+  /** ما بدأ أو مُسح لا يعود من الحافظة عند الرجوع إلى النافذة (ولو لصقه المستخدم بنفسه) */
+  const markSeen = () => {
+    if (url) takeAutoLink(url);
+  };
+
   const clear = () => {
+    markSeen();
     setText("");
     setFile(null);
     setRange(null);
     setAutoPasted(null);
     setError(null);
     known.current = null;
-    input.current?.focus();
+    focusInput.current = true;
   };
   async function paste() {
     const found = await clipboardLinks();
@@ -244,6 +257,8 @@ export const ReelsView = memoView(function ReelsView(props: {
     const thumbnail = preview.status === "ok" ? preview.thumb : known.current?.thumbnail;
     try {
       await props.onStart({ source, title, thumbnail, range, opts });
+      markSeen();
+      focusInput.current = true;
       setStarted(title);
       setText("");
       setFile(null);
@@ -266,10 +281,23 @@ export const ReelsView = memoView(function ReelsView(props: {
 
   const project = props.project;
   const pct = project?.percent;
+  // ما يُقرأ لقارئ الشاشة: الحالة حين تتغيّر لا كل نسبة (منطقة حيّة ثابتة، فيُعلن تبدّل نصّها)
+  const projectStatus = !project
+    ? ""
+    : project.active
+      ? t.reelsProjectRunning
+      : project.failed
+        ? t.reelsProjectFailed
+        : project.topics
+          ? t.studioSummary(project.topics, project.fit)
+          : t.reelsProjectNone;
   return (
     <>
+      <span className="sr-only" role="status">
+        {projectStatus}
+      </span>
       {project && (
-        <div className={`card reels-project${project.active ? " active" : ""}`} aria-live="polite">
+        <div className={`card reels-project${project.active ? " active" : ""}`}>
           {project.thumbnail ? <img className="reels-thumb" src={project.thumbnail} alt="" /> : <span className="reels-thumb" />}
           <div className="reels-project-text">
             <b dir="auto">{project.title}</b>
@@ -295,7 +323,11 @@ export const ReelsView = memoView(function ReelsView(props: {
               <span className="faint">{t.reelsProjectNone}</span>
             )}
           </div>
-          {project.active && pct != null && <span className="spec reels-project-pct">{pct.toFixed(1)}%</span>}
+          {project.active && pct != null && (
+            <span className="spec reels-project-pct" aria-hidden="true">
+              {pct.toFixed(1)}%
+            </span>
+          )}
           {!project.active && project.topics > 0 && props.onOpenStudio && (
             <button className="btn btn-primary" onClick={props.onOpenStudio}>
               <Icon name="film" size={16} /> {t.studioOpen}
@@ -495,7 +527,13 @@ export const ReelsView = memoView(function ReelsView(props: {
         <div className="action-row reels-action">
           <span className="faint reels-note">{source?.kind === "url" ? t.reelsUrlNote : t.reelsFileNote}</span>
           <span className="spacer" />
-          <button className="btn btn-primary btn-lg" data-primary disabled={!canStart} onClick={() => void start()}>
+          <button
+            className="btn btn-primary btn-lg"
+            data-primary
+            disabled={!source || playlist}
+            aria-disabled={starting}
+            onClick={() => void start()}
+          >
             <Icon name="scissors" /> {starting ? t.reelsStarting : t.reelsStart}
           </button>
         </div>

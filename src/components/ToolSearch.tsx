@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 import { Icon, type IconName } from "./Icon";
 
@@ -51,48 +51,93 @@ export function ToolSearch<C extends string>(props: {
   onPick: (e: ToolEntry<C>) => void;
 }) {
   const { t } = useI18n();
+  const listId = useId();
   const [q, setQ] = useState("");
+  // القائمة تُغلق حين يخرج التركيز من البحث أو بـEsc، وتعود بالكتابة أو التركيز
+  const [open, setOpen] = useState(false);
+  // النتيجة المحدّدة بالأسهم (Enter يختارها)، والأولى افتراضيًا
+  const [hi, setHi] = useState(0);
   const found = useMemo(() => searchTools(props.entries, q), [props.entries, q]);
+  const shown = open && !!q.trim();
+  const active = shown && found.length ? Math.min(hi, found.length - 1) : -1;
   const pick = (e: ToolEntry<C>) => {
     setQ("");
+    setOpen(false);
     props.onPick(e);
   };
   return (
-    <div className="tool-search">
+    <div
+      className="tool-search"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
       <div className="tool-search-field">
         <Icon name="search" size={16} />
         <input
           className="input"
           type="search"
+          role="combobox"
+          aria-expanded={shown}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           value={q}
           placeholder={t.toolSearch}
           aria-label={t.toolSearch}
-          onChange={(e) => setQ(e.target.value)}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setHi(0);
+            setOpen(true);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && found[0]) {
+            if ((e.key === "ArrowDown" || e.key === "ArrowUp") && found.length) {
               e.preventDefault();
-              pick(found[0]);
-            } else if (e.key === "Escape" && q) {
+              setOpen(true);
+              const n = found.length;
+              setHi((h) => (Math.min(h, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+            } else if (e.key === "Enter" && active >= 0) {
               e.preventDefault();
-              setQ("");
+              pick(found[active]);
+            } else if (e.key === "Escape" && (shown || q)) {
+              // Esc الأولى تغلق القائمة، والثانية تمسح البحث (ولا تصل إلى ما تحته)
+              e.preventDefault();
+              e.stopPropagation();
+              if (shown) setOpen(false);
+              else setQ("");
             }
           }}
         />
       </div>
-      {q.trim() && (
-        <ul className="tool-results" role="list">
+      {/* عدد النتائج لقارئ الشاشة: المنطقة الحيّة ثابتة ونصها يتبدّل */}
+      <span className="sr-only" role="status">
+        {shown ? (found.length ? t.toolSearchCount(found.length) : t.toolSearchNone) : ""}
+      </span>
+      {shown && (
+        <ul className="tool-results" id={listId} role="listbox" aria-label={t.toolSearch}>
           {found.length ? (
-            found.map((e) => (
-              <li key={`${e.cat}:${e.id}`}>
-                <button type="button" onClick={() => pick(e)}>
-                  <Icon name={props.catIcon(e.cat)} size={16} />
-                  <b dir="auto">{e.label}</b>
-                  <span className="faint">{props.catLabel(e.cat)}</span>
-                </button>
+            found.map((e, i) => (
+              <li
+                key={`${e.cat}:${e.id}`}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className={i === active ? "active" : undefined}
+                // الفأرة لا تأخذ التركيز من الحقل، وإلا أغلقت القائمة قبل النقر
+                onMouseDown={(ev) => ev.preventDefault()}
+                onMouseEnter={() => setHi(i)}
+                onClick={() => pick(e)}
+              >
+                <Icon name={props.catIcon(e.cat)} size={16} />
+                <b dir="auto">{e.label}</b>
+                <span className="faint">{props.catLabel(e.cat)}</span>
               </li>
             ))
           ) : (
-            <li className="faint tool-none">{t.toolSearchNone}</li>
+            <li className="faint tool-none" aria-disabled="true">
+              {t.toolSearchNone}
+            </li>
           )}
         </ul>
       )}

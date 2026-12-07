@@ -138,6 +138,8 @@ const history: HistoryEntry[] = [
 function emit(event: string, payload: unknown) {
   for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, payload });
 }
+// للاختبار من المتصفح: حدث عملية بيد الاختبار (إلغاء أو انتهاء)
+(globalThis as { __mockEmit?: typeof emit }).__mockEmit = emit;
 
 /** ما سيُكتب في السجلّ عند انتهاء العملية (يكتبه Rust في التطبيق) */
 type Pending = { title: string; meta: string; thumbnail?: string | null; url: string; kind: string };

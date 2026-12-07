@@ -5,7 +5,7 @@ import type { IconName } from "./components/Icon";
 import type { ArtName } from "./components/GuideArt";
 import type { Lang } from "./i18n";
 
-export type GuideTab = "download" | "convert" | "history" | "settings";
+export type GuideTab = "download" | "reels" | "convert" | "history" | "settings";
 export type GuideGroup = "download" | "convert" | "organize" | "fix";
 
 type Text = { title: string; what: string; when: string; steps: string[] };
@@ -491,16 +491,16 @@ export const GUIDE: GuideEntry[] = [
     group: "convert",
     icon: "layers",
     art: "detect",
-    go: { tab: "convert" },
+    go: { tab: "reels" },
     text: {
       en: {
         title: "Turn a long talk into Reels",
         what: "Khama reads the speech (subtitles first, otherwise it transcribes on your device), splits it into topics with their times, and marks which ones stand alone as a Reel.",
         when: "A lecture, podcast or interview you want to cut into short clips.",
         steps: [
-          "Add the file, or paste a link and press “Analyze video” to skip downloading the whole thing.",
-          "In “Analyze and extract” pick “Find topics (for Reels)”, then “Find topics”.",
-          "Press ▶ on a topic to watch it. Nudge its start and end by half a second, and rename it: the title becomes the file name.",
+          "Open the Reels tab and paste a link or choose a file. From Download, “Reels clips” sends the link here without downloading it all.",
+          "Pick the Reel length, and “Export the Reels package when the analysis ends” for finished clips with subtitles, then press “Find the clips”.",
+          "When the analysis ends the studio opens: press ▶ on a topic to watch it, nudge its start and end, and rename it: the title becomes the file name.",
           "“Select what fits”, then export the clips, or “Export a timeline” / “Export markers” to finish it in your editor.",
         ],
       },
@@ -509,9 +509,9 @@ export const GUIDE: GuideEntry[] = [
         what: "تقرأ خامة الكلام (من الترجمة أولًا، وإلا تفرّغه على جهازك)، وتقسّمه إلى مواضيع بأوقاتها، وتحدّد ما يصلح منها ريلًا وحده.",
         when: "محاضرة أو بودكاست أو مقابلة تريد تقطيعها إلى مقاطع قصيرة.",
         steps: [
-          "أضف الملف، أو الصق رابطًا واضغط «حلّل الفيديو» فلا تنزّله كله.",
-          "من «التحليل والاستخراج» اختر «استخراج المواضيع (للريلز)»، ثم «استخرج المواضيع».",
-          "اضغط ▶ على موضوع لتشاهده. قدّم بدايته ونهايته أو أخّرهما بنصف ثانية، وغيّر عنوانه: العنوان يصير اسم الملف.",
+          "افتح قسم الريلز والصق رابطًا أو اختر ملفًا. ومن التنزيل يرسل زر «مقاطع ريلز» الرابط إلى هنا فلا تنزّله كله.",
+          "اختر مدة الريل، و«صدّر باقة الريلز حين ينتهي التحليل» لمقاطع جاهزة بترجمتها، ثم اضغط «استخرج المقاطع».",
+          "حين ينتهي التحليل يُفتح الاستوديو: اضغط ▶ على موضوع لتشاهده، قدّم بدايته ونهايته أو أخّرهما، وغيّر عنوانه: العنوان يصير اسم الملف.",
           "«حدّد ما يصلح»، ثم صدّر المقاطع، أو «صدّر تايم لاين» و«صدّر العلامات» لتكمل في برنامج المونتاج.",
         ],
       },

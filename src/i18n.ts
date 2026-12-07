@@ -152,7 +152,6 @@ const en = {
   stemsPickHint: (n: number, total: number, action: string) => `Tap “${action}” next to the items you want — ${n} of ${total} chosen.`,
 
   // ---- قائمة التنزيلات ----
-  jobsTitle: "Downloads",
   clearFinished: "Clear done, failed and canceled",
   jobsEmpty: "Your downloads will show up here.",
   stStarting: "Reading the link…",
@@ -261,6 +260,8 @@ const en = {
   appUpdateTitle: "A new version of Khama is out",
   appUpdateBody: (v: string, cur: string) => `Khama ${v} is ready to install. You have ${cur}.`,
   appUpdateNotes: "What's new",
+  appUpdateJobsRunning:
+    "Downloads or conversions are still running: installing now stops them. Choose Later and the update waits until they finish.",
   appUpdateNow: "Update",
   appUpdateLater: "Later",
   appUpdateDownloading: "Downloading the update…",
@@ -520,7 +521,7 @@ const en = {
   keepInBackground: "Keep going in the background",
   shortcutsTitle: "Keyboard shortcuts",
   shortcutList: [
-    ["Ctrl+1 … 5", "Switch tabs: Download, Convert, History, Settings, Guide"],
+    ["Ctrl+1 … 6", "Switch tabs: Download, Reels, Convert, History, Settings, Guide"],
     ["Ctrl+,", "Settings"],
     ["F1", "Guide"],
     ["Ctrl+V", "Paste a link (outside text fields)"],
@@ -684,10 +685,10 @@ const en = {
   updatesChecking: "Looking for a new version…",
   updatesLatest: "You have the latest version.",
   updatesFailed: "Couldn't reach GitHub. Check your connection and try again.",
-  updatesAuto: "Khama looks for a new version each time it opens.",
+  updatesAuto: "Khama looks for a new version each time it opens, and every 12 hours.",
   updatesManual: "Automatic checks are off: press Check now.",
   checkUpdatesHint:
-    "Asks GitHub (api.github.com) once per launch, which shows GitHub your IP address. Turn it off to check by hand from the releases page.",
+    "Asks GitHub (api.github.com) at each launch and every 12 hours, which shows GitHub your IP address. Turned off, Khama only looks when you press Check now.",
   watchClipboardHint:
     "While Khama runs it checks the clipboard about once a second and only keeps a link if it finds one. Nothing is saved or sent anywhere.",
   projectsIntro:
@@ -754,6 +755,10 @@ const en = {
       "Download",
       "One press downloads everything: a single video, the parts you picked, or a whole playlist. Progress shows in the list below.",
     ],
+    reels: [
+      "Reels",
+      "Paste a link or pick a video: Khama finds the topics that fit a Reel, opens them in the studio on a timeline, and exports each clip without silences, with subtitles.",
+    ],
     convert: [
       "Convert",
       "Your own files: formats for editing and publishing, audio, merging, trimming, and finding scene cuts or silences.",
@@ -777,10 +782,10 @@ const en = {
     editorContainer: "MKV/WebM file. Premiere can't import it; convert it for editing.",
     pcmInMp4: "PCM audio inside MP4 isn't standard. Premiere and Resolve often refuse it; use MOV.",
   } as Record<string, string>,
-  convertJobsTitle: "Conversions",
   tabReels: "Reels",
   toolSearch: "Find a tool: remove music, speed, subtitles…",
   toolSearchNone: "No tool by that name",
+  toolSearchCount: (n: number) => (n === 1 ? "1 tool found" : `${n} tools found`),
   reelsPointer: "Reels from one video?",
   reelsPointerText: "The Reels tab does it in one step, with the studio and the package.",
   reelsProjectRunning: "Finding the topics. The studio opens here when it's done.",
@@ -808,7 +813,7 @@ const en = {
   reelsPlaylist: "This is a playlist. Pick one video from it on the Download tab, then use Reels clips.",
   reelsAdvanced: "Pauses and timing",
   reelsUrlNote: "The video isn't downloaded: its captions or audio are enough. Exporting a clip downloads only its part.",
-  reelsFileNote: "One video at a time. To split several files, use Convert → Analysis.",
+  reelsFileNote: "One video at a time. To split several files, use Convert → Analyze and extract.",
   reelsStart: "Find the clips",
   reelsStarting: "Starting…",
   reelsStarted: (title: string) => `Started: ${title}. Follow it in the list below.`,
@@ -1247,7 +1252,6 @@ const ar: Dict = {
   stemsAllHint: (n) => `تُطبَّق على كل العناصر المحدَّدة (${n}).`,
   stemsPickHint: (n, total, action) => `اضغط «${action}» بجانب العناصر التي تريدها. اخترت ${n} من ${total}.`,
 
-  jobsTitle: "التنزيلات",
   clearFinished: "مسح المكتملة والفاشلة والملغاة",
   jobsEmpty: "ستظهر تنزيلاتك هنا.",
   stStarting: "قراءة الرابط…",
@@ -1354,6 +1358,7 @@ const ar: Dict = {
   appUpdateTitle: "صدرت نسخة جديدة من خامة",
   appUpdateBody: (v: string, cur: string) => `النسخة ${v} جاهزة للتثبيت، ونسختك الحالية ${cur}.`,
   appUpdateNotes: "الجديد",
+  appUpdateJobsRunning: "ما زالت تنزيلات أو تحويلات تعمل، والتثبيت الآن يوقفها. اختر «لاحقًا» وينتظر التحديث حتى تنتهي.",
   appUpdateNow: "تحديث",
   appUpdateLater: "لاحقًا",
   appUpdateDownloading: "جارٍ تنزيل التحديث…",
@@ -1611,7 +1616,7 @@ const ar: Dict = {
   keepInBackground: "أكمل في الخلفية",
   shortcutsTitle: "اختصارات لوحة المفاتيح",
   shortcutList: [
-    ["Ctrl+1 … 5", "التبويبات: التنزيل، التحويل، السجلّ، الإعدادات، الدليل"],
+    ["Ctrl+1 … 6", "التبويبات: التنزيل، الريلز، التحويل، السجلّ، الإعدادات، الدليل"],
     ["Ctrl+,", "الإعدادات"],
     ["F1", "الدليل"],
     ["Ctrl+V", "لصق رابط (خارج حقول الكتابة)"],
@@ -1769,12 +1774,13 @@ const ar: Dict = {
   checkUpdates: "البحث عن تحديثات خامة عند الفتح",
   updatesTitle: "تحديثات خامة",
   updatesCheckNow: "ابحث الآن",
-  updatesChecking: "يبحث عن نسخة جديدة…",
+  updatesChecking: "تبحث خامة عن نسخة جديدة…",
   updatesLatest: "عندك آخر نسخة.",
   updatesFailed: "تعذّر الوصول إلى GitHub. تحقق من الاتصال وأعد المحاولة.",
-  updatesAuto: "تبحث خامة عن نسخة جديدة كل مرة تُفتح.",
+  updatesAuto: "تبحث خامة عن نسخة جديدة كل مرة تُفتح، وكل 12 ساعة.",
   updatesManual: "البحث التلقائي مطفأ: اضغط «ابحث الآن».",
-  checkUpdatesHint: "يسأل GitHub (api.github.com) مرة عند كل فتح، فيرى GitHub عنوان IP الخاص بك. أطفئه لتتحقق بنفسك من صفحة الإصدارات.",
+  checkUpdatesHint:
+    "يسأل GitHub (api.github.com) عند كل فتح وكل 12 ساعة، فيرى GitHub عنوان IP الخاص بك. إن أطفأته لا تبحث خامة إلا حين تضغط «ابحث الآن».",
   watchClipboardHint: "أثناء عملها تفحص خامة الحافظة كل ثانية تقريبًا، ولا تأخذ منها إلا الرابط إن وجدته. لا يُحفظ شيء ولا يُرسل لأي مكان.",
   projectsIntro:
     "المشروع يحفظ المجلد، والفيديو أو الصوت، والصيغة، والجودة، و«جاهز للمونتاج»، وقالب الاسم، ومجلد الموقع، وله عدّاد {n} خاص. الكوكيز والترجمة والملفات المرافقة ليست منه. بدّل بين المشاريع من شاشة التنزيل.",
@@ -1833,6 +1839,10 @@ const ar: Dict = {
       "الترجمة، والصورة المصغّرة، ولقطة عند كل تغيّر مشهد، وإزالة الموسيقى أو الصوت البشري بالذكاء الاصطناعي، وجدولة التنزيل لوقت لاحق.",
     ],
     download: ["تنزيل", "ضغطة واحدة تنزّل كل شيء: فيديو واحدًا، أو الأجزاء التي اخترتها، أو قائمة كاملة. التقدّم يظهر في القائمة بالأسفل."],
+    reels: [
+      "الريلز",
+      "الصق رابطًا أو اختر فيديو: تجد خامة المواضيع التي تصلح ريلًا، وتفتحها في الاستوديو على تايم لاين، وتصدّر كل مقطع بدون صمت مع ترجمته.",
+    ],
     convert: ["التحويل", "لملفاتك أنت: صيغ للمونتاج وللنشر، والصوت، والدمج، والقصّ، وكشف تغيّر المشاهد أو الصمت."],
     history: ["السجلّ", "كل تنزيل مكتمل، مع البحث، حتى بعد إغلاق خامة. وتنزّل أيًّا منها من جديد بضغطة."],
     settings: [
@@ -1853,10 +1863,10 @@ const ar: Dict = {
     editorContainer: "ملف MKV/WebM. لا يستورده Premiere؛ حوّله لصيغة المونتاج.",
     pcmInMp4: "صوت PCM داخل MP4 غير قياسي. يرفضه Premiere وResolve غالبًا؛ استعمل MOV.",
   } as Record<string, string>,
-  convertJobsTitle: "التحويلات",
   tabReels: "الريلز",
   toolSearch: "ابحث عن أداة: إزالة الموسيقى، السرعة، الترجمة…",
   toolSearchNone: "لا أداة بهذا الاسم",
+  toolSearchCount: (n: number) => `الأدوات المطابقة: ${n}`,
   reelsPointer: "ريلز من فيديو واحد؟",
   reelsPointerText: "قسم الريلز يفعلها في خطوة واحدة، ومعها الاستوديو والباقة.",
   reelsProjectRunning: "يبحث عن المواضيع. يُفتح الاستوديو هنا حين ينتهي.",

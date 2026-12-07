@@ -58,6 +58,11 @@ const ReelsView = lazy(() => import("./components/ReelsView").then((m) => ({ def
 type Tab = "download" | "reels" | "convert" | "history" | "settings" | "guide";
 /** تبويب كل قسم من العمليات */
 const KIND_TAB: Record<JobKind, Tab> = { download: "download", reels: "reels", convert: "convert" };
+/** قسم العملية في هذا الجهاز: الهاتف بلا قسم ريلز، فتحليل المواضيع فيه يبقى في التحويل */
+const kindOf = (j: Job): JobKind => {
+  const k = jobKind(j);
+  return isMobile && k === "reels" ? "convert" : k;
+};
 
 /** R3-U40: ما لم يكتمل عند الإغلاق (بطاقات وملفات المحوّل) */
 const UNFINISHED_KEY = "khama-unfinished";
@@ -124,7 +129,18 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
     const from = root.getAttribute("data-theme");
     const first = firstApply.current;
     firstApply.current = false;
-    if (first || !from || from === resolved || reducedMotion() || !document.startViewTransition) return apply();
+    // يحسب المتصفح الألوان الجديدة الآن والانتقالات مطفأة (data-theme-switch في bubbly.css)، وإلا تتلاشى
+    // كل عنصر وحده حين تعود فتظهر ألوان مخلوطة (وجدتها جلسة skill «smooth-theme-switch»)
+    const commit = () => void getComputedStyle(root).color;
+    if (first || !from || from === resolved || reducedMotion() || !document.startViewTransition) {
+      // بلا دائرة: تبديل نظيف في إطار واحد، ويلغي تنظيف انتقال سابق لم ينته
+      ++switching.current;
+      root.dataset.themeSwitch = "";
+      apply();
+      commit();
+      delete root.dataset.themeSwitch;
+      return;
+    }
     // من مكان آخر ضغطة إن كانت للتوّ، وإلا من وسط الشاشة (اختصار، أو تغيّر ثيم النظام)
     const p = lastPress.current;
     const recent = p && performance.now() - p.at < 1500;
@@ -142,7 +158,10 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
     vt.finished
       .catch(() => {})
       .then(() => {
-        if (switching.current === id) delete root.dataset.themeSwitch;
+        if (switching.current !== id) return;
+        // انتقال تُخطّي (نافذة مخفية، أو ضغطة أحدث) قد لا يكون رسم الثيم الجديد بعد
+        commit();
+        delete root.dataset.themeSwitch;
       });
   }, [resolved, loaded]);
   return resolved;
@@ -338,7 +357,7 @@ export default function App() {
     const s = settingsRef.current;
     const name = u.file ? baseName(u.file) : job.title;
     // لا يراها إن كانت النافذة في الخلفية، أو كان في تبويب آخر لا تظهر فيه بطاقتها (U-86)
-    const cardShown = tabNowRef.current === KIND_TAB[jobKind(job)];
+    const cardShown = tabNowRef.current === KIND_TAB[kindOf(job)];
     const p = pendingNote.current;
     // jobsRef يتحدّث بعد الرسم: عمليتان تنتهيان في اللحظة نفسها لا ترى إحداهما الأخرى منتهية
     p.ended.add(job.id);
@@ -367,7 +386,8 @@ export default function App() {
     // تحليل بدأ من شاشة الريلز وهي المفتوحة: يُفتح الاستوديو وحده بعد أن تصل المواضيع إلى البطاقة
     // (والنافذة في الخلفية: يجده المستخدم مفتوحًا حين يرجع)
     if (u.state === "done" && job.id === reelsProjectRef.current && tabNowRef.current === "reels") {
-      window.setTimeout(() => openStudioFor(job.id), 400);
+      // لا فوق استوديو مفتوح لمشروع آخر: يستمع كلاهما للمسافة وEsc
+      window.setTimeout(() => !document.body.classList.contains("studio-open") && openStudioFor(job.id), 400);
     }
     // أول ملف مكتمل: نلفت النظر لسحب البطاقة إلى برنامج المونتاج، مرة واحدة فقط (U-38)
     if (u.state === "done" && u.file && !isMobile) {
@@ -635,6 +655,7 @@ export default function App() {
         // المشروع النشط يظهر على البطاقة وفي السجلّ (U-83)
         meta: [downloadMeta(tRef.current, request), activeProjectName(settingsRef.current)].filter(Boolean).join(" · "),
         lastError: meta.lastError,
+        section: meta.section,
       };
       if (at && at > Date.now()) {
         // مجدول: بطاقة تنتظر؛ يبدؤها فاحص المواعيد أدناه في وقتها
@@ -1003,6 +1024,8 @@ export default function App() {
       { target: ".options-box > summary", tab: "download", art: "trim", ...s("format") },
       { target: "details.extras:not(.options-box) > summary", tab: "download", art: "stems", ...s("extras") },
       { target: ".download-btn", tab: "download", art: "playlist", ...s("download") },
+      // تبويب الريلز لا يظهر على الهاتف (المواضيع غير متاحة هناك)
+      ...(isMobile ? [] : [{ target: '.tab[data-tab="reels"]', art: "timeline" as const, ...s("reels") }]),
       { target: '.tab[data-tab="convert"]', art: "convert", ...s("convert") },
       { target: '.tab[data-tab="history"]', art: "history", ...s("history") },
       { target: '.tab[data-tab="settings"]', art: "projects", ...s("settings") },
@@ -1049,6 +1072,24 @@ export default function App() {
     }
   }, [jobs, toast]);
 
+  // مشروع شاشة الريلز: كائن ثابت بين الرسمات ما لم تتغيّر مهمته، فلا تُعاد رسم الشاشة مع كل تقدّم لعملية أخرى
+  const reelsJob = reelsProjectId != null ? jobs.find((j) => j.id === reelsProjectId) : undefined;
+  const reelsProject = useMemo<ReelsProject | null>(
+    () =>
+      reelsJob && reelsJob.state !== "canceled"
+        ? {
+            title: reelsJob.title,
+            thumbnail: reelsJob.thumbnail,
+            active: isActive(reelsJob),
+            percent: overallPercent(reelsJob),
+            failed: reelsJob.state === "error",
+            topics: reelsJob.topics?.length ?? 0,
+            fit: reelsJob.topics ? fittingKeys(topicsView(reelsJob)?.plans ?? []).size : 0,
+          }
+        : null,
+    [reelsJob],
+  );
+
   if (bootError)
     return (
       <div className="boot-error" role="alert" dir="auto">
@@ -1083,24 +1124,16 @@ ${navigator.userAgent}`).catch(() => {})
 
   const outputDir = settings.outputDir || defaultDir;
   // قائمة واحدة للعمليات كلها: كل تبويب يعرض قسمه افتراضيًا، والأزرار فوقها تعرض الكل أو قسمًا آخر
-  const reelsJob = reelsProjectId != null ? jobs.find((j) => j.id === reelsProjectId) : undefined;
-  const reelsProject: ReelsProject | null =
-    reelsJob && reelsJob.state !== "canceled"
-      ? {
-          title: reelsJob.title,
-          thumbnail: reelsJob.thumbnail,
-          active: isActive(reelsJob),
-          percent: overallPercent(reelsJob),
-          failed: reelsJob.state === "error",
-          topics: reelsJob.topics?.length ?? 0,
-          fit: reelsJob.topics ? fittingKeys(topicsView(reelsJob)?.plans ?? []).size : 0,
-        }
-      : null;
   const tabKind: JobKind | null = tab === "download" || tab === "reels" || tab === "convert" ? tab : null;
   const kindCounts: Record<JobKind, number> = { download: 0, reels: 0, convert: 0 };
-  for (const j of jobs) kindCounts[jobKind(j)]++;
+  for (const j of jobs) kindCounts[kindOf(j)]++;
   const listFilter = (tabKind && listKind[tab]) || tabKind || "all";
-  const shown = listFilter === "all" ? jobs : jobs.filter((j) => jobKind(j) === listFilter);
+  const shown = listFilter === "all" ? jobs : jobs.filter((j) => kindOf(j) === listFilter);
+  /** نقطة على التبويب: فيه عملية تعمل */
+  const tabRunning = (id: Tab) =>
+    (id === "download" || id === "reels" || id === "convert") && jobs.some((j) => isActive(j) && KIND_TAB[kindOf(j)] === id);
+  // «الكل» فارغًا: رسالة القسم المفتوح لا رسالة التنزيلات
+  const emptyKind = listFilter === "all" ? tabKind : listFilter;
   const finished = shown.filter((j) => !isActive(j) && j.state !== "scheduled");
   const doneFiles = shown.filter((j) => j.state === "done" && j.file).map((j) => j.file!);
 
@@ -1129,9 +1162,17 @@ ${navigator.userAgent}`).catch(() => {})
   const retry = (j: Job) => {
     setJobs((p) => p.filter((x) => x.id !== j.id));
     if (j.type === "download" && j.request)
-      startDownload(j.request, { title: j.title, thumbnail: j.thumbnail, lastError: j.error }).catch(logError("retryDownload"));
+      startDownload(j.request, { title: j.title, thumbnail: j.thumbnail, lastError: j.error, section: j.section }).catch(
+        logError("retryDownload"),
+      );
     if (j.type === "convert" && j.convert)
-      startConvert(j.convert, j.title, j.meta, j.error, j.inDownloads, j.section).catch(logError("retryConvert"));
+      startConvert(j.convert, j.title, j.meta, j.error, j.inDownloads, j.section)
+        .then((id) => {
+          // تحليل شاشة الريلز يبقى مشروعها برقمه الجديد، وصورة الفيديو تبقى على البطاقة
+          if (j.id === reelsProjectRef.current) setReelsProjectId(id);
+          if (j.thumbnail) setJobs((p) => p.map((x) => (x.id === id && !x.thumbnail ? { ...x, thumbnail: j.thumbnail } : x)));
+        })
+        .catch(logError("retryConvert"));
   };
 
   /** R3-U16: كوكيز المتصفح المختار تُحفظ أولًا (Rust يقرؤها من الإعدادات)، ثم تُعاد المحاولة */
@@ -1273,10 +1314,9 @@ ${navigator.userAgent}`).catch(() => {})
         stills: null,
         original: false,
       };
-      startDownload(request, { title: `${j.title} · ${formatTimecode(from)}`, thumbnail: j.thumbnail })
+      // مدى المقطع يُنزَّل من مشروع ريلز: يبقى في قسمه (ويُحفظ القسم مع البطاقة من أولها)
+      startDownload(request, { title: `${j.title} · ${formatTimecode(from)}`, thumbnail: j.thumbnail, section: "reels" })
         .then((id) => {
-          // مدى المقطع يُنزَّل من مشروع ريلز: يبقى في قسمه
-          if (id != null) setJobs((prev) => prev.map((x) => (x.id === id ? { ...x, section: "reels" } : x)));
           // العلامات بأوقات ما نُزّل أيضًا (R3-F11)
           const shifted = o.marks && { ...o, marks: o.marks.map((m) => ({ ...m, start: m.start - from, end: m.end - from })) };
           if (id != null) afterDownload.current.set(id, (file) => exportFromFile(moved, file, secs.map(shift), shifted || o));
@@ -1424,6 +1464,8 @@ ${navigator.userAgent}`).catch(() => {})
       title,
       presetById("topics")?.name[lang] ?? "topics",
     );
+    // المرجع قبل الرسم: تحليل من نص محفوظ قد ينتهي قبل أن تُرسم الشاشة
+    reelsProjectRef.current = id;
     setReelsProjectId(id);
     if (thumbnail) setJobs((prev) => prev.map((j) => (j.id === id && !j.thumbnail ? { ...j, thumbnail } : j)));
   };
@@ -1442,8 +1484,8 @@ ${navigator.userAgent}`).catch(() => {})
       j.title,
       presetById("topics")?.name[lang] ?? "topics",
     )
-      // التحليل في قسم الريلز: هناك الاستوديو والباقة
-      .then(() => setTab("reels"))
+      // التحليل في قسم الريلز: هناك الاستوديو والباقة (والهاتف بلا ريلز: يبقى في التحويل)
+      .then(() => setTab(isMobile ? "convert" : "reels"))
       .catch(logError("findTopics"));
   };
 
@@ -1525,6 +1567,8 @@ ${navigator.userAgent}`).catch(() => {})
                 className="tab"
                 data-tab={x.id}
                 aria-current={tab === x.id ? "page" : undefined}
+                // الاسم صريحًا: في النوافذ الضيقة يُخفى النص، فيصير اسم الزر نص النقطة وحده («عمليات تعمل»)
+                aria-label={`${x.label}${tabRunning(x.id) ? t.jobsRunning : ""}${x.id === "settings" && updateVersion ? ` · ${t.appUpdateTitle}` : ""}`}
                 onClick={() => {
                   // النقطة على «الإعدادات» تعني تحديثًا: نفتح القسم الذي فيه زر التحديث مباشرة
                   if (x.id === "settings" && updateVersion) setSettingsSection({ id: "about", n: Date.now() });
@@ -1533,17 +1577,8 @@ ${navigator.userAgent}`).catch(() => {})
                 title={x.label}
               >
                 <Icon name={x.icon} size={20} /> <span>{x.label}</span>
-                {x.id === "settings" && updateVersion && (
-                  <span className="tab-dot update" title={t.appUpdateTitle}>
-                    <span className="sr-only">{t.appUpdateTitle}</span>
-                  </span>
-                )}
-                {(x.id === "download" || x.id === "reels" || x.id === "convert") &&
-                  jobs.some((j) => isActive(j) && KIND_TAB[jobKind(j)] === x.id) && (
-                    <span className="tab-dot">
-                      <span className="sr-only">{t.jobsRunning}</span>
-                    </span>
-                  )}
+                {x.id === "settings" && updateVersion && <span className="tab-dot update" title={t.appUpdateTitle} />}
+                {tabRunning(x.id) && <span className="tab-dot" />}
               </button>
             ))}
           </nav>
@@ -1610,7 +1645,7 @@ ${navigator.userAgent}`).catch(() => {})
                     toast={toast}
                   />
                 )}
-                {tab === "reels" && (
+                {tab === "reels" && !isMobile && (
                   <Suspense fallback={null}>
                     <ReelsView
                       project={reelsProject}
@@ -1775,10 +1810,10 @@ ${navigator.userAgent}`).catch(() => {})
                       // سطر مضغوط لا كتلة كبيرة: يقع تحت النموذج ولا يُرى غالبًا إلا بالتمرير (D-51)
                       <div className="empty-state compact">
                         <div className="empty-art">
-                          <Icon name={listFilter === "reels" ? "scissors" : listFilter === "convert" ? "convert" : "download"} size={20} />
+                          <Icon name={emptyKind === "reels" ? "scissors" : emptyKind === "convert" ? "convert" : "download"} size={20} />
                         </div>
-                        <p>{listFilter === "reels" ? t.reelsJobsEmpty : listFilter === "convert" ? t.convertJobsEmpty : t.jobsEmpty}</p>
-                        {listFilter === "download" && !isMobile && <p className="faint">{t.jobsEmptyHint}</p>}
+                        <p>{emptyKind === "reels" ? t.reelsJobsEmpty : emptyKind === "convert" ? t.convertJobsEmpty : t.jobsEmpty}</p>
+                        {emptyKind === "download" && !isMobile && <p className="faint">{t.jobsEmptyHint}</p>}
                       </div>
                     )}
                     <JobList jobs={shown} files={files} actions={jobActions} />

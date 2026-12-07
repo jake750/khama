@@ -27,6 +27,7 @@ import { convertMinutes, estimateDownload } from "../estimate";
 import { memoView } from "../stable";
 import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
 import type { Range } from "./TrimRange";
+import type { Job } from "./JobCard";
 import { ClipEditor } from "./ClipEditor";
 import { PlaylistPanel } from "./PlaylistPanel";
 import { FolderPicker } from "./FolderPicker";
@@ -76,6 +77,8 @@ export interface StartMeta {
   thumbnail?: string | null;
   /** إعادة محاولة: خطأ المحاولة السابقة يبقى ظاهرًا (U-61) */
   lastError?: AppError;
+  /** قسم البطاقة إن لم يكن التنزيل (مقطع من مشروع ريلز) */
+  section?: Job["section"];
 }
 
 export const DownloadView = memoView(function DownloadView(props: {

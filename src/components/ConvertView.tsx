@@ -898,6 +898,11 @@ export const ConvertView = memoView(function ConvertView(props: {
         (!e.id.startsWith("opt:") && document.querySelector<HTMLElement>(`.cat-body [data-preset="${e.id}"]`)) ||
         document.querySelector<HTMLElement>(".cat-body");
       el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      // التركيز يتبع الاختيار: نتيجة البحث اختفت، فلا يسقط تركيز لوحة المفاتيح إلى الصفحة
+      if (el && !el.matches("button:disabled")) {
+        if (!el.matches("button")) el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+      }
       if (el?.dataset.preset) {
         el.classList.remove("flash");
         void el.offsetWidth;

@@ -64,7 +64,8 @@ async function checkMobile(): Promise<Available | null> {
   const timer = window.setTimeout(() => ctrl.abort(), 15_000);
   try {
     const res = await fetch(LATEST_API, { signal: ctrl.signal, headers: { Accept: "application/vnd.github+json" } });
-    if (!res.ok) return null;
+    // حد طلبات GitHub أو خطأ عنده: فشل يُقال في الإعدادات، لا «عندك آخر نسخة»
+    if (!res.ok) throw new Error(`GitHub ${res.status}`);
     const rel: { tag_name: string; body?: string | null; assets?: { name: string; browser_download_url: string; size?: number }[] } =
       await res.json();
     const current = await getVersion();
@@ -212,7 +213,10 @@ export function UpdateDialog(props: {
     }
   };
   const close = () => {
-    if (!busy) setUpdate(null);
+    if (busy) return;
+    // «لاحقًا» أثناء عملية: تعود النافذة حين تنتهي آخرها، كما تقول
+    if (props.busy) shownFor.current = null;
+    setUpdate(null);
   };
   const backdropClose = useBackdropClose(close);
 
@@ -317,6 +321,14 @@ export function UpdateDialog(props: {
             </p>
           </div>
         </div>
+
+        {/* «حدّث» من الإعدادات يفتحها ولو أثناء عملية: التثبيت يغلق خامة فيوقفها */}
+        {props.busy && phase.step === "ask" && (
+          <div className="alert warn" role="alert">
+            <Icon name="alert" size={16} />
+            <span>{t.appUpdateJobsRunning}</span>
+          </div>
+        )}
 
         {notes && phase.step === "ask" && (
           <div className="update-notes">
