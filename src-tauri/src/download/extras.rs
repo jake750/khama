@@ -131,16 +131,40 @@ pub(super) async fn deliver_with_extras(
     std::fs::create_dir_all(final_dir).map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
 
     // لقطات ثابتة: قبل نقل الفيديو (نحتاجه في مكانه المؤقت)
+    // اللقطات إضافة: فشلها لا يُفشل تنزيلًا اكتمل (كانت كل إعادة محاولة تفشل كذلك والفيديو لا يُسلَّم)
     let stills_dir = match req.stills.as_deref().filter(|_| req.kind == "video" && !req.original) {
-        Some(mode) => match grab_stills(tools, file, mode, &work.join("stills"), cancel).await? {
-            Some(d) => Some(d),
-            None => return Ok(None),
+        Some(mode) => match grab_stills(tools, file, mode, &work.join("stills"), cancel).await {
+            Ok(Some(d)) => Some(d),
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                log::warn!("stills: {e:?}");
+                None
+            }
         },
         None => None,
     };
 
     let done = deliver(app, file, final_dir).await?;
-    let stem = stem_of(&done);
+    // الملف الأساسي سُلّم: ما بعده (ترجمة، صورة، مصدر، لقطات) تحذير لا خطأ، وإلا ظهرت المهمة فاشلة
+    // بلا سجلّ و«أعد المحاولة» تنزّل الملف كله باسم «(1)» (قرص امتلأ، مجلد بلا إذن)
+    if let Err(e) = deliver_side_files(app, req, &done, final_dir, side, sections, work, stills_dir).await {
+        log::warn!("deliver extras: {e:?}");
+    }
+    Ok(Some(done))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn deliver_side_files(
+    app: &AppHandle,
+    req: &DownloadRequest,
+    done: &Path,
+    final_dir: &Path,
+    side: &Sidecars,
+    sections: &[(f64, f64)],
+    work: &Path,
+    stills_dir: Option<PathBuf>,
+) -> Result<(), AppError> {
+    let stem = stem_of(done);
     let extra_dir = work.join("extras");
     std::fs::create_dir_all(&extra_dir)?;
     if let Ok(entries) = std::fs::read_dir(work.join(COMPANIONS)) {
@@ -190,7 +214,7 @@ pub(super) async fn deliver_with_extras(
             log::warn!("deliver stills: {e:?}");
         }
     }
-    Ok(Some(done))
+    Ok(())
 }
 
 /// لقطات JPG من الفيديو: كل N ثانية، أو عند تغيّر المشهد
@@ -202,30 +226,44 @@ pub(super) async fn grab_stills(
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<PathBuf>, AppError> {
     std::fs::create_dir_all(dir)?;
-    let filter = match mode {
+    let filters: Vec<String> = match mode {
         // أول إطار + أول إطار نظيف بعد كل انتقال تكشفه خوارزمية خامة (scenes.rs)
         "scene" => {
             let Some(found) = crate::scenes::detect_file(tools, file, None, None, crate::scenes::Params::default(), |_| {}, cancel).await?
             else {
                 return Ok(None);
             };
-            let picks: String = found.iter().map(|b| format!("+eq(n\\,{})", b.end)).collect();
-            format!("select='eq(n\\,0){picks}'")
+            // دفعات: كل انتقال حدّ في التعبير، وفيلم طويل (آلاف الانتقالات) يتجاوز طول سطر الأوامر في Windows (32K)
+            let frames: Vec<usize> = std::iter::once(0).chain(found.iter().map(|b| b.end)).collect();
+            frames.chunks(STILLS_PER_RUN).map(select_frames).collect()
         }
-        n => format!("fps=1/{}", n.parse::<u32>().unwrap_or(5).clamp(1, 600)),
+        n => vec![format!("fps=1/{}", n.parse::<u32>().unwrap_or(5).clamp(1, 600))],
     };
-    let mut cmd = tools::ffmpeg_command(tools);
-    cmd.args(["-hide_banner", "-nostdin", "-y", "-i"])
-        .arg(file)
-        .args(["-vf", &filter, "-fps_mode", "vfr", "-q:v", "2"])
-        // سطر تقدّم كل نصف ثانية: بدونه لا يكتب ffmpeg شيئًا في stdout فيقتله مؤقّت التعليق (T-93) بعد 15 دقيقة
-        .args(["-progress", "pipe:1", "-nostats"])
-        .arg(dir.join("still_%03d.jpg"));
-    match run_streaming(cmd, cancel, |_| {}).await? {
-        RunOutcome::Canceled => Ok(None),
-        RunOutcome::Exited { success: true, .. } => Ok(Some(dir.to_path_buf())),
-        RunOutcome::Exited { stderr, .. } => Err(AppError::with_detail("stillsFailed", tail(&stderr, 8))),
+    for (k, filter) in filters.iter().enumerate() {
+        let mut cmd = tools::ffmpeg_command(tools);
+        cmd.args(["-hide_banner", "-nostdin", "-y", "-i"])
+            .arg(file)
+            .args(["-vf", filter, "-fps_mode", "vfr", "-q:v", "2"])
+            // سطر تقدّم كل نصف ثانية: بدونه لا يكتب ffmpeg شيئًا في stdout فيقتله مؤقّت التعليق (T-93) بعد 15 دقيقة
+            .args(["-progress", "pipe:1", "-nostats"])
+            .args(["-start_number", &(1 + k * STILLS_PER_RUN).to_string()])
+            .arg(dir.join("still_%03d.jpg"));
+        match run_streaming(cmd, cancel, |_| {}).await? {
+            RunOutcome::Canceled => return Ok(None),
+            RunOutcome::Exited { success: true, .. } => {}
+            RunOutcome::Exited { stderr, .. } => return Err(AppError::with_detail("stillsFailed", tail(&stderr, 8))),
+        }
     }
+    Ok(Some(dir.to_path_buf()))
+}
+
+/// إطارات تُلتقط في تشغيل واحد لـffmpeg (نحو 6 KB من التعبير)
+const STILLS_PER_RUN: usize = 400;
+
+/// select لإطارات بعينها: «select='eq(n\,0)+eq(n\,120)…'»
+fn select_frames(frames: &[usize]) -> String {
+    let terms: Vec<String> = frames.iter().map(|n| format!("eq(n\\,{n})")).collect();
+    format!("select='{}'", terms.join("+"))
 }
 
 /// ملف تايم لاين بصيغة Final Cut Pro 7 XML (يستورده Premiere و DaVinci Resolve):

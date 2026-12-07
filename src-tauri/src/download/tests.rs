@@ -423,9 +423,19 @@ fn resume_dir_is_stable_per_request_and_not_shared() {
     std::fs::create_dir_all(&work).unwrap();
     std::fs::write(work.join("v.mp4.part"), b"half").unwrap();
     std::fs::create_dir_all(root.join(resume_key(&r)).join("conv")).unwrap();
+    let clip = root.join(resume_key(&r)).join("clip1");
+    std::fs::create_dir_all(clip.join("work")).unwrap();
+    std::fs::create_dir_all(clip.join("conv")).unwrap();
+    std::fs::write(clip.join("work/c.mp4.part"), b"half").unwrap();
+    std::fs::write(clip.join("delivered.txt"), b"x").unwrap();
     let (dir, key) = claim_job_dir(&root, 7, &r);
     assert!(dir.join("work/v.mp4.part").exists(), "الجزء المنزّل يبقى");
     assert!(!dir.join("conv").exists(), "المراحل اللاحقة تُعاد");
+    assert!(
+        dir.join("clip1/work/c.mp4.part").exists() && dir.join("clip1/delivered.txt").exists(),
+        "المقطع يُستكمل ولا يُسلَّم مرتين"
+    );
+    assert!(!dir.join("clip1/conv").exists());
     let (other, none) = claim_job_dir(&root, 8, &r);
     assert_eq!((other, none), (root.join("8"), None), "طلب مطابق يعمل الآن: مجلد خاص");
     release_job_dir(key);

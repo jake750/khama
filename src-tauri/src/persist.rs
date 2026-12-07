@@ -23,6 +23,7 @@ pub fn write_atomic_private(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 fn write_atomic_opts(path: &Path, data: &[u8], private: bool) -> io::Result<()> {
+    keep_unread(path)?;
     let tmp = sibling(path, "tmp");
     {
         let mut opts = fs::OpenOptions::new();
@@ -98,10 +99,35 @@ impl<T: Default> Loaded<T> {
     }
 }
 
+/// ملفات لم تُقرأ ولم تُنقل جانبًا (مقفلة عند البدء، RD15): أول حفظ فوقها ينقلها أولًا إلى «.unread»،
+/// وإلا استُبدل سجلّ كامل بعنصر واحد بلا نسخة
+static UNREAD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
 fn quarantine<T>(path: &Path) -> Loaded<T> {
-    let backup = sibling(path, "corrupt");
-    let _ = fs::rename(path, &backup);
+    let backup = free_sibling(path, "corrupt");
+    if fs::rename(path, &backup).is_err() && path.exists() {
+        UNREAD.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_path_buf());
+    }
     Loaded::Corrupt(backup)
+}
+
+fn keep_unread(path: &Path) -> io::Result<()> {
+    let mut unread = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(i) = unread.iter().position(|p| p == path) else {
+        return Ok(());
+    };
+    if path.exists() {
+        fs::rename(path, free_sibling(path, "unread"))?;
+    }
+    unread.remove(i);
+    Ok(())
+}
+
+/// «.corrupt»، أو «.corrupt-2»… إن وُجد: تلف ثانٍ لا يمحو نسخة الأول
+fn free_sibling(path: &Path, ext: &str) -> PathBuf {
+    (2..100)
+        .map(|n| sibling(path, &format!("{ext}-{n}")))
+        .fold(sibling(path, ext), |found, next| if found.exists() { next } else { found })
 }
 
 fn sibling(path: &Path, ext: &str) -> PathBuf {
@@ -156,5 +182,26 @@ mod tests {
         assert_eq!(read_json::<Vec<u32>>(&p), Loaded::Corrupt(backup.clone()));
         assert!(!p.exists(), "التالف نُقل جانبًا");
         assert_eq!(fs::read_to_string(backup).unwrap(), "[1,2");
+
+        fs::write(&p, "{").unwrap();
+        assert_eq!(
+            read_json::<Vec<u32>>(&p),
+            Loaded::Corrupt(d.join("h.json.corrupt-2")),
+            "لا يمحو نسخة التلف الأول"
+        );
+        assert_eq!(fs::read_to_string(d.join("h.json.corrupt")).unwrap(), "[1,2");
+    }
+
+    #[test]
+    fn unread_file_is_kept_before_first_save() {
+        let d = temp_dir("unread");
+        let p = d.join("s.json");
+        fs::write(&p, "[1,2,3]").unwrap();
+        UNREAD.lock().unwrap().push(p.clone());
+        write_atomic(&p, b"[9]").unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "[9]");
+        assert_eq!(fs::read_to_string(d.join("s.json.unread")).unwrap(), "[1,2,3]", "ما لم يُقرأ لا يُمحى");
+        write_atomic(&p, b"[10]").unwrap();
+        assert!(!d.join("s.json.unread-2").exists(), "مرة واحدة فقط");
     }
 }

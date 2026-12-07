@@ -62,17 +62,36 @@ pub(super) fn claim_job_dir(root: &Path, id: u64, req: &DownloadRequest) -> (Pat
         return (root.join(id.to_string()), None);
     }
     let dir = root.join(&key);
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for e in entries.flatten().filter(|e| e.file_name() != "work" && e.file_name() != "out") {
-            let p = e.path();
-            let _ = if p.is_dir() {
-                std::fs::remove_dir_all(p)
-            } else {
-                std::fs::remove_file(p)
-            };
-        }
-    }
+    prune_for_resume(&dir, true);
     (dir, Some(key))
+}
+
+/// يحذف من مجلد العمل كل شيء إلا work وout، وفي مجلدات المقاطع (clip0، clip1…) ما سُلّم أيضًا:
+/// كانت تُحذف كلها فيُنزّل المقطع المسلَّم مرة ثانية باسم «(1)» وتضيع أجزاء الباقي (RD20، T-56)
+fn prune_for_resume(dir: &Path, top: bool) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        let p = e.path();
+        if name == "work" || name == "out" || (!top && name == DELIVERED) {
+            continue;
+        }
+        if top
+            && p.is_dir()
+            && name
+                .strip_prefix("clip")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            prune_for_resume(&p, false);
+            continue;
+        }
+        let _ = if p.is_dir() {
+            std::fs::remove_dir_all(p)
+        } else {
+            std::fs::remove_file(p)
+        };
+    }
 }
 
 pub(super) fn release_job_dir(key: Option<String>) {

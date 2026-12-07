@@ -289,13 +289,16 @@ pub fn align(cues: &[Cue], heard: &[Word]) -> Vec<Word> {
                 g += 1;
             }
             let cue = &cues[ci];
-            let from = out.last().map_or(cue.start, |w| w.end).max(cue.start);
             let next = if g == j && j < n {
                 times[j].unwrap().0.min(cue.end)
             } else {
                 cue.end
             };
-            let to = next.max(from + 0.05 * (g - i) as f64);
+            let room = 0.05 * (g - i) as f64;
+            // من بداية الجملة، إلا إن سُمعت الكلمة التالية قبلها (ترجمة متأخرة، وهي ما يُصلحه التزامن):
+            // عندها قبل تلك الكلمة مباشرة، وإلا انتهت الكلمات قبل أن تبدأ
+            let from = out.last().map_or(0.0, |w| w.end).max(cue.start.min(next - room));
+            let to = next.max(from + room);
             let total: usize = (i..g).map(|k| script[k].0.chars().count() + 1).sum();
             let mut t = from;
             for (w, _) in &script[i..g] {
@@ -405,6 +408,26 @@ mod tests {
         assert!(out[2].last);
         assert!((out[3].start - 40.0).abs() < 1e-9 && out[4].end <= 41.5 + 1e-9, "{:?}", out);
         assert_eq!(out[5].start, 41.5);
+    }
+
+    #[test]
+    fn late_cue_words_end_after_they_start() {
+        // الترجمة متأخرة: الجملة [41، 43] وسُمعت «سكت» عند 40.2 و«طويلا» عند 40.6
+        let cues = vec![Cue {
+            start: 41.0,
+            end: 43.0,
+            text: "ثم سكت طويلا".into(),
+        }];
+        let h = |w: &str, s: f64| Word {
+            w: w.into(),
+            start: s,
+            end: s + 0.4,
+            last: false,
+        };
+        let out = align(&cues, &[h("سكت", 40.2), h("طويلا", 40.6)]);
+        assert_eq!(out.len(), 3);
+        assert!(out.iter().all(|w| w.end > w.start), "{:?}", out);
+        assert!(out[0].end <= 40.2 + 1e-9 && out[1].start == 40.2, "{:?}", out);
     }
 
     #[test]

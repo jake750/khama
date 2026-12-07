@@ -581,22 +581,24 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
         return probe_spotify(&tools, embed).await;
     }
     let site = url.clone();
+    // نسخة الكوكيز الخاصة تُحذف حين يُسقط Cookies: يُعاد مع الوسائط ويبقى حيًّا حتى ينتهي yt-dlp،
+    // وإلا حُذفت قبل أن يبدأ فعاينّا منشورًا خاصًا بلا كوكيز («يلزم تسجيل الدخول») والتنزيل نفسه يعمل
     let probe_args = |browser: bool| {
         let mut args = tools::ytdlp_base_args(&tools);
         let cookies = cookie_args(&app, &s).impersonating(browser);
         args.extend(cookies.iter().cloned());
         // --flat-playlist: عناصر القائمة دون فتح كل واحد منها (لا يؤثّر على رابط فيديو واحد)
         args.extend(["-J".to_string(), "--flat-playlist".to_string(), "--".to_string(), url.clone()]);
-        args
+        (args, cookies)
     };
     let browser = wants_browser(&site);
-    let args = probe_args(browser);
+    let (args, _cookies) = probe_args(browser);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
     let (mut ok, mut out, mut err) = run_probe(&tools, &args, replace.unwrap_or(false)).await?;
     // 403 أو Cloudflare: مرة بتقمّص Chrome، ويتذكّر الموقع لتنزيله (R3-F6)
     if !ok && !browser && friendly_ytdlp_error(&err).code == "forbidden" && tools::can_impersonate(&tools).await {
-        let again = probe_args(true);
+        let (again, _cookies_again) = probe_args(true);
         let again: Vec<&str> = again.iter().map(String::as_str).collect();
         (ok, out, err) = run_probe(&tools, &again, replace.unwrap_or(false)).await?;
         if ok {
