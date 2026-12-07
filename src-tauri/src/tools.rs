@@ -334,10 +334,16 @@ pub async fn update_ytdlp(app: AppHandle) -> Result<UpdateResult, AppError> {
     })
 }
 
+/// تحديث واحد في كل مرة: زر «تحديث» والإصلاح التلقائي معًا كانا يستبدلان yt-dlp.exe في الوقت نفسه
+/// (فشل إعادة التسمية على Windows أو نسخة نصف مكتوبة). قفل غير AUTO_UPDATE، الذي يمسكه heal_ytdlp وهو يستدعينا
+#[cfg(desktop)]
+static UPDATING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// تحديث yt-dlp: يتصل بـ GitHub فقط عندما يضغط المستخدم الزر
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn update_ytdlp(app: AppHandle) -> Result<UpdateResult, AppError> {
+    let _one = UPDATING.lock().await;
     ensure_managed_ytdlp(&app).await?;
     let path = managed_ytdlp(&app)?;
     if !path.exists() {

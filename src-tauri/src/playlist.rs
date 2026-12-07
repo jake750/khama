@@ -204,6 +204,13 @@ pub fn parse_spotify_page(html: &str) -> Result<SpotifyList, AppError> {
 
 /// اسم القائمة → اسم مجلد صالح على كل الأنظمة (أو None إن لم يبقَ منه شيء)
 #[cfg(desktop)]
+/// اسم جهاز محجوز في Windows (CON، AUX، COM1…COM9، LPT0…)، ولو تبعه امتداد: لا يُنشأ ملف أو مجلد به
+pub fn windows_reserved(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.as_bytes()[3].is_ascii_digit())
+}
+
 pub fn folder_name(name: &str) -> Option<String> {
     let cleaned: String = name
         .chars()
@@ -213,10 +220,7 @@ pub fn folder_name(name: &str) -> Option<String> {
     let cleaned: String = cleaned.chars().take(100).collect();
     let mut cleaned = cleaned.trim_matches(|c: char| c == '.' || c == ' ').to_string();
     // أسماء أجهزة محجوزة في Windows (قائمة اسمها «Aux» أو «Con»): لا يُنشأ مجلد بها فيفشل كل عنصر
-    let base = cleaned.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.as_bytes()[3].is_ascii_digit());
-    if reserved {
+    if windows_reserved(&cleaned) {
         cleaned.push('_');
     }
     (!cleaned.is_empty()).then_some(cleaned)

@@ -418,8 +418,8 @@ pub fn queue_convert(app: &AppHandle, request: ConvertRequest, id: Option<u64>) 
     };
     let (id, mut rx) = jobs.claim(id);
     // الخفيف في مساره ولا يأخذ من الحد المشترك مع التنزيلات (R3-F22)
-    let light = is_light(&p);
-    let sem = queue.lane(&p);
+    let light = is_light_for(&p, &request.options);
+    let sem = queue.lane(light);
     let app2 = app.clone();
     // للسجلّ: التحويلات (ومنها المجلدات المراقَبة) تُسجَّل كالتنزيلات (U-62، U-75)
     let (source, preset_id) = (request.inputs.first().cloned().unwrap_or_default(), request.preset.clone());

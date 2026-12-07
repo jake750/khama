@@ -220,16 +220,17 @@ pub fn align(cues: &[Cue], heard: &[Word]) -> Vec<Word> {
         heard.iter().map(|w| norm(&w.w)).collect(),
     );
     // LCS بالبرمجة الديناميكية (نص ساعة ≈ 9000 كلمة: نافذة حول القطر تكفي لأن النصين متقاربان).
-    // تُخزَّن النافذة وحدها (صف بعرض النافذة) لا الجدول كله: ساعة كانت تحجز نحو 160 م.ب، والآن نحو 7.
+    // تُخزَّن النافذة وحدها (صف بعرض النافذة) لا الجدول كله: ساعة كانت تحجز نحو 160 م.ب، والآن نحو 14.
     let (n, m) = (a.len(), b.len());
     let mut times: Vec<Option<(f64, f64)>> = vec![None; n];
     if n > 0 && m > 0 {
         let band = 200usize.max(n.abs_diff(m) + 50);
         let width = (2 * band + 1).min(m);
         let lo_of = |i: usize| (i * m / n).saturating_sub(band).max(1);
-        let mut dp = vec![0u16; (n + 1) * width];
+        // u32: أكثر من 65535 كلمة مطابقة (محاضرة سبع ساعات) كانت تلتفّ بصمت
+        let mut dp = vec![0u32; (n + 1) * width];
         // ما خارج نافذة صفه صفر، كما كان في الجدول الكامل
-        let at = |dp: &[u16], i: usize, j: usize| -> u16 {
+        let at = |dp: &[u32], i: usize, j: usize| -> u32 {
             if i == 0 || j == 0 {
                 return 0;
             }
@@ -279,25 +280,36 @@ pub fn align(cues: &[Cue], heard: &[Word]) -> Vec<Word> {
         while j < n && times[j].is_none() {
             j += 1;
         }
-        let cue = &cues[script[i].1];
-        let from = out
-            .last()
-            .map_or(cue.start, |w| w.end)
-            .max(cue.start.min(out.last().map_or(cue.start, |w| w.end)));
-        let to = if j < n { times[j].unwrap().0 } else { cues[script[j - 1].1].end }.max(from + 0.05 * (j - i) as f64);
-        let total: usize = (i..j).map(|k| script[k].0.chars().count() + 1).sum();
-        let mut t = from;
-        for (w, _) in &script[i..j] {
-            let d = (to - from) * (w.chars().count() + 1) as f64 / total as f64;
-            out.push(Word {
-                w: w.clone(),
-                start: t,
-                end: t + d,
-                last: false,
-            });
-            t += d;
+        // كل جملة على حدة: ما فات من جملتين لا يمتد على الصمت أو الموسيقى بينهما،
+        // ويبقى داخل وقت جملته (من بدايتها أو بعد آخر كلمة قبلها، إلى نهايتها أو أول مطابَق بعده)
+        while i < j {
+            let ci = script[i].1;
+            let mut g = i;
+            while g < j && script[g].1 == ci {
+                g += 1;
+            }
+            let cue = &cues[ci];
+            let from = out.last().map_or(cue.start, |w| w.end).max(cue.start);
+            let next = if g == j && j < n {
+                times[j].unwrap().0.min(cue.end)
+            } else {
+                cue.end
+            };
+            let to = next.max(from + 0.05 * (g - i) as f64);
+            let total: usize = (i..g).map(|k| script[k].0.chars().count() + 1).sum();
+            let mut t = from;
+            for (w, _) in &script[i..g] {
+                let d = (to - from) * (w.chars().count() + 1) as f64 / total as f64;
+                out.push(Word {
+                    w: w.clone(),
+                    start: t,
+                    end: t + d,
+                    last: false,
+                });
+                t += d;
+            }
+            i = g;
         }
-        i = j;
     }
     for k in 0..out.len() {
         out[k].last = script.get(k + 1).is_none_or(|(_, c)| *c != script[k].1);
@@ -369,6 +381,30 @@ mod tests {
         // الكلمة التي لم تُسمع: بعد السابقة وقبل نهاية الجملة
         assert!(out[4].start >= out[3].end - 1e-9 && out[4].end <= 4.0 + 1e-9);
         assert!(out[4].last);
+    }
+
+    /// ما لم يُسمع لا يمتد على الموسيقى بين جملتين: كلمتا الجملة الأولى تبقيان قبل 12 ث،
+    /// وأول كلمة في الثانية تبدأ مع جملتها عند 40 ث
+    #[test]
+    fn unmatched_words_stay_inside_their_cue() {
+        let cue = |start: f64, end: f64, text: &str| Cue {
+            start,
+            end,
+            text: text.into(),
+        };
+        let cues = vec![cue(10.0, 12.0, "قال الشيخ كلاما"), cue(40.0, 42.0, "ثم سكت طويلا")];
+        let h = |w: &str, s: f64| Word {
+            w: w.into(),
+            start: s,
+            end: s + 0.4,
+            last: false,
+        };
+        let out = align(&cues, &[h("قال", 10.0), h("طويلا", 41.5)]);
+        assert_eq!(out.len(), 6);
+        assert!(out[1].start >= 10.4 - 1e-9 && out[2].end <= 12.0 + 1e-9, "{:?}", out);
+        assert!(out[2].last);
+        assert!((out[3].start - 40.0).abs() < 1e-9 && out[4].end <= 41.5 + 1e-9, "{:?}", out);
+        assert_eq!(out[5].start, 41.5);
     }
 
     #[test]

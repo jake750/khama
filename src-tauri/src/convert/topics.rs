@@ -531,7 +531,11 @@ static SETUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// ينزّل whisper.cpp والنموذج مرة واحدة (مع فحص البصمة). يعيد (البرنامج، النموذج)، أو None إن أُلغي
 async fn ensure_whisper(c: &Ctx<'_>, cancel: &mut watch::Receiver<bool>) -> Result<Option<(PathBuf, PathBuf)>, AppError> {
     let arch = WHISPER.ok_or_else(|| AppError::new("transcribeUnsupported"))?;
-    let _guard = SETUP.lock().await;
+    // من ينتظر تنزيل النموذج لعملية أخرى يمكن إلغاؤه وهو ينتظر
+    let _guard = tokio::select! {
+        g = SETUP.lock() => g,
+        _ = download::canceled(cancel) => return Ok(None),
+    };
     let dir = separate::ai_dir(c.app)?;
     std::fs::create_dir_all(&dir)?;
     let bin_dir = dir.join("whisper");
@@ -913,7 +917,13 @@ pub(super) async fn run_topics(
         let a = ["-hide_banner", "-nostdin", "-y", "-i", &info.path, "-map", "0:s:0", "-f", "srt"];
         let mut cmd = tools::command(&c.tools.ffmpeg);
         cmd.args(a).arg(&out);
-        if cmd.output().await.is_ok_and(|r| r.status.success()) {
+        // ملف كبير على قرص شبكة: الإلغاء يوقفه، ولا ينتظر ffmpeg عالقًا للأبد (يُقتل بإسقاط أمره)
+        let run = tokio::time::timeout(std::time::Duration::from_secs(600), cmd.output());
+        let done = tokio::select! {
+            r = run => r.ok().and_then(|r| r.ok()),
+            _ = download::canceled(cancel) => return Ok(None),
+        };
+        if done.is_some_and(|r| r.status.success()) {
             cues = read_subs(&out);
         }
     }
@@ -966,6 +976,8 @@ pub(super) async fn run_topics(
         t.start = t.start.max(lo);
         t.end = t.end.min(end_max);
     }
+    // ترجمة أطول من الملف (ترجمة الفيديو الكامل بجانب نسخة مقصوصة): لا موضوع بطول سالب
+    topics.retain(|t| t.end > t.start);
     Ok(Some(TopicsResult {
         silences,
         levels,
@@ -1027,6 +1039,7 @@ pub(super) async fn run_topics_url(
                 t.start = t.start.max(lo);
                 t.end = t.end.min(end_max);
             }
+            topics.retain(|t| t.end > t.start);
             return Ok(Some(TopicsResult {
                 silences,
                 levels: None,

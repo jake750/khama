@@ -925,12 +925,26 @@ fn light_jobs_run_beside_a_heavy_one() {
     ] {
         assert!(!is_light(&p(id)), "{id} ثقيل");
     }
+    // إزالة الموسيقى في صيغة صوت تشغّل نموذج الفصل: ثقيلة رغم أن الصيغة خفيفة
+    let no_music = ConvertOptions {
+        remove_music: true,
+        ..Default::default()
+    };
+    assert!(!is_light_for(&p("mp3"), &no_music));
+    assert!(is_light_for(&p("mp3"), &ConvertOptions::default()));
+    assert!(is_light_for(&p("rewrap_mp4"), &no_music), "النسخ بلا ترميز لا يفصل");
     let q = ConvertQueue::default();
-    let _prores = q.lane(&p("prores_hq")).try_acquire_owned().expect("الأول يبدأ");
-    assert!(q.lane(&p("edit_h264")).try_acquire_owned().is_err(), "الثقيل الثاني ينتظر");
-    let _a = q.lane(&p("rewrap_mp4")).try_acquire_owned().expect("النسخ بجانب ProRes");
-    let _b = q.lane(&p("mp3")).try_acquire_owned().expect("والصوت أيضًا");
-    assert!(q.lane(&p("frame_png")).try_acquire_owned().is_err(), "حتى LIGHT_JOBS خفيفين معًا");
+    let _prores = q.lane(is_light(&p("prores_hq"))).try_acquire_owned().expect("الأول يبدأ");
+    assert!(
+        q.lane(is_light(&p("edit_h264"))).try_acquire_owned().is_err(),
+        "الثقيل الثاني ينتظر"
+    );
+    let _a = q.lane(is_light(&p("rewrap_mp4"))).try_acquire_owned().expect("النسخ بجانب ProRes");
+    let _b = q.lane(is_light(&p("mp3"))).try_acquire_owned().expect("والصوت أيضًا");
+    assert!(
+        q.lane(is_light(&p("frame_png"))).try_acquire_owned().is_err(),
+        "حتى LIGHT_JOBS خفيفين معًا"
+    );
     assert_eq!(LIGHT_JOBS, 2);
 }
 

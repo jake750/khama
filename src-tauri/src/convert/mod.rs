@@ -80,9 +80,9 @@ impl Default for ConvertQueue {
 }
 
 impl ConvertQueue {
-    /// المسار الذي ينتظر فيه تحويل بهذه الصيغة
-    pub fn lane(&self, p: &Preset) -> Arc<Semaphore> {
-        if is_light(p) { self.light.clone() } else { self.heavy.clone() }
+    /// المسار الذي ينتظر فيه التحويل: الخفيف أو الثقيل (`is_light_for`)
+    pub fn lane(&self, light: bool) -> Arc<Semaphore> {
+        if light { self.light.clone() } else { self.heavy.clone() }
     }
 }
 
@@ -94,6 +94,12 @@ pub fn is_light(p: &Preset) -> bool {
         PKind::Detect => p.id != "topics",
         PKind::Video | PKind::Gif | PKind::Sequence | PKind::Stems => false,
     }
+}
+
+/// خفيف لهذا الطلب بالذات: «إزالة الموسيقى» في صيغة صوت تشغّل نموذج الفصل على كل الأنوية،
+/// فتنتظر في المسار الثقيل ومع الحد المشترك، لا اثنتان معًا بجانب تحويل ثقيل
+pub fn is_light_for(p: &Preset, o: &ConvertOptions) -> bool {
+    is_light(p) && !(p.kind == PKind::Audio && o.remove_music)
 }
 
 /// مشفّرات كرت الشاشة المتاحة فعلًا على هذا الجهاز (تُفحص مرة واحدة)

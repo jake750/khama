@@ -347,7 +347,11 @@ pub async fn ensure_assets(
     id: u64,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<(PathBuf, PathBuf)>, AppError> {
-    let _guard = SETUP.lock().await;
+    // من ينتظر تنزيل النموذج لعملية أخرى يمكن إلغاؤه وهو ينتظر
+    let _guard = tokio::select! {
+        g = SETUP.lock() => g,
+        _ = crate::download::canceled(cancel) => return Ok(None),
+    };
     let dir = ai_dir(app)?;
     std::fs::create_dir_all(&dir)?;
     let model = dir.join(m.asset.name);
@@ -1103,9 +1107,19 @@ pub async fn process_file(
     );
     let mut cmd = tools::command(&tools.ffmpeg);
     cmd.args(final_args(input, &wav, output, start, end, keep));
-    let out = cmd.output().await?;
+    // الإلغاء يصل إلى الدمج الأخير أيضًا (RC9): ffmpeg يُقتل بإسقاط أمره (kill_on_drop)، ويُحذف نصف الملف،
+    // فلا تصير البطاقة «اكتمل» بعد أن ضغط المستخدم «إلغاء»
+    let out = tokio::select! {
+        out = cmd.output() => Some(out),
+        _ = crate::download::canceled(cancel) => None,
+    };
     let _ = std::fs::remove_file(&wav);
     let _ = std::fs::remove_file(music_companion(&wav));
+    let Some(out) = out else {
+        let _ = std::fs::remove_file(output);
+        return Ok(false);
+    };
+    let out = out?;
     if !out.status.success() {
         return Err(AppError::with_detail(
             "encodeFailed",

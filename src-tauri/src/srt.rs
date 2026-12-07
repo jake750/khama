@@ -72,7 +72,8 @@ pub fn parse(content: &str) -> Vec<Cue> {
             continue;
         };
         let text = lines.collect::<Vec<_>>().join("\n");
-        if !text.trim().is_empty() {
+        // سطر نهايته قبل بدايته (ملف تالف): يُترك، وإلا كتبه القص والأقسام «10s --> 5s»
+        if !text.trim().is_empty() && end >= start {
             cues.push(Cue { start, end, text });
         }
     }

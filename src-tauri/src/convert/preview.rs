@@ -115,7 +115,9 @@ pub async fn preview_frame(
     };
     copy_in(&options.lut, "lut.cube")?;
     if let Some(sub) = &options.subtitles {
-        copy_in(&options.subtitles, &format!("sub.{}", sub_ext(sub)))?;
+        // مثل التصدير (RC10): ترجمة Windows-1256 أو UTF-16 تُكتب UTF-8، وإلا ظهرت رموزًا مكسورة في المعاينة وحدها
+        let bytes = std::fs::read(sub).map_err(|e| AppError::with_detail("badInput", format!("{sub}: {e}")))?;
+        std::fs::write(work.join(format!("sub.{}", sub_ext(sub))), crate::srt::decode(&bytes))?;
     }
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

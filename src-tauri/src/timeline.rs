@@ -707,11 +707,9 @@ pub fn safe_name(name: &str) -> String {
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let cleaned: String = cleaned.trim_matches(['.', ' ']).chars().take(120).collect();
     let cleaned = cleaned.trim_matches(['.', ' ']).to_string();
-    let reserved = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3"];
-    let stem = cleaned.split('.').next().unwrap_or("").to_uppercase();
     if cleaned.is_empty() {
         "Khama".into()
-    } else if reserved.contains(&stem.as_str()) {
+    } else if crate::playlist::windows_reserved(&cleaned) {
         format!("_{cleaned}")
     } else {
         cleaned
@@ -1316,6 +1314,9 @@ mod tests {
     fn names_are_safe_and_free() {
         assert_eq!(safe_name("a/b:c*? <d>.  "), "a b c d");
         assert_eq!(safe_name("con"), "_con");
+        assert_eq!(safe_name("com5"), "_com5", "COM5–9 وLPT4–9 محجوزة أيضًا");
+        assert_eq!(safe_name("LPT9.part"), "_LPT9.part");
+        assert_eq!(safe_name("COM10"), "COM10");
         assert_eq!(safe_name("..."), "Khama");
         assert_eq!(safe_name(&"ب".repeat(300)).chars().count(), 120);
         let dir = std::env::temp_dir().join(format!("khama-tl-{}", std::process::id()));

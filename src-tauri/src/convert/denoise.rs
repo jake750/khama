@@ -104,12 +104,14 @@ pub(super) async fn run_denoise(
     a.extend(["-progress", "pipe:1", "-nostats"].iter().map(|s| s.to_string()));
     a.push(temp.to_string_lossy().into_owned());
     let dur = o.end.or(info.duration).unwrap_or(0.0) - start.unwrap_or(0.0);
-    if run_ffmpeg(c.app, c.id, c.tools, &a, c.work, dur, "converting", cancel)
-        .await?
-        .is_none()
-    {
-        let _ = std::fs::remove_file(&temp);
-        return Ok(None);
+    // فشل أو إلغاء: لا يبقى الملف المؤقت (قد يبلغ غيغابايتات) في مجلد المستخدم حتى التنظيف اليومي
+    match run_ffmpeg(c.app, c.id, c.tools, &a, c.work, dur, "converting", cancel).await {
+        Ok(Some(_)) => {}
+        done => {
+            let _ = std::fs::remove_file(&temp);
+            done?;
+            return Ok(None);
+        }
     }
     let dest = unique_path(&dir, &format!("{stem} [{}].{ext}", p.suffix));
     std::fs::rename(&temp, &dest).map_err(|e| {
