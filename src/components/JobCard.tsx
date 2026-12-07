@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppError, ConvertRequest, Cue, DownloadRequest, Word, JobState, JobUpdate, Retry, SilenceLevels, Topic } from "../api";
 import type { Range, SilenceEdits, TopicPlan } from "../reels";
-import { LevelsLine, TopicPanel, type ExportOptions } from "./TopicPanel";
+import { LevelsLine, TopicPanel, type ClipEdits, type ExportOptions } from "./TopicPanel";
 import { SceneExport, SilenceView } from "./SilenceView";
 import { removedSilences, silencePads } from "../topics";
 import { formatDuration, formatEta, formatSpeed, formatTimecode } from "../format";
@@ -51,6 +51,8 @@ export interface Job {
   thumbnail?: string | null;
   /** طلب فتح استوديو الريلز لهذه المهمة (وقت الطلب): من شاشة الريلز، أو وحده حين ينتهي تحليل بدأ منها */
   studioAsk?: number;
+  /** حدود المقاطع وعناوينها وما اختير منها في مشروع الريلز (TopicPanel) */
+  clipEdits?: ClipEdits;
   /** تنزيل مجدول: وقت البدء (ms) */
   at?: number;
   /** إعادة تلقائية بعد خطأ عابر (R3-F4) */
@@ -195,6 +197,7 @@ export function JobCard(props: {
   onEditWords?: (words: Word[] | null) => void;
   /** يحفظ تعديلات الوقفات (null = كلها بالهامشين المعتادين) */
   onEditSilences?: (edits: SilenceEdits | null) => void;
+  onEditClips?: (edits: ClipEdits) => void;
   /** بطاقة تنزيل مكتمل: حلّل مواضيعه */
   onFindTopics?: () => void;
   /** زر الإصلاح المقترح للخطأ (تحديث yt-dlp ثم إعادة، أو الكوكيز) (R2-2) */
@@ -362,6 +365,8 @@ export function JobCard(props: {
             onWords={props.onEditWords}
             silenceEdits={j.silenceEdits}
             onSilenceEdits={props.onEditSilences}
+            clipEdits={j.clipEdits}
+            onClipEdits={props.onEditClips}
             pads={pads}
             reel={props.reelRange}
             title={j.title}

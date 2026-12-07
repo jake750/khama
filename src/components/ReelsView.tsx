@@ -97,6 +97,10 @@ export interface ReelsProject {
   fit: number;
 }
 
+/** خيارات مدة الريل (ث) */
+const REEL_MIN = [5, 10, 15, 20, 30, 45, 60];
+const REEL_MAX = [30, 45, 60, 90, 120, 180];
+
 export const ReelsView = memoView(function ReelsView(props: {
   project?: ReelsProject | null;
   onOpenStudio?: () => void;
@@ -448,14 +452,17 @@ export const ReelsView = memoView(function ReelsView(props: {
             <Pick
               label={`${t.reelLength} · ${t.reelMin}`}
               value={opts.reelMin}
-              onChange={(v) => set({ reelMin: v })}
-              options={[5, 10, 15, 20, 30, 45, 60].map((v) => ({ value: v, label: t.secs(v) }))}
+              // الأقصر فوق الأطول كان يجعل كل موضوع «لا يصلح» بلا تقسيم ممكن: الآخر يتبعه
+              onChange={(v) => set({ reelMin: v, ...(v >= opts.reelMax ? { reelMax: REEL_MAX.find((x) => x > v) ?? v * 2 } : {}) })}
+              options={REEL_MIN.map((v) => ({ value: v, label: t.secs(v) }))}
             />
             <Pick
               label={`${t.reelLength} · ${t.reelMax}`}
               value={opts.reelMax}
-              onChange={(v) => set({ reelMax: v })}
-              options={[30, 45, 60, 90, 120, 180].map((v) => ({ value: v, label: t.secs(v) }))}
+              onChange={(v) =>
+                set({ reelMax: v, ...(v <= opts.reelMin ? { reelMin: [...REEL_MIN].reverse().find((x) => x < v) ?? 5 } : {}) })
+              }
+              options={REEL_MAX.map((v) => ({ value: v, label: t.secs(v) }))}
             />
           </div>
           <div className="reels-toggles">
@@ -487,7 +494,7 @@ export const ReelsView = memoView(function ReelsView(props: {
                   onChange={(v) => set({ silenceDb: v })}
                   options={[
                     { value: null, label: t.silenceAuto },
-                    ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `${v} dB` })),
+                    ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `\u200E\u2212${-v} dB` })),
                   ]}
                 />
                 <Pick

@@ -182,95 +182,117 @@ export interface PauseEdgeActs {
   key: (e: ReactKeyboardEvent<HTMLSpanElement>) => void;
 }
 
-const AudioTrack = memo(function AudioTrack(p: {
-  levels?: SilenceLevels;
-  silences: Range[];
-  cuts: Range[];
-  edits?: SilenceEdits | null;
-  pps: number;
-  width: number;
-  /** الوقفة المختارة، ومقبضا ما يُحذف منها */
-  pause?: PauseState | null;
-  edgeActs?: PauseEdgeActs;
-  labels?: { start: string; end: string; hint: string };
-  onSeek: (clientX: number) => void;
-  onDouble?: (clientX: number) => void;
-}) {
-  const H = TRACK.audio;
-  const mid = H / 2;
-  const lv = p.levels;
-  // الموجة لا تتغيّر مع اختيار وقفة أو سحب مقبضها
-  const wave = useMemo(() => {
-    if (!lv?.envelope?.length || !lv.envStep) return null;
-    const x0 = lv.envStart ?? 0;
-    const step = lv.envStep;
-    const amp = (db: number) => ((clamp(db, -80, 0) + 80) / 80) * (mid - 2);
-    const x = (i: number) => ((x0 + i * step) * p.pps).toFixed(1);
-    const top = lv.envelope.map((db, i) => `${x(i)},${(mid - amp(db)).toFixed(1)}`);
-    const bottom = lv.envelope.map((db, i) => `${x(i)},${(mid + amp(db)).toFixed(1)}`).reverse();
-    return `M${top.join(" L")} L${bottom.join(" L")} Z`;
-  }, [lv, p.pps, mid]);
-  const pause = p.pause;
-  const edge = (which: 0 | 1, at: number) =>
-    p.edgeActs &&
-    p.labels && (
-      <span
-        className={`st-pause-edge ${which ? "end" : "start"}`}
-        style={{ left: at * p.pps }}
-        role="slider"
-        aria-label={which ? p.labels.end : p.labels.start}
-        aria-valuemin={pause!.sil[0]}
-        aria-valuemax={pause!.sil[1]}
-        aria-valuenow={at}
-        aria-valuetext={formatTimecode(at)}
-        title={p.labels.hint}
-        data-edge={which}
-        tabIndex={0}
-        onKeyDown={p.edgeActs.key}
-        onPointerDown={p.edgeActs.down}
-        onPointerMove={p.edgeActs.move}
-        onPointerUp={p.edgeActs.up}
-        onPointerCancel={p.edgeActs.up}
-        onDoubleClick={(e) => e.stopPropagation()}
-      />
+const AudioTrack = memo(
+  function AudioTrack(p: {
+    levels?: SilenceLevels;
+    silences: Range[];
+    cuts: Range[];
+    edits?: SilenceEdits | null;
+    pps: number;
+    width: number;
+    /** الوقفة المختارة، ومقبضا ما يُحذف منها */
+    pause?: PauseState | null;
+    edgeActs?: PauseEdgeActs;
+    labels?: { start: string; end: string; hint: string };
+    onSeek: (clientX: number) => void;
+    onDouble?: (clientX: number) => void;
+  }) {
+    const H = TRACK.audio;
+    const mid = H / 2;
+    const lv = p.levels;
+    // الموجة لا تتغيّر مع اختيار وقفة أو سحب مقبضها
+    const wave = useMemo(() => {
+      if (!lv?.envelope?.length || !lv.envStep) return null;
+      const x0 = lv.envStart ?? 0;
+      const step = lv.envStep;
+      const amp = (db: number) => ((clamp(db, -80, 0) + 80) / 80) * (mid - 2);
+      const x = (i: number) => ((x0 + i * step) * p.pps).toFixed(1);
+      const top = lv.envelope.map((db, i) => `${x(i)},${(mid - amp(db)).toFixed(1)}`);
+      const bottom = lv.envelope.map((db, i) => `${x(i)},${(mid + amp(db)).toFixed(1)}`).reverse();
+      return `M${top.join(" L")} L${bottom.join(" L")} Z`;
+    }, [lv, p.pps, mid]);
+    const pause = p.pause;
+    const edge = (which: 0 | 1, at: number) =>
+      p.edgeActs &&
+      p.labels && (
+        <span
+          className={`st-pause-edge ${which ? "end" : "start"}`}
+          style={{ left: at * p.pps }}
+          role="slider"
+          aria-label={which ? p.labels.end : p.labels.start}
+          aria-valuemin={pause!.sil[0]}
+          aria-valuemax={pause!.sil[1]}
+          aria-valuenow={at}
+          aria-valuetext={formatTimecode(at)}
+          title={p.labels.hint}
+          data-edge={which}
+          tabIndex={0}
+          onKeyDown={p.edgeActs.key}
+          onPointerDown={p.edgeActs.down}
+          onPointerMove={p.edgeActs.move}
+          onPointerUp={p.edgeActs.up}
+          onPointerCancel={p.edgeActs.up}
+          onDoubleClick={(e) => e.stopPropagation()}
+        />
+      );
+    return (
+      <div
+        className="st-track st-audio"
+        style={{ height: H }}
+        onPointerDown={(e) => p.onSeek(e.clientX)}
+        onDoubleClick={p.onDouble && ((e) => p.onDouble!(e.clientX))}
+      >
+        <svg width={p.width} height={H} aria-hidden="true">
+          {p.silences.map((sil, i) => (
+            <rect
+              key={`s${i}`}
+              className={p.edits && p.edits[silenceKey(sil)] === null ? "st-sil kept" : "st-sil"}
+              x={sil[0] * p.pps}
+              width={Math.max(1, (sil[1] - sil[0]) * p.pps)}
+              y={0}
+              height={H}
+            />
+          ))}
+          {wave && <path className="st-wave" d={wave} />}
+          {p.cuts.map(([s, e], i) => (
+            <rect
+              key={`c${i}`}
+              className="st-cut"
+              x={s * p.pps}
+              width={Math.max(1, (e - s) * p.pps)}
+              y={H * 0.15}
+              height={H * 0.7}
+              rx={2}
+            />
+          ))}
+        </svg>
+        {pause && (
+          <>
+            <div
+              className={`st-pause-sel ${pause.kind}`}
+              style={{ left: pause.sil[0] * p.pps, width: Math.max(2, (pause.sil[1] - pause.sil[0]) * p.pps) }}
+              aria-hidden="true"
+            />
+            {pause.cut && edge(0, pause.cut[0])}
+            {pause.cut && edge(1, pause.cut[1])}
+          </>
+        )}
+      </div>
     );
-  return (
-    <div
-      className="st-track st-audio"
-      style={{ height: H }}
-      onPointerDown={(e) => p.onSeek(e.clientX)}
-      onDoubleClick={p.onDouble && ((e) => p.onDouble!(e.clientX))}
-    >
-      <svg width={p.width} height={H} aria-hidden="true">
-        {p.silences.map((sil, i) => (
-          <rect
-            key={`s${i}`}
-            className={p.edits && p.edits[silenceKey(sil)] === null ? "st-sil kept" : "st-sil"}
-            x={sil[0] * p.pps}
-            width={Math.max(1, (sil[1] - sil[0]) * p.pps)}
-            y={0}
-            height={H}
-          />
-        ))}
-        {wave && <path className="st-wave" d={wave} />}
-        {p.cuts.map(([s, e], i) => (
-          <rect key={`c${i}`} className="st-cut" x={s * p.pps} width={Math.max(1, (e - s) * p.pps)} y={H * 0.15} height={H * 0.7} rx={2} />
-        ))}
-      </svg>
-      {pause && (
-        <>
-          <div
-            className={`st-pause-sel ${pause.kind}`}
-            style={{ left: pause.sil[0] * p.pps, width: Math.max(2, (pause.sil[1] - pause.sil[0]) * p.pps) }}
-            aria-hidden="true"
-          />
-          {pause.cut && edge(0, pause.cut[0])}
-          {pause.cut && edge(1, pause.cut[1])}
-        </>
-      )}
-    </div>
-  );
-});
+  },
+  // الوقفة المختارة تُبنى من جديد مع كل رسم للاستوديو (ورأس التشغيل يتحرك 25 مرة في الثانية): تُقارن بقيمتها،
+  // وإلا أعاد الشريط رسم آلاف مستطيلات الصمت مع كل خطوة
+  (a, b) =>
+    (Object.keys(a) as (keyof typeof a)[]).every((k) => k === "pause" || a[k] === b[k]) &&
+    Object.keys(a).length === Object.keys(b).length &&
+    samePause(a.pause, b.pause),
+);
+
+function samePause(a?: PauseState | null, b?: PauseState | null) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.kind === b.kind && a.sil[0] === b.sil[0] && a.sil[1] === b.sil[1] && a.cut?.[0] === b.cut?.[0] && a.cut?.[1] === b.cut?.[1];
+}
 
 /** أسطر ترجمة المقطع المختار على خط المصدر، كما ستُصدَّر. النقر المزدوج على سطر يفتحه للتعديل */
 const SubTrack = memo(function SubTrack(p: {
@@ -308,6 +330,9 @@ const SubTrack = memo(function SubTrack(p: {
  * والصوت مع الصمت المكتشف وما يُحذف منه، وأسطر ترجمة المقطع المختار كما ستُصدَّر. حدّا المقطع يُسحبان
  * (ويلتصقان بحدود الصمت والجمل ورأس التشغيل)، وI وO تضعانهما عند رأس التشغيل.
  */
+/** حقول الكتابة: فيها تبقى الحروف والمسافة والأسهم للكتابة. مربعات الاختيار ليست منها (المسافة فيها للتشغيل) */
+const TYPING = "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable='true']";
+
 export function ReelsStudio(props: StudioProps) {
   const { t } = useI18n();
   const { clips, o, setO } = props;
@@ -320,7 +345,10 @@ export function ReelsStudio(props: StudioProps) {
   );
   const sel = clips.find((c) => c.key === selKey) ?? null;
   const stats = sel ? clipStats(sel.range, props.silences, cuts) : null;
-  const fits = !!stats && stats.after >= props.reel[0] && stats.after <= props.reel[1];
+  // الطول الذي سيُصدَّر: بعد الحذف إن اختير «بدون صمت»، وإلا كما هو (كان يُحكم بعد الحذف دائمًا،
+  // فيبدو مقطع 100 ث أخضر لريل 15–90 ث ويُصدَّر 100 ث)
+  const outLen = stats ? (o.tight ? stats.after : stats.length) : 0;
+  const fits = !!stats && outLen >= props.reel[0] && outLen <= props.reel[1];
 
   // أسطر ترجمة المقطع المختار كما ستُصدَّر (بعد حذف الصمت إن اختير)، وعلى خط المصدر لمسار الترجمة
   const selRange = sel?.range;
@@ -474,14 +502,16 @@ export function ReelsStudio(props: StudioProps) {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    // Ctrl + العجلة: زووم حول المؤشر، والعجلة وحدها تمرّر أفقيًا كما في برامج المونتاج
+    // Ctrl + العجلة: زووم حول المؤشر، والعجلة وحدها تمرّر أفقيًا كما في برامج المونتاج.
+    // في النافذة الضيقة الاستوديو عمود يُمرَّر رأسيًا: العجلة له هناك، والتايم لاين بـ Shift أو بالسحب
+    const narrow = window.matchMedia("(max-width: 900px)");
     const onWheel = (e: WheelEvent) => {
       const { pps, view } = zoomRef.current;
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const x = e.clientX - el.getBoundingClientRect().left;
         view(pps * (e.deltaY < 0 ? 1.25 : 0.8), (el.scrollLeft + x) / pps, x);
-      } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+      } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth && !narrow.matches) {
         e.preventDefault();
         el.scrollLeft += e.deltaY;
       }
@@ -566,12 +596,16 @@ export function ReelsStudio(props: StudioProps) {
       return void (selPause != null ? setSelPause(null) : props.onClose());
     }
     const el = e.target as HTMLElement | null;
-    if (el?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+    if (el?.closest?.(TYPING)) return;
+    // مفتاح عالجه عنصره (الأسهم في مفتاح الأقسام أو على حد مقطع): لا يحرّك رأس التشغيل أو يغيّر المقطع أيضًا
+    if (e.defaultPrevented) return;
     if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && !e.shiftKey && undo.current.length) {
       e.preventDefault();
       return undoLast();
     }
-    if (e.code === "KeyK" && !e.ctrlKey && !e.metaKey && selPause != null && canPause) {
+    // اختصارات الاستوديو حروف وحدها: Ctrl+Shift+I وCtrl+= للنظام والمتصفح لا لـ«ابدأ هنا» والتكبير
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === "KeyK" && selPause != null && canPause) {
       e.preventDefault();
       return toggleKeep(selPause);
     }
@@ -772,9 +806,10 @@ export function ReelsStudio(props: StudioProps) {
     card.current?.focus();
     const down = (e: KeyboardEvent) => act.current.onKey(e);
     // المسافة تنقر الزر المركَّز عند رفعها: نمنعها ما دامت للتشغيل
+    // ومربعات الاختيار مثل الأزرار: المسافة تشغّل ولا تُلغي «ضمن التصدير» أو «أبقِ» بصمت
     const up = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.code === "Space" && !el?.closest?.("input, textarea, select, [contenteditable='true']")) e.preventDefault();
+      if (e.code === "Space" && !el?.closest?.(TYPING)) e.preventDefault();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -811,16 +846,18 @@ export function ReelsStudio(props: StudioProps) {
   const clipList = (
     <ol className="st-list" aria-label={t.studioClips}>
       {clips.map((c) => {
-        const after = afterOf.get(c.key) ?? 0;
+        const after = o.tight ? (afterOf.get(c.key) ?? 0) : c.range[1] - c.range[0];
         return (
           <li key={c.key} className={`kind-${c.kind}${c.key === selKey ? " sel" : ""}${c.part != null ? " part" : ""}`}>
             <input type="checkbox" checked={props.picked.has(c.key)} onChange={() => props.onToggle(c.key)} aria-label={c.name} />
             <button type="button" className="st-list-btn" onClick={() => select(c, true)} aria-current={c.key === selKey}>
-              <i className={`st-dot kind-${c.kind}`} aria-hidden="true" />
+              <i className={`st-dot kind-${c.kind}`} aria-hidden="true" title={t.topicKind[c.kind]} />
               <span className="st-list-name" dir="auto">
                 {c.name}
               </span>
               <span className="faint ltr-num">{formatDuration(after)}</span>
+              {/* يصلح أو لا: اللون وحده لا يقوله لقارئ الشاشة ولا لمن لا يميّز الأحمر من الأخضر */}
+              <span className="sr-only">{t.topicKind[c.kind]}</span>
             </button>
           </li>
         );
@@ -951,9 +988,9 @@ export function ReelsStudio(props: StudioProps) {
                     </div>
                     <div className={fits ? "ok" : "warn"} title={t.topicReelHint(props.reel[0], props.reel[1])}>
                       <dt>
-                        <Icon name="timeline" size={14} /> {t.studioAfter}
+                        <Icon name="timeline" size={14} /> {o.tight ? t.studioAfter : t.studioOut}
                       </dt>
-                      <dd className="ltr-num">{formatDuration(stats.after)}</dd>
+                      <dd className="ltr-num">{formatDuration(outLen)}</dd>
                     </div>
                   </dl>
                   <div className="st-info-actions">

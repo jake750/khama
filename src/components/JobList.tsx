@@ -10,7 +10,7 @@ import { topicsText } from "../topics";
 import type { SourceFile } from "./ConvertView";
 import type { ErrorFix } from "./ErrorBox";
 import { JobCard, type Job } from "./JobCard";
-import type { ExportOptions } from "./TopicPanel";
+import type { ClipEdits, ExportOptions } from "./TopicPanel";
 
 export interface JobActions {
   cancel: (j: Job) => void;
@@ -31,6 +31,7 @@ export interface JobActions {
   exportTopics: (j: Job, sections: Range[], o: ExportOptions) => void;
   editWords: (j: Job, words: Word[] | null) => void;
   editSilences: (j: Job, edits: SilenceEdits | null) => void;
+  editClips: (j: Job, edits: ClipEdits) => void;
 }
 
 /** بطاقات العمليات. App يُعاد رسمه مع كل تقدّم، ولا تُرسم من جديد إلا بطاقة تغيّرت مهمتها أو دورها */
@@ -113,6 +114,7 @@ const JobRow = memo(function JobRow(props: {
       onExportTopics={j.topics?.length ? (secs, o) => a.exportTopics(j, secs, o) : undefined}
       onEditWords={j.topics?.length ? (w) => a.editWords(j, w) : undefined}
       onEditSilences={j.topics?.length ? (e) => a.editSilences(j, e) : undefined}
+      onEditClips={j.topics?.length ? (e) => a.editClips(j, e) : undefined}
       onFindTopics={download && file ? () => a.findTopics(j) : undefined}
     />
   );

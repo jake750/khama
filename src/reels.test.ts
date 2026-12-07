@@ -9,6 +9,7 @@ import {
   keptLengthOf,
   keptPieces,
   keptSource,
+  mergeRanges,
   planTopic,
   savedSummary,
   scenePieces,
@@ -357,4 +358,21 @@ it("shifted pause edits keep their pauses", () => {
   const moved = sil.map(([s, e]) => [s - 100.1, e - 100.1] as Range);
   expect(editedCuts(moved, 0.15, 0.15, shifted)).toEqual([[expect.closeTo(4.8, 6), expect.closeTo(5.5, 6)]]);
   expect(shiftEdits(undefined, sil, 1)).toBeUndefined();
+});
+
+describe("mergeRanges", () => {
+  it("joins overlapping and touching clips in time order, without touching the input", () => {
+    const input: [number, number][] = [
+      [60.5, 120],
+      [0, 61],
+      [130, 140],
+      [140, 150],
+      [10, 20],
+    ];
+    expect(mergeRanges(input)).toEqual([
+      [0, 120],
+      [130, 150],
+    ]);
+    expect(input[1]).toEqual([0, 61]);
+  });
 });

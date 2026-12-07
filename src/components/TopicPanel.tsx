@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Cue, SilenceLevels, TimelineMarker, Word } from "../api";
 import { formatDuration, formatTimecode } from "../format";
 import { useI18n } from "../i18n";
@@ -34,6 +34,20 @@ export interface ExportOptions {
   /** إزالة الموسيقى من صوت كل مقطع قبل قصه */
   removeMusic?: boolean;
 }
+
+/**
+ * تعديلات المقاطع: الحدود بعد السحب، والعناوين، وما اختير، وخيارات التصدير. تُحفظ على المهمة لا في البطاقة:
+ * البطاقة تُبنى من جديد مع كل زيارة للتبويب، فكانت تضيع ويُصدَّر بالحدود والأسماء الأولى
+ */
+export interface ClipEdits {
+  shift: Record<string, Range>;
+  titles: Record<number, string>;
+  picked: string[];
+  o: ExportOptions;
+}
+
+/** طلبات فتح الاستوديو التي فُتح لها: البطاقة المبنية من جديد بعدها لا تفتحه مرة ثانية */
+const usedAsks = new Set<number>();
 
 /** الخيارات الأولى للتصدير: كخيارات باقة الريلز (4 كلمات في السطر) */
 export const exportDefaults = (): ExportOptions => ({ ...REELS_PACK, removeMusic: false });
@@ -87,6 +101,8 @@ export function LevelsLine({ levels }: { levels: SilenceLevels }) {
 export function TopicPanel(props: {
   /** يتغيّر حين يُطلب فتح الاستوديو من خارج البطاقة (شاشة الريلز) */
   openStudio?: number;
+  clipEdits?: ClipEdits;
+  onClipEdits?: (edits: ClipEdits) => void;
   rows: TopicRow[];
   plans: TopicPlan[];
   summary: string;
@@ -130,17 +146,50 @@ export function TopicPanel(props: {
       .filter((c) => c.start >= r.start - 0.05 && c.start < r.end)
       .map((c) => c.text)
       .join(" ");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [o, setO] = useState<ExportOptions>(exportDefaults);
+  const init = props.clipEdits;
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(init?.picked));
+  const [o, setO] = useState<ExportOptions>(() => init?.o ?? exportDefaults());
   const [studio, setStudio] = useState(false);
-  // طلب حديث فقط: البطاقة تُركَّب من جديد حين يعود المستخدم إلى التبويب، والطلب القديم باقٍ على المهمة
+  // طلب حديث لم يُستعمل بعد: البطاقة تُبنى من جديد حين يعود المستخدم إلى التبويب، والطلب باقٍ على المهمة
   useEffect(() => {
-    if (props.openStudio && Date.now() - props.openStudio < 5000) setStudio(true);
+    const ask = props.openStudio;
+    if (!ask || usedAsks.has(ask) || Date.now() - ask >= 5000) return;
+    usedAsks.add(ask);
+    setStudio(true);
   }, [props.openStudio]);
   // R3-U5: حدود كل موضوع وجزء بعد التعديل (فرقها عن المقترح)، وعنوان كل موضوع (اسم ملفه عند التصدير)
-  const [shift, setShift] = useState<Record<string, Range>>({});
-  const [titles, setTitles] = useState<Record<number, string>>({});
+  const [shift, setShift] = useState<Record<string, Range>>(() => init?.shift ?? {});
+  const [titles, setTitles] = useState<Record<number, string>>(() => init?.titles ?? {});
+  // إلى المهمة بعد توقف قصير (سحب الحد يغيّره مع كل حركة)، وفورًا حين تُزال البطاقة
+  const onClipEdits = useRef(props.onClipEdits);
+  onClipEdits.current = props.onClipEdits;
+  const pendingEdits = useRef<ClipEdits | null>(null);
+  const firstEdits = useRef(true);
+  useEffect(() => {
+    if (firstEdits.current) {
+      firstEdits.current = false;
+      return;
+    }
+    pendingEdits.current = { shift, titles, picked: [...picked], o };
+    const id = window.setTimeout(() => {
+      if (pendingEdits.current) onClipEdits.current?.(pendingEdits.current);
+      pendingEdits.current = null;
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [shift, titles, picked, o]);
+  useEffect(
+    () => () => {
+      if (pendingEdits.current) onClipEdits.current?.(pendingEdits.current);
+    },
+    [],
+  );
   const player = useRangePlayer(props.path, props.cuts ?? []);
+  const stopPlayer = useRef(player.stop);
+  stopPlayer.current = player.stop;
+  // الاستوديو له مشغّله: معاينة القائمة تتوقف حين يُفتح، من الزر أو وحده
+  useEffect(() => {
+    if (studio) stopPlayer.current();
+  }, [studio]);
   const at = (key: string, base: Range) => adjusted(base, shift[key]);
   const nudge = (key: string, base: Range) => (edge: 0 | 1, by: number) =>
     setShift((cur) => ({ ...cur, [key]: nudged(base, cur[key], edge, by) }));

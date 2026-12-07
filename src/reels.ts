@@ -136,6 +136,20 @@ export function timeline(sections: Range[], cuts: Range[]): { src: Range; at: nu
   return out;
 }
 
+/**
+ * مقاطع متداخلة أو متلاصقة تصير واحدًا، بالترتيب. سحب حد مقطع فوق جاره ثم وصلهما في فيديو واحد كان يُشغَّل
+ * التداخل مرة ويُحسب في الترجمة مرتين (فتتأخر كل سطورها بعده)، ومقطع أسبق ينتهي بعد الأخير كان يُقص ذيله
+ */
+export function mergeRanges(ranges: Range[]): Range[] {
+  const out: Range[] = [];
+  for (const [a, b] of [...ranges].sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
 /** قطع المصدر التي تبقى بترتيبها على الناتج: ما يُرسل لـ«تايم لاين للمونتاج» (R3-F10) */
 export function keptSource(sections: Range[], cuts: Range[]): Range[] {
   return timeline(sections, cuts).map((p) => p.src);
@@ -204,17 +218,35 @@ const SNAP_FWD = 0.25;
  */
 export function trimToSilences(words: Word[], silences: Range[]): Word[] {
   if (!silences.length) return words;
+  // بحث ثنائي لا مرور على كل الوقفات لكل كلمة: محاضرة ساعة (9000 كلمة × 1500 وقفة) كانت ~100 ms
+  // في كل حركة لحد المقطع وكل تعديل في الاستوديو، ومرة لكل مقطع عند التصدير
+  const starts = silences.map((s) => s[0]).sort((a, b) => a - b);
+  const ends = silences.map((s) => s[1]).sort((a, b) => a - b);
   const out: Word[] = [];
   for (const w of words) {
-    const cut = silences.find(([a]) => a > w.start + 0.05 && a < w.end);
+    const ci = firstIndex(starts, (a) => a > w.start + 0.05);
+    const cut = ci < starts.length && starts[ci] < w.end ? starts[ci] : null;
     let start = w.start;
-    const end = cut ? cut[0] : w.end;
+    const end = cut ?? w.end;
     const prevEnd = out.length ? out[out.length - 1].end : -Infinity;
-    const resume = silences.find(([, b]) => b - start >= -SNAP_BACK && b - start <= SNAP_FWD);
-    if (resume && resume[1] >= prevEnd && resume[1] < end - 0.05) start = resume[1];
+    const ri = firstIndex(ends, (b) => b - start >= -SNAP_BACK);
+    const resume = ri < ends.length && ends[ri] - start <= SNAP_FWD ? ends[ri] : null;
+    if (resume != null && resume >= prevEnd && resume < end - 0.05) start = resume;
     out.push(start === w.start && end === w.end ? w : { ...w, start, end });
   }
   return out;
+}
+
+/** أول موضع في مصفوفة مرتبة يتحقق فيه الشرط (والشرط يبقى صحيحًا بعده)، أو طولها */
+function firstIndex(xs: number[], ok: (x: number) => boolean): number {
+  let lo = 0;
+  let hi = xs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ok(xs[mid])) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
 }
 
 /** يضع كلمات المصدر على الخط الزمني للناتج. كلمة تقع كلها في جزء محذوف تسقط */

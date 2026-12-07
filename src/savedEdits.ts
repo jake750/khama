@@ -128,7 +128,7 @@ export function pausesFor(saved: SavedEdits, file: string, silences: Range[]): S
 /** نص الترجمة المعدَّل المحفوظ للملف، إن كانت كلمات التحليل هي نفسها */
 export const textFor = (saved: SavedEdits, file: string, base: Word[]) => applyTextDiff(base, saved[file]?.text);
 
-export function readSavedEdits(): SavedEdits {
+function readStore(): SavedEdits {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || "null");
     return v && typeof v === "object" && !Array.isArray(v) ? v : {};
@@ -137,10 +137,38 @@ export function readSavedEdits(): SavedEdits {
   }
 }
 
-export function saveEdits(file: string, patch: { pauses?: SilenceEdits | null; text?: TextDiff | null }) {
+export function readSavedEdits(): SavedEdits {
+  flushEdits();
+  return readStore();
+}
+
+type Patch = { pauses?: SilenceEdits | null; text?: TextDiff | null };
+// الكتابة بعد توقف قصير: سحب حد وقفة يعدّلها مع كل حركة، وكل كتابة تقرأ المخزن كله (50 ملفًا) وتكتبه
+let pending = new Map<string, Patch>();
+let timer = 0;
+
+/** يكتب ما ينتظر الآن (قبل القراءة، وعند إغلاق النافذة) */
+export function flushEdits() {
+  if (timer) window.clearTimeout(timer);
+  timer = 0;
+  if (!pending.size) return;
+  const list = pending;
+  pending = new Map();
   try {
-    localStorage.setItem(KEY, JSON.stringify(rememberEdits(readSavedEdits(), file, patch)));
+    let store = readStore();
+    for (const [file, patch] of list) store = rememberEdits(store, file, patch);
+    localStorage.setItem(KEY, JSON.stringify(store));
   } catch {
     /* التخزين معطّل أو ممتلئ: تبقى التعديلات حتى الإغلاق فقط */
   }
+}
+
+export function saveEdits(file: string, patch: Patch) {
+  pending.set(file, { ...pending.get(file), ...patch });
+  if (!timer) timer = window.setTimeout(flushEdits, 500);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushEdits);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flushEdits());
 }

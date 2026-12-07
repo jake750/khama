@@ -184,6 +184,12 @@ export function useRangePlayer(path: string | null | undefined, cuts: Range[]) {
     setPlaying(false);
     cancelAnimationFrame(raf.current);
   };
+  /** يوقف التشغيل ويخفي المشغّل (فتح الاستوديو: لا صوتان معًا، ولا مشغّل لا يُصل إلى زر إغلاقه تحته) */
+  const stop = () => {
+    media.current?.pause();
+    want.current = null;
+    setKey(null);
+  };
   const element =
     src && !failed
       ? createPortal(
@@ -222,7 +228,7 @@ export function useRangePlayer(path: string | null | undefined, cuts: Range[]) {
           document.body,
         )
       : null;
-  return { toggle, element, playing: playing ? key : null, available: !!path && !failed };
+  return { toggle, stop, element, playing: playing ? key : null, available: !!path && !failed };
 }
 
 /** مجموع أطوال الفترات (ث) */
