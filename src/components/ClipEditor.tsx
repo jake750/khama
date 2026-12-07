@@ -1,3 +1,4 @@
+import { Announce } from "./Announce";
 import { useRef, useState } from "react";
 import { laneClips, nextClip } from "../downloadPlan";
 import { useI18n } from "../i18n";
@@ -53,6 +54,7 @@ export function ClipEditor(props: {
 
   return (
     <>
+      <Announce text={undoable && t.clipRemoved(undoable.at + 1)} />
       {props.previewUrl && <PreviewVideo video={video} src={props.previewUrl} poster={props.poster} />}
       {/* الموقع لا يعطي رابط معاينة: نقول ذلك ونشرح كيف تُعرف الأوقات بدل قص أعمى صامت (U-17) */}
       {!props.previewUrl && (
@@ -113,7 +115,7 @@ export function ClipEditor(props: {
         </div>
       ))}
       {undoable && (
-        <div className="url-note" role="status">
+        <div className="url-note">
           <span className="grow">{t.clipRemoved(undoable.at + 1)}</span>
           <button
             className="btn btn-sm btn-ghost"

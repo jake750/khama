@@ -5228,12 +5228,40 @@ body.studio-open {
   white-space: nowrap;
 }
 .st-keys {
+  position: relative;
+  margin-inline-start: auto;
+  font-size: var(--fs-meta);
+}
+.st-keys > summary {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-inline-start: auto;
-  font-size: var(--fs-meta);
-  cursor: help;
+  min-height: 32px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-sm);
+  list-style: none;
+  cursor: pointer;
+}
+.st-keys > summary::-webkit-details-marker {
+  display: none;
+}
+.st-keys > summary:hover,
+.st-keys[open] > summary {
+  color: var(--text);
+}
+.st-keys > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.st-keys-list {
+  z-index: 30;
+  width: max-content;
+  max-width: min(360px, 86vw);
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  gap: 4px;
+  list-style: none;
+  line-height: 1.5;
 }
 .st-main {
   display: grid;
@@ -5844,6 +5872,11 @@ body.studio-open {
   .st-side {
     overflow: visible;
   }
+  .st-keys > summary > span {
+    display: none;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
   .st-keys {
     display: none;
   }

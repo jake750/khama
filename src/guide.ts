@@ -500,7 +500,7 @@ export const GUIDE: GuideEntry[] = [
         steps: [
           "Open the Reels tab and paste a link or choose a file. From Download, “Reels clips” sends the link here without downloading it all.",
           "Pick the Reel length, and “Export the Reels package when the analysis ends” for finished clips with subtitles, then press “Find the clips”.",
-          "When the analysis ends the studio opens: press ▶ on a topic to watch it, nudge its start and end, and rename it: the title becomes the file name.",
+          "When the analysis ends the studio opens: double-click a clip to play it, drag its edges (or press I and O at the playhead), and rename it: the title becomes the file name.",
           "“Select what fits”, then export the clips, or “Export a timeline” / “Export markers” to finish it in your editor.",
         ],
       },
@@ -511,7 +511,7 @@ export const GUIDE: GuideEntry[] = [
         steps: [
           "افتح قسم الريلز والصق رابطًا أو اختر ملفًا. ومن التنزيل يرسل زر «مقاطع ريلز» الرابط إلى هنا فلا تنزّله كله.",
           "اختر مدة الريل، و«صدّر باقة الريلز حين ينتهي التحليل» لمقاطع جاهزة بترجمتها، ثم اضغط «استخرج المقاطع».",
-          "حين ينتهي التحليل يُفتح الاستوديو: اضغط ▶ على موضوع لتشاهده، قدّم بدايته ونهايته أو أخّرهما، وغيّر عنوانه: العنوان يصير اسم الملف.",
+          "حين ينتهي التحليل يُفتح الاستوديو: انقر مقطعًا مرتين لتشغيله، واسحب حدّيه (أو اضغط I وO عند رأس التشغيل)، وغيّر عنوانه: العنوان يصير اسم الملف.",
           "«حدّد ما يصلح»، ثم صدّر المقاطع، أو «صدّر تايم لاين» و«صدّر العلامات» لتكمل في برنامج المونتاج.",
         ],
       },

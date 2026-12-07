@@ -58,7 +58,13 @@ export const StudioPauses = memo(function StudioPauses(p: {
                   </span>
                 </span>
                 <label className="st-check" title={t.studioPauseKeepHint}>
-                  <input type="checkbox" checked={st.kind === "kept"} onChange={() => p.onKeep(i)} /> {t.studioPauseKeep}
+                  <input
+                    type="checkbox"
+                    checked={st.kind === "kept"}
+                    onChange={() => p.onKeep(i)}
+                    aria-label={`${t.studioPauseKeep} ${formatTimecode(st.sil[0])}`}
+                  />{" "}
+                  {t.studioPauseKeep}
                 </label>
               </span>
             </li>
