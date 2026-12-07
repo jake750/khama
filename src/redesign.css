@@ -1861,10 +1861,9 @@ details.extras .schedule-row {
   display: grid;
   gap: var(--s-2);
 }
-.reels-advanced > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
+/* «الوقفات والتوقيت»: حاشية داخل الصندوق مثل بقية الصناديق (.extras-grid) */
+.reels-advanced-body {
+  padding: 4px 16px 16px;
 }
 .reels-action {
   margin-top: var(--s-4);

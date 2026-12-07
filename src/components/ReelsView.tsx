@@ -392,48 +392,51 @@ export const ReelsView = memoView(function ReelsView(props: {
         </div>
         <details className="extras reels-advanced">
           <summary>
-            <Icon name="settings" size={16} /> {t.reelsAdvanced}
+            <Icon name="settings" size={16} /> <span className="summary-label">{t.reelsAdvanced}</span>
+            <Icon name="chevron" size={16} />
           </summary>
-          <div className="pick-grid mt-2">
-            <Pick<number | null>
-              label={t.silenceLevel}
-              value={opts.silenceDb}
-              onChange={(v) => set({ silenceDb: v })}
-              options={[
-                { value: null, label: t.silenceAuto },
-                ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `${v} dB` })),
-              ]}
-            />
-            <Pick
-              label={t.silenceMin}
-              value={opts.silenceMin}
-              onChange={(v) => set({ silenceMin: v })}
-              options={[0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3].map((v) => ({ value: v, label: t.secs(v) }))}
-            />
-            <Pick<number | null>
-              label={t.silencePadBefore}
-              value={opts.silencePadBefore}
-              onChange={(v) => set({ silencePadBefore: v })}
-              options={[
-                { value: null, label: t.sameAsAfter },
-                ...[0, 0.05, 0.1, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) })),
-              ]}
-            />
-            <Pick
-              label={t.silencePad}
-              value={opts.silencePad}
-              onChange={(v) => set({ silencePad: v })}
-              options={[0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) }))}
-            />
-          </div>
-          <Hint className="mt-2" icon="wave" text={t.silenceHint} />
-          <div className="mt-2">
-            <Toggle
-              checked={opts.alignSpeech}
-              onChange={(alignSpeech) => set({ alignSpeech })}
-              title={t.alignSpeech}
-              hint={t.alignSpeechHint}
-            />
+          <div className="reels-advanced-body">
+            <div className="pick-grid">
+              <Pick<number | null>
+                label={t.silenceLevel}
+                value={opts.silenceDb}
+                onChange={(v) => set({ silenceDb: v })}
+                options={[
+                  { value: null, label: t.silenceAuto },
+                  ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `${v} dB` })),
+                ]}
+              />
+              <Pick
+                label={t.silenceMin}
+                value={opts.silenceMin}
+                onChange={(v) => set({ silenceMin: v })}
+                options={[0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3].map((v) => ({ value: v, label: t.secs(v) }))}
+              />
+              <Pick<number | null>
+                label={t.silencePadBefore}
+                value={opts.silencePadBefore}
+                onChange={(v) => set({ silencePadBefore: v })}
+                options={[
+                  { value: null, label: t.sameAsAfter },
+                  ...[0, 0.05, 0.1, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) })),
+                ]}
+              />
+              <Pick
+                label={t.silencePad}
+                value={opts.silencePad}
+                onChange={(v) => set({ silencePad: v })}
+                options={[0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) }))}
+              />
+            </div>
+            <Hint className="mt-2" icon="wave" text={t.silenceHint} />
+            <div className="mt-2">
+              <Toggle
+                checked={opts.alignSpeech}
+                onChange={(alignSpeech) => set({ alignSpeech })}
+                title={t.alignSpeech}
+                hint={t.alignSpeechHint}
+              />
+            </div>
           </div>
         </details>
       </div>
