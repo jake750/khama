@@ -392,6 +392,25 @@ pub(super) async fn fetch(
                     );
                 }
             }
+        } else if let Some(us) = line.strip_prefix("out_time_us=") {
+            // جزء ينزّله ffmpeg (--download-sections): وقته في الناتج من طول الجزء
+            if let (Some((s, e)), Ok(us)) = (section, us.trim().parse::<f64>())
+                && e > s
+                && us >= 0.0
+                && last.elapsed() >= Duration::from_millis(200)
+            {
+                last = Instant::now();
+                let v = (us / 1e6 / (e - s) * 100.0).clamp(0.0, 99.0);
+                emit(
+                    app,
+                    JobUpdate {
+                        id,
+                        state: "downloading",
+                        percent: Some((i * 100.0 + v) / n),
+                        ..Default::default()
+                    },
+                );
+            }
         } else if let Some(rest) = line.strip_prefix("KHAMA_PP ") {
             if rest.starts_with("started") && !rest.ends_with("MoveFiles") {
                 emit(

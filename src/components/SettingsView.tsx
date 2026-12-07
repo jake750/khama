@@ -468,7 +468,12 @@ function DownloadsSection(props: { settings: Settings; update: (p: Partial<Setti
   const { settings: s, update } = props;
   const [tpl, setTpl] = useState(s.filenameTemplate);
   useEffect(() => setTpl(s.filenameTemplate), [s.filenameTemplate]);
-  const commit = (v: string) => update({ filenameTemplate: v.trim() || "{title}" });
+  // الحقل يعرض ما حُفظ فعلًا: مسحه والقالب «{title}» أصلًا لا يغيّر الإعداد، فكان يبقى فارغًا والملفات تُسمّى بالعنوان
+  const commit = (v: string) => {
+    const x = v.trim() || "{title}";
+    setTpl(x);
+    update({ filenameTemplate: x });
+  };
   // رقم {n} القادم، يظهر فقط إن كان في القالب (T-66)
   const usesN = s.filenameTemplate.includes("{n}");
   const [nextN, setNextN] = useState<number | null>(null);
@@ -889,7 +894,11 @@ function ToolsSection(props: { toast: Toast; settings: Settings; update: (p: Par
   const load = () =>
     api
       .toolsInfo()
-      .then(setInfo)
+      // نجاح بعد فشل (بعد «حدّث yt-dlp» مثلًا) يمسح الخطأ القديم
+      .then((i) => {
+        setInfo(i);
+        setInfoError(null);
+      })
       .catch((e) => setInfoError(asAppError(e)));
 
   useEffect(() => {

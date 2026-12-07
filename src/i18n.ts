@@ -272,6 +272,7 @@ const en = {
   appUpdateApkConfirm: "Confirm the install in Android's window. If you closed it, tap Install.",
   appUpdateApkAllow: "Allow Khama to install apps, then come back — the install continues by itself.",
   appUpdateInstall: "Install",
+  appUpdateReady: "The update has downloaded. It installs when you choose Install — Khama will restart.",
 
   // ---- المحوّل ----
   tabConvert: "Convert",
@@ -1375,6 +1376,7 @@ const ar: Dict = {
   appUpdateApkConfirm: "أكّد التثبيت في نافذة أندرويد. إن أغلقتها، اضغط «تثبيت».",
   appUpdateApkAllow: "اسمح لخامة بتثبيت التطبيقات ثم ارجع، وسيكمل التثبيت تلقائيًا.",
   appUpdateInstall: "تثبيت",
+  appUpdateReady: "نزل التحديث، ويُثبَّت حين تختار «تثبيت»، ثم تُفتح خامة من جديد.",
 
   // ---- المحوّل ----
   tabConvert: "التحويل",

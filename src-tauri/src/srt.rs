@@ -56,28 +56,44 @@ fn fmt_ts(sec: f64) -> String {
 
 pub fn parse(content: &str) -> Vec<Cue> {
     let content = content.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let lines: Vec<&str> = content.lines().collect();
+    // سطر بسطر لا بالفصل على «\n\n»: الفاصل بين الجمل قد يكون سطرًا فيه مسافات أو مفقودًا، فكانت
+    // الجملة التالية تُدمج في نص سابقتها بتوقيتها، ويضيع وقتها
+    let is_index = |l: &str| {
+        let l = l.trim();
+        !l.is_empty() && l.chars().all(|c| c.is_ascii_digit())
+    };
     let mut cues = Vec::new();
-    for block in content.split("\n\n") {
-        let mut lines = block.lines().skip_while(|l| l.trim().is_empty());
-        let mut first = lines.next();
-        // السطر الأول رقم التسلسل (اختياري)
-        if first.is_some_and(|l| !l.contains("-->")) {
-            first = lines.next();
-        }
-        let Some(timing) = first else { continue };
-        let Some((a, b)) = timing.split_once("-->") else { continue };
-        // قد يأتي بعد التوقيت إعدادات موضع (X1:... ) فنأخذ أول كلمة فقط
-        let b = b.split_whitespace().next().unwrap_or("");
-        let (Some(start), Some(end)) = (parse_ts(a), parse_ts(b)) else {
+    let mut i = 0;
+    while i < lines.len() {
+        let Some((start, end)) = timing(lines[i]) else {
+            i += 1;
             continue;
         };
-        let text = lines.collect::<Vec<_>>().join("\n");
+        let mut j = i + 1;
+        let mut text = Vec::new();
+        while j < lines.len() && !lines[j].trim().is_empty() {
+            // جملة جديدة بلا سطر فارغ قبلها: توقيت، أو رقم تسلسل يليه توقيت
+            if timing(lines[j]).is_some() || (is_index(lines[j]) && lines.get(j + 1).is_some_and(|n| timing(n).is_some())) {
+                break;
+            }
+            text.push(lines[j]);
+            j += 1;
+        }
+        let text = text.join("\n");
         // سطر نهايته قبل بدايته (ملف تالف): يُترك، وإلا كتبه القص والأقسام «10s --> 5s»
         if !text.trim().is_empty() && end >= start {
             cues.push(Cue { start, end, text });
         }
+        i = j;
     }
     cues
+}
+
+/// «00:00:01,000 --> 00:00:02,000» (وقد تأتي بعده إعدادات موضع X1:… فنأخذ أول كلمة فقط)
+fn timing(line: &str) -> Option<(f64, f64)> {
+    let (a, b) = line.split_once("-->")?;
+    Some((parse_ts(a)?, parse_ts(b.split_whitespace().next().unwrap_or(""))?))
 }
 
 pub fn write(cues: &[Cue]) -> String {
@@ -115,6 +131,22 @@ pub fn for_sections(content: &str, sections: &[(f64, f64)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// فاصل فيه مسافات، أو بلا فاصل: جملتان لا جملة واحدة فيها توقيت الثانية
+    #[test]
+    fn parse_survives_blank_lines_with_spaces_or_missing() {
+        for sep in ["\r\n \r\n", "\r\n"] {
+            let srt = format!("1\r\n00:00:01,000 --> 00:00:02,000\r\nHello\r\nthere{sep}2\r\n00:00:03,000 --> 00:00:04,000\r\nWorld");
+            let c = parse(&srt);
+            assert_eq!(c.len(), 2, "{sep:?}");
+            assert_eq!(c[0].text, "Hello\nthere");
+            assert_eq!((c[1].start, c[1].end, c[1].text.as_str()), (3.0, 4.0, "World"));
+        }
+        // بلا أرقام تسلسل، ونص فيه «-->» ليس توقيتًا
+        let c = parse("00:00:01,000 --> 00:00:02,000\na --> b\n\n00:00:03,000 --> 00:00:04,000\nc");
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0].text, "a --> b");
+    }
 
     #[test]
     fn decode_handles_legacy_and_bom_encodings() {

@@ -224,7 +224,11 @@ pub fn link_target(link: &str) -> Option<String> {
 /// إلى ‎192.168.1.1‎ أو ‎127.0.0.1‎ كان يجعل الجهاز يطلبه متجاوزًا حماية المتصفح للشبكة المحلية
 fn public_host(host: &str) -> bool {
     use std::net::{Ipv4Addr, Ipv6Addr};
-    let v4 = |ip: Ipv4Addr| !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast());
+    // 100.64/10: شبكة المزوّد المشتركة وTailscale، عناوين داخلية لا عامة
+    let cgnat = |ip: Ipv4Addr| ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+    let v4 = |ip: Ipv4Addr| {
+        !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast() || cgnat(ip))
+    };
     if let Ok(ip) = host.parse::<Ipv4Addr>() {
         return v4(ip);
     }
@@ -234,7 +238,22 @@ fn public_host(host: &str) -> bool {
             && ip.to_ipv4_mapped().is_none_or(v4);
     }
     let d = host.trim_end_matches('.').to_ascii_lowercase();
-    d.contains('.') && !d.ends_with(".localhost") && !d.ends_with(".local") && !d.ends_with(".internal")
+    // نطاقات الشبكات المنزلية والراوترات (fritz.box، router.lan، nas.home.arpa)، وأسماء تُترجم لعنوان داخلي
+    // مكتوب فيها (192.168.1.1.nip.io)
+    const LOCAL: &[&str] = &[
+        ".localhost",
+        ".local",
+        ".internal",
+        ".lan",
+        ".home",
+        ".home.arpa",
+        ".box",
+        ".corp",
+        ".intranet",
+        ".nip.io",
+        ".sslip.io",
+    ];
+    d.contains('.') && !LOCAL.iter().any(|s| d.ends_with(s))
 }
 
 fn percent_decode(s: &str) -> Option<String> {
@@ -297,6 +316,9 @@ mod link_tests {
             "http%3A%2F%2F%5B%3A%3A1%5D%2F",
             "http%3A%2F%2F10.0.0.5%2F",
             "http%3A%2F%2Fnas.local%2F",
+            "http%3A%2F%2Ffritz.box%2F",
+            "http%3A%2F%2F192.168.1.1.nip.io%2F",
+            "http%3A%2F%2F100.101.1.2%2F",
         ] {
             assert_eq!(link_target(&format!("khama://download?url={local}")), None, "{local}");
         }

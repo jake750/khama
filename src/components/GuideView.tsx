@@ -13,6 +13,8 @@ export const GuideView = memoView(function GuideView(props: { onGo: (tab: GuideT
   const [open, setOpen] = useState<string | null>(null);
   // بحث في العنوان والشرح والخطوات، بالتطبيع العربي نفسه الذي في السجل (R2-46)
   const [q, setQ] = useState("");
+  /** النتيجة الوحيدة تُفتح وحدها، وتُطوى إن طواها المستخدم (كانت لا تُطوى) */
+  const [closed, setClosed] = useState<string | null>(null);
   const entries = GUIDE.filter((e) => !e.only || e.only === (isMobile ? "mobile" : "desktop")).filter((e) => {
     const x = entryText(e, lang, isMobile);
     return matches(q, [x.title, x.what, x.when, ...x.steps]);
@@ -43,7 +45,10 @@ export const GuideView = memoView(function GuideView(props: { onGo: (tab: GuideT
           autoComplete="off"
           enterKeyHint="search"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setClosed(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Escape" && q) {
               e.stopPropagation();
@@ -71,8 +76,12 @@ export const GuideView = memoView(function GuideView(props: { onGo: (tab: GuideT
                     entry={e}
                     lang={lang}
                     // نتيجة بحث واحدة تُفتح وحدها
-                    open={open === e.id || (!!q.trim() && entries.length === 1)}
-                    onToggle={() => setOpen(open === e.id ? null : e.id)}
+                    open={open === e.id || (!!q.trim() && entries.length === 1 && closed !== e.id)}
+                    onToggle={() => {
+                      const isOpen = open === e.id || (!!q.trim() && entries.length === 1 && closed !== e.id);
+                      setOpen(isOpen ? null : e.id);
+                      setClosed(isOpen ? e.id : null);
+                    }}
                     onGo={props.onGo}
                   />
                 ))}

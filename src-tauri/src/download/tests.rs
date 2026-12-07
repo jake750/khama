@@ -606,6 +606,9 @@ fn download_args_single_item_section_and_url_last() {
     assert_eq!(a[pos("--cookies") + 1], "c.txt");
     assert!(a[pos("--download-sections") + 1].starts_with('*'));
     assert!(a.contains(&"--force-keyframes-at-cuts".to_string()));
+    // ffmpeg يطبع تقدّمه فلا يُعدّ الجزء الطويل متوقّفًا، وأسطر KHAMA_PP في stdout لا stderr
+    assert_eq!(a[pos("--downloader-args") + 1], "ffmpeg_o:-progress pipe:1 -nostats");
+    assert!(a.contains(&"--no-quiet".to_string()));
     assert_eq!(a[a.len() - 2], "--");
     assert_eq!(a.last().unwrap(), &r.url);
 }

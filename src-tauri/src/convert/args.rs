@@ -1004,7 +1004,7 @@ fn audio_graph(o: &ConvertOptions, src: &str, reset_ts: bool, keep_ts: bool, lou
     }
     // libopus يرفض 5.1(side) (صوت AC3/DTS في MKV، وبعض الكاميرات): «Invalid channel layout» ويفشل التحويل
     if opus {
-        af.push("aformat=channel_layouts=7.1|5.1|stereo|mono".into());
+        af.push("aformat=channel_layouts=7.1|6.1|5.1|5.0|quad|3.0|stereo|mono".into());
     }
     if af.is_empty() {
         af.push("anull".into());

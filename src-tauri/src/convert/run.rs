@@ -339,7 +339,22 @@ pub(super) struct PartDir(pub PathBuf, PathBuf);
 impl PartDir {
     pub(super) fn new(dir: &Path) -> Result<Self, AppError> {
         let p = dir.join(".khama-parts");
-        std::fs::create_dir_all(&p).map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
+        // علامة لكل تحويل حيّ: المجلد لا يفرغ ما دام أحدها يعمل. فصل الصوت يبقى دقائق بلا ملف فيه
+        // (يكتبه في خطوته الأخيرة)، فكان تحويل خفيف بجانبه يحذف المجلد عند انتهائه فيفشل الفصل في آخره
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mine = format!(".busy-{}-", std::process::id());
+        let busy = p.join(format!("{mine}{n}"));
+        // العلامة فور الإنشاء، وإعادة إن حذف تحويل آخر المجلد الفارغ بين الخطوتين
+        let mut tries = 0;
+        loop {
+            std::fs::create_dir_all(&p).map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
+            match std::fs::write(&busy, b"") {
+                Ok(()) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && tries < 3 => tries += 1,
+                Err(e) => return Err(AppError::with_detail("outputDirCreate", e.to_string())),
+            }
+        }
         // بقايا تحويل انقطع (إغلاق، انهيار، انقطاع كهرباء) قد تكون غيغابايتات في مجلد مخفي.
         // لا تحويل يبقى يومًا بلا كتابة (مؤقّت التعليق T-93)، فما هو أقدم من ذلك يُحذف
         if let Ok(rd) = std::fs::read_dir(&p) {
@@ -350,7 +365,8 @@ impl PartDir {
                     .ok()
                     .and_then(|t| t.elapsed().ok())
                     .is_some_and(|age| age > Duration::from_secs(24 * 3600));
-                if old {
+                // علامات هذه الجلسة حيّة مهما طال التحويل
+                if old && !e.file_name().to_string_lossy().starts_with(&mine) {
                     let path = e.path();
                     let _ = if path.is_dir() {
                         std::fs::remove_dir_all(&path)
@@ -368,12 +384,6 @@ impl PartDir {
             // SAFETY: wide مسار منتهٍ بصفر
             unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN) };
         }
-        // علامة لكل تحويل حيّ: المجلد لا يفرغ ما دام أحدها يعمل. فصل الصوت يبقى دقائق بلا ملف فيه
-        // (يكتبه في خطوته الأخيرة)، فكان تحويل خفيف بجانبه يحذف المجلد عند انتهائه فيفشل الفصل في آخره
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let busy = p.join(format!(".busy-{}-{n}", std::process::id()));
-        std::fs::write(&busy, b"").map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
         Ok(Self(p, busy))
     }
 }

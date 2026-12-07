@@ -24,6 +24,9 @@ pub fn preview_args(p: &Preset, o: &ConvertOptions, info: &MediaInfo, at: f64, o
         fps: None,
         speed: None,
         hw: false,
+        // مع الحذف تبدأ الإطارات من start (fps:start_time): المعاينة عند «at» قبل بداية القص
+        // كانت تُظهر إطار البداية لا إطار «at»
+        start: (at > 0.0).then_some(at),
         ..o.clone()
     };
     // ملف VFR يضيف fps=؛ لا معنى له لإطار واحد

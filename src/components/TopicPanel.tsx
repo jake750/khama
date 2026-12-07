@@ -197,7 +197,7 @@ export function TopicPanel(props: {
   }, [studio]);
   const at = (key: string, base: Range) => adjusted(base, shift[key]);
   const nudge = (key: string, base: Range) => (edge: 0 | 1, by: number) =>
-    setShift((cur) => ({ ...cur, [key]: nudged(base, cur[key], edge, by, duration()) }));
+    setShift((cur) => ({ ...cur, [key]: nudged(base, cur[key], edge, by, edgeMax()) }));
   const titleOf = (i: number) => titles[i] ?? props.rows[i]?.title ?? "";
   const clips = selectedClips(props.rows, props.plans, picked, at, titleOf, t.topicPart);
   const sections = clips.map((c) => c.range);
@@ -264,6 +264,9 @@ export function TopicPanel(props: {
     const lastCue = props.cues?.length ? props.cues[props.cues.length - 1].end : 0;
     return Math.max(env, lastCue, ...props.rows.map((r) => r.end));
   };
+  /** حدّ تحريك الحواف: طول الملف حين يُعرف من الصوت المقيس (يغطي الملف كله). بلا قياس (تحليل رابط مثلًا)
+   * فآخر ترجمة ليست آخر الملف، والحدّ بها كان يمنع ضمّ خاتمة بعد آخر كلام */
+  const edgeMax = () => (props.levels?.envelope?.length ? duration() : Infinity);
 
   return (
     <div className="markers topics">
@@ -454,7 +457,14 @@ export function TopicPanel(props: {
             className="btn btn-sm mt-2"
             onClick={() =>
               // العناوين والحدود كما عُدّلت، كالعلامات والتصدير (كان ينسخ الأصلية)
-              props.onCopyTopics?.(rowsNow().map((r) => ({ ...r, before: r.end - r.start, after: props.partLength([r.start, r.end]) })))
+              // وصلاحيته ريلًا من طوله الجديد: موضوع مُدّ فوق حدّ الريل كان يُنسخ «ريل» كما كان
+              props.onCopyTopics?.(
+                rowsNow().map((r) => {
+                  const after = props.partLength([r.start, r.end]);
+                  const reel = props.reel ? after >= props.reel[0] && after <= props.reel[1] : r.reel;
+                  return { ...r, before: r.end - r.start, after, reel };
+                }),
+              )
             }
           >
             <Icon name="copy" size={16} /> {t.copyTopics}
@@ -492,7 +502,7 @@ export function TopicPanel(props: {
           picked={picked}
           onToggle={toggle}
           onPickFitting={pickFitting}
-          onEdge={(key, base, edge, time) => setShift((cur) => ({ ...cur, [key]: edgeAt(base, cur[key], edge, time, duration()) }))}
+          onEdge={(key, base, edge, time) => setShift((cur) => ({ ...cur, [key]: edgeAt(base, cur[key], edge, time, edgeMax()) }))}
           titleOf={titleOf}
           onTitle={(i, v) => setTitles((cur) => ({ ...cur, [i]: v }))}
           o={o}

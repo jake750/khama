@@ -26,18 +26,20 @@ const STALL_MS = 60_000;
 /** آخر ضغطة مفتاح: النافذة التلقائية لا تظهر والمستخدم يكتب، وإلا أخذت Enter التالية إلى «حدّث الآن» */
 let lastKeyAt = -Infinity;
 if (typeof window !== "undefined") window.addEventListener("keydown", () => (lastKeyAt = performance.now()), true);
-const occupied = () =>
-  document.body.classList.contains("studio-open") ||
-  !!document.querySelector('[aria-modal="true"]') ||
-  (performance.now() - lastKeyAt < 3000 &&
-    !!(document.activeElement as HTMLElement | null)?.closest(
-      "input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable='true']",
-    ));
+const typingNow = () =>
+  performance.now() - lastKeyAt < 3000 &&
+  !!(document.activeElement as HTMLElement | null)?.closest(
+    "input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable='true']",
+  );
+const occupied = () => document.body.classList.contains("studio-open") || !!document.querySelector('[aria-modal="true"]') || typingNow();
 
 type Phase =
   | { step: "ask" }
   | { step: "downloading"; got: number; total: number | null }
   | { step: "installing" }
+  /** نزل التحديث بعد «لاحقًا» على تنزيل متوقّف: لا يُثبَّت وحده (كان المثبّت يغلق خامة وسط تحويل بعد ساعات)،
+   * بل ينتظر «تثبيت». path على أندرويد: ملف APK لم يُفتح مثبّته بعد */
+  | { step: "ready"; path?: string }
   /** أندرويد: الملف نزل، ومثبّت النظام مفتوح (أو ينتظر إذن «تثبيت التطبيقات») */
   /** again: الرجوع من شاشة السماح يكمل التثبيت مرة واحدة، لا كلما عاد المستخدم إلى خامة */
   | { step: "apk"; path: string; allow: boolean; again?: boolean }
@@ -146,15 +148,19 @@ export function UpdateDialog(props: {
     shownFor.current = u.version;
     if (!occupied()) return show(u);
     waitFree.current = window.setTimeout(() => {
-      if (!busyRef.current && found.current === u) showWhenFree(u);
+      // بالنسخة لا بالكائن: فحص الـ12 ساعة يصنع كائنًا جديدًا لنفس النسخة فكانت الحلقة تتوقف ولا تعود النافذة
+      const cur = found.current;
+      if (!busyRef.current && cur?.version === u.version) showWhenFree(cur);
       else shownFor.current = null;
     }, 4000);
   };
   const show = (u: Available, manual = false) => {
+    // فُتحت باليد: لا تعيدها محاولة تلقائية معلّقة بعد «لاحقًا»
+    window.clearTimeout(waitFree.current);
     asked.current = manual;
     shownFor.current = u.version;
     // محاولة فاشلة سابقة لا تمنع محاولة جديدة: النافذة تبدأ من «حدّث» لا من «فشل»
-    setPhase((p) => (p.step === "downloading" || p.step === "installing" ? p : { step: "ask" }));
+    setPhase((p) => (p.step === "downloading" || p.step === "installing" || p.step === "ready" ? p : { step: "ask" }));
     setUpdate(u);
   };
   /** بحث واحد. التلقائي يعرض النافذة مرة لكل نسخة ولا أثناء عملية (تبقى الشارة وتظهر حين تنتهي)،
@@ -166,7 +172,8 @@ export function UpdateDialog(props: {
       found.current = u;
       onAvailable.current(u?.version ?? null);
       onStatus.current?.(u ? "available" : "latest");
-      if (u && manual) show(u, true);
+      // البحث اليدوي قد يأخذ ثواني: إن بدأ المستخدم يكتب أثناءها فلا تأخذ Enter التالية إلى «تحديث»
+      if (u && manual) show(u, !typingNow());
       else if (u && !busyRef.current && shownFor.current !== u.version) showWhenFree(u);
     } catch {
       // بلا اتصال، أو لا يوجد إصدار منشور بعد: التلقائي يفشل بصمت
@@ -196,9 +203,16 @@ export function UpdateDialog(props: {
   }, [props.enabled]);
 
   // وُجد تحديث أثناء تنزيل أو تحويل: تظهر نافذته حين ينتهي آخرها، مرة واحدة
+  // بعد مهلة: الاستوديو يُفتح تلقائيًا بعد انتهاء تحليل الريلز (400ms) ويرى نافذة مفتوحة فيتراجع؛
+  // بالمهلة يُفتح هو أولًا، وتنتظر النافذة حتى يُغلق
   useEffect(() => {
     const u = found.current;
-    if (!props.busy && u && shownFor.current !== u.version) showWhenFree(u);
+    if (props.busy || !u || shownFor.current === u.version) return;
+    const id = window.setTimeout(() => {
+      const cur = found.current;
+      if (!busyRef.current && cur && shownFor.current !== cur.version) showWhenFree(cur);
+    }, 1500);
+    return () => window.clearTimeout(id);
     // حين تنتهي العمليات فقط، لا مع كل رسم (showWhenFree دالة جديدة كل مرة)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.busy]);
@@ -221,7 +235,18 @@ export function UpdateDialog(props: {
       setStalled(false);
     };
   }, [phase.step]);
-  const busy = (phase.step === "downloading" || phase.step === "installing") && !stalled;
+  const working = phase.step === "downloading" || phase.step === "installing";
+  /** يمنع «لاحقًا» فقط؛ «تحديث» يبقى معطّلًا ما دام التنزيل جاريًا ولو توقّف (ضغطة ثانية كانت تبدأ تنزيلًا ثانيًا) */
+  const busy = working && !stalled;
+  /** «لاحقًا» على تنزيل متوقّف: إن أكمل لا يُثبَّت وحده */
+  const dismissed = useRef(false);
+  /** نزل بعد «لاحقًا»: تعود النافذة حين يفرغ المستخدم، أو حين تنتهي العمليات */
+  const readyLater = (u: Available, path?: string) => {
+    found.current = u;
+    setPhase({ step: "ready", path });
+    if (busyRef.current) shownFor.current = null;
+    else showWhenFree(u);
+  };
 
   /** أندرويد: يفتح مثبّت النظام، أو شاشة السماح بالتثبيت أول مرة */
   const openInstaller = async (path: string, auto = false) => {
@@ -246,15 +271,22 @@ export function UpdateDialog(props: {
 
   const installMobile = async (u: Available) => {
     if (!u.url) return;
+    dismissed.current = false;
     lastProgress.current = performance.now();
     setPhase({ step: "downloading", got: 0, total: u.size ?? null });
+    // الخلفية ترسل الحجم كل ربع ثانية ولو لم يتغيّر: التقدّم الحقيقي وحده يؤجّل «متوقّف»
+    let seen = -1;
     const stop = await listen<number>("app-update-progress", (e) => {
-      lastProgress.current = performance.now();
+      if (e.payload > seen) {
+        seen = e.payload;
+        lastProgress.current = performance.now();
+      }
       setPhase((p) => (p.step === "downloading" ? { ...p, got: e.payload } : p));
     });
     try {
       const path = await invoke<string>("download_app_update", { url: u.url, version: u.version });
-      await openInstaller(path);
+      if (dismissed.current) readyLater(u, path);
+      else await openInstaller(path);
     } catch (e) {
       logError("downloadApk")(e);
       setPhase({ step: "failed" });
@@ -264,6 +296,7 @@ export function UpdateDialog(props: {
   };
   const close = () => {
     if (busy) return;
+    if (working) dismissed.current = true;
     // «لاحقًا» أثناء عملية: تعود النافذة حين تنتهي آخرها، كما تقول
     if (props.busy) shownFor.current = null;
     setUpdate(null);
@@ -273,25 +306,34 @@ export function UpdateDialog(props: {
   const backdropClose = useBackdropClose(close);
 
   const install = async () => {
-    if (!update) return;
+    if (!update || working) return;
+    if (phase.step === "ready" && phase.path) return openInstaller(phase.path);
     // الهاتف: ننزّل ملف APK داخل التطبيق، ثم يطلب أندرويد من المستخدم تأكيد تثبيته
     if (!update.native) return installMobile(update);
-    lastProgress.current = performance.now();
-    setPhase({ step: "downloading", got: 0, total: null });
+    const native = update.native;
     try {
-      let got = 0;
-      await update.native.downloadAndInstall(
-        (e) => {
-          lastProgress.current = performance.now();
-          if (e.event === "Started") setPhase({ step: "downloading", got: 0, total: e.data.contentLength ?? null });
-          else if (e.event === "Progress") {
-            got += e.data.chunkLength;
-            setPhase((p) => (p.step === "downloading" ? { ...p, got } : p));
-          } else if (e.event === "Finished") setPhase({ step: "installing" });
-        },
-        // حدّ أعلى للطلب كله (كان بلا مهلة): اتصال انقطع لا يُبقيه معلّقًا للأبد
-        { timeout: 30 * 60_000 },
-      );
+      // التنزيل ثم التثبيت منفصلين: من اختار «لاحقًا» والتنزيل متوقّف لا يُثبَّت له شيء وحده حين يعود الاتصال
+      if (phase.step !== "ready") {
+        dismissed.current = false;
+        lastProgress.current = performance.now();
+        setPhase({ step: "downloading", got: 0, total: null });
+        let got = 0;
+        await native.download(
+          (e) => {
+            lastProgress.current = performance.now();
+            if (e.event === "Started") setPhase({ step: "downloading", got: 0, total: e.data.contentLength ?? null });
+            else if (e.event === "Progress") {
+              got += e.data.chunkLength;
+              setPhase((p) => (p.step === "downloading" ? { ...p, got } : p));
+            }
+          },
+          // حدّ أعلى للطلب كله (كان بلا مهلة): اتصال انقطع لا يُبقيه معلّقًا للأبد
+          { timeout: 30 * 60_000 },
+        );
+        if (dismissed.current) return readyLater(update);
+      }
+      setPhase({ step: "installing" });
+      await native.install();
       // على Windows يغلق المثبّت التطبيق بنفسه؛ على الأنظمة الأخرى نعيد تشغيله
       await relaunch();
     } catch (e) {
@@ -393,7 +435,7 @@ export function UpdateDialog(props: {
         </div>
 
         {/* «حدّث» من الإعدادات يفتحها ولو أثناء عملية: التثبيت يغلق خامة فيوقفها */}
-        {props.busy && phase.step === "ask" && (
+        {props.busy && (phase.step === "ask" || phase.step === "ready") && (
           <div className="alert warn" role="alert">
             <Icon name="alert" size={16} />
             <span>{t.appUpdateJobsRunning}</span>
@@ -408,7 +450,7 @@ export function UpdateDialog(props: {
           </div>
         )}
 
-        {busy && (
+        {working && (
           <div className="update-progress" role="status">
             <span className="faint">
               {phase.step === "installing" ? t.appUpdateInstalling : t.appUpdateDownloading}
@@ -417,6 +459,12 @@ export function UpdateDialog(props: {
             <div className={`progress ${pct == null ? "indeterminate" : ""}`}>
               <div style={{ width: `${pct ?? 0}%` }} />
             </div>
+          </div>
+        )}
+
+        {phase.step === "ready" && (
+          <div className="update-progress" role="status">
+            <span className="faint">{t.appUpdateReady}</span>
           </div>
         )}
 
@@ -446,8 +494,8 @@ export function UpdateDialog(props: {
               {t.appUpdateOpenPage}
             </button>
           ) : (
-            <button className="btn btn-primary" ref={primary} onClick={install} disabled={busy}>
-              {t.appUpdateNow}
+            <button className="btn btn-primary" ref={primary} onClick={install} disabled={working}>
+              {phase.step === "ready" ? t.appUpdateInstall : t.appUpdateNow}
             </button>
           )}
         </div>

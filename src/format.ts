@@ -91,7 +91,10 @@ export function mediaKey(url: string): string {
 /** يستخرج كل الروابط من نص ملصوق (قد يحتوي عدة روابط أو نصًا حولها) */
 export function extractUrls(text: string): string[] {
   // رابط منسوخ من رسالة بلا https:// (www.… أو youtu.be/…) يُقبل ويُكمَل (R2-39)
-  const raw = text.match(/(?:https?:\/\/|(?<![\w./@])(?:www\.|youtu\.be\/))[^\s"'<>]+/gi) ?? [];
+  // علامات الاتجاه والمسافات الصفرية (تأتي مع النسخ من محادثات عربية) لا تعدّها \s، فكانت تلتصق بالرابط
+  // وتغيّر معرّف الفيديو؛ والفاصلة العربية حدّ للرابط لا جزء منه («…/abc،وشاركه»)
+  const clean = text.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ");
+  const raw = clean.match(/(?:https?:\/\/|(?<![\w./@])(?:www\.|youtu\.be\/))[^\s"'<>،؛]+/gi) ?? [];
   const found = Array.from(new Set(raw.map((u) => trimUrlTail(/^https?:/i.test(u) ? u : `https://${u}`))));
   // فقرة ملصوقة فيها رابط الفيديو ورابط صاحبه: نُسقط روابط الحسابات والقنوات (U-66).
   // رابط قناة وحده يبقى (قد يريد المستخدم تنزيل القناة كلها)
@@ -133,6 +136,8 @@ export function parseTime(text: string, fps?: number | null): number | null {
     .trim()
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    // الفاصلة العشرية العربية «٫» من لوحة المفاتيح العربية
+    .replace(/٫/g, ".")
     .split(":");
   if (parts.length === 4 && fps) {
     // HH:MM:SS:FF كما في برامج المونتاج

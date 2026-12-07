@@ -650,7 +650,11 @@ export const DownloadView = memoView(function DownloadView(props: {
                   className="icon-btn sm"
                   aria-label={`${t.removeLink}: ${info?.title ?? u}`}
                   title={t.removeLink}
-                  onClick={() => setUrl(urls.filter((x) => x !== u).join(" "))}
+                  onClick={() => {
+                    setUrl(urls.filter((x) => x !== u).join(" "));
+                    // الزر يختفي بنقرته (وآخر رابط يُخفي القائمة كلها): التركيز إلى حقل الروابط
+                    requestAnimationFrame(() => input.current?.focus());
+                  }}
                 >
                   <Icon name="x" size={16} />
                 </button>

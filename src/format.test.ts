@@ -45,6 +45,7 @@ describe("frame timecode (U-16)", () => {
   });
   it("parses HH:MM:SS:FF and rejects frames past the rate", () => {
     expect(parseTime("00:01:15:12", 24)).toBe(75.5);
+    expect(parseTime("١:١٥٫٥")).toBe(75.5);
     expect(parseTime("00:00:01:25", 25)).toBeNull();
     expect(parseTime("00:00:01:12")).toBeNull();
     expect(parseTime("1:15", 24)).toBe(75);
@@ -79,6 +80,10 @@ describe("extractUrls", () => {
     expect(extractUrls("شوف https://youtu.be/abc.")).toEqual(["https://youtu.be/abc"]);
     expect(extractUrls("(https://youtu.be/abc)")).toEqual(["https://youtu.be/abc"]);
     expect(extractUrls("https://a.com/x، https://b.com/y؟")).toEqual(["https://a.com/x", "https://b.com/y"]);
+    // علامات الاتجاه من محادثة عربية، ونص ملتصق بعد فاصلة عربية
+    expect(extractUrls("https://youtu.be/abc‏")).toEqual(["https://youtu.be/abc"]);
+    expect(extractUrls("⁧https://youtu.be/abc⁩ شوفه")).toEqual(["https://youtu.be/abc"]);
+    expect(extractUrls("https://youtu.be/abc،وشاركه")).toEqual(["https://youtu.be/abc"]);
   });
   it("يبقي الأقواس المتوازنة داخل الرابط", () => {
     expect(extractUrls("https://en.wikipedia.org/wiki/Foo_(bar)")).toEqual(["https://en.wikipedia.org/wiki/Foo_(bar)"]);

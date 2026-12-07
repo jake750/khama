@@ -25,7 +25,14 @@ export function ExtrasPanel(props: {
   const available = video?.subtitles ?? [];
   const chosen = available.filter((l) => s.subLangs.includes(l.code)).map((l) => l.code);
   const toggleLang = (code: string) =>
-    update({ subLangs: s.subLangs.includes(code) ? s.subLangs.filter((c) => c !== code) : [...s.subLangs, code] });
+    update({
+      subLangs: s.subLangs.includes(code)
+        ? s.subLangs.filter((c) => c !== code)
+        : // لا لغة مختارة لهذا الفيديو: الأولى مضغوطة افتراضيًا، فتُضاف هي أيضًا (كان اختيار ثانية يُسقطها بصمت)
+          chosen.length === 0 && available[0] && code !== available[0].code
+          ? [...s.subLangs, available[0].code, code]
+          : [...s.subLangs, code],
+    });
 
   // مفتوح أول مرة إن كان فيه شيء مفعّل، ثم يبقى كما تركه المستخدم:
   // كان يُغلق فجأة تحت يده عند إطفاء آخر مفتاح فيه (FE13)

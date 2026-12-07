@@ -166,6 +166,9 @@ pub(super) fn download_args(
         if req.kind == "video" && !req.original {
             a.push("--force-keyframes-at-cuts".into());
         }
+        // الجزء ينزّله ffmpeg، ولا يطبع شيئًا حتى ينتهي: جزء طويل يُعاد ترميزه كان يُقتل بعد 15 دقيقة
+        // «متوقّفًا». سطر تقدّم كل نصف ثانية (out_time_us=) يُبقيه حيًّا ويعطي نسبة حقيقية
+        a.extend(["--downloader-args".into(), "ffmpeg_o:-progress pipe:1 -nostats".into()]);
         template = format!("{} [{} - {}].%(ext)s", opts.template, ts_name(s), ts_name(e));
     }
     a.extend([
@@ -181,6 +184,9 @@ pub(super) fn download_args(
         "--no-mtime".into(),          // تاريخ الملف = وقت التنزيل (أسهل للفرز في المجلد)
         "--newline".into(),
         "--progress".into(),
+        // ‎--print‎ يعني ‎--quiet‎، فكانت أسطر KHAMA_PP تذهب إلى stderr ولا تظهر «معالجة» أبدًا.
+        // الأخطاء والتحذيرات تبقى في stderr
+        "--no-quiet".into(),
         "--no-simulate".into(),
         // أسطر تقدّم بصيغة نحن نحددها، لنقرأها بسهولة
         "--progress-template".into(),

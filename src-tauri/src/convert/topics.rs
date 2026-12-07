@@ -384,10 +384,12 @@ fn sidecar(input: &Path) -> Option<PathBuf> {
         .collect();
     let is_sub = |n: &str| n.ends_with(".srt") || n.ends_with(".vtt");
     // أسماء الملفات الأخرى: «محاضرة.س&ج.srt» لفيديو «محاضرة.س&ج.mp4»، لا لـ«محاضرة.mp4»
+    // ملفات الوسائط وحدها: «اسم.en.txt» بجانب «اسم.en.srt» لا يجعل الترجمة لفيديو آخر
     let others: HashSet<&str> = files
         .iter()
-        .filter(|(_, n)| !is_sub(n))
-        .filter_map(|(_, n)| n.rsplit_once('.').map(|(s, _)| s))
+        .filter_map(|(_, n)| n.rsplit_once('.'))
+        .filter(|(_, ext)| super::MEDIA_EXT.contains(ext))
+        .map(|(s, _)| s)
         .collect();
     // الاسم نفسه أولًا، ثم «اسم.لغة» بأقصر لاحقة (كان الترتيب أبجديًا: «اسم.en.srt» قبل «اسم.srt»)
     files
@@ -452,7 +454,8 @@ pub fn pick_caption(info: &Value) -> Option<(String, bool)> {
     manual.first().map(|k| (k.clone(), false))
 }
 
-async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue>, Vec<Word>)> {
+/// الترجمة من الموقع، وهل هي تلقائية: كلمات json3 في التلقائية مسموعة، وفي اليدوية موزّعة على السطر
+async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue>, Vec<Word>, bool)> {
     // الخيارات المشتركة (مكان ffmpeg، Deno، تجاهل ملف إعدادات yt-dlp) مثل كل استدعاء آخر،
     // ومهلة لكل خطوة: موقع لا يرد لا يُعلّق التحليل كله
     let run = |extra: Vec<String>| {
@@ -461,7 +464,7 @@ async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue
         a.extend(["--".to_string(), url.to_string()]);
         async move {
             let args: Vec<&str> = a.iter().map(String::as_str).collect();
-            tokio::time::timeout(Duration::from_secs(90), tools::run_ytdlp(tools, &args))
+            tokio::time::timeout(Duration::from_secs(90), tools::run_ytdlp_tree(tools, &args))
                 .await
                 .ok()?
                 .ok()
@@ -499,9 +502,9 @@ async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue
     })?;
     if file.extension().is_some_and(|e| e == "json3") {
         let (cues, words) = words::parse_json3(&std::fs::read_to_string(&file).ok()?);
-        return Some((clean_cues(cues), words)).filter(|(c, _)| !c.is_empty());
+        return Some((clean_cues(cues), words, auto)).filter(|(c, _, _)| !c.is_empty());
     }
-    Some((read_subs(&file), Vec::new())).filter(|(c, _)| !c.is_empty())
+    Some((read_subs(&file), Vec::new(), auto)).filter(|(c, _, _)| !c.is_empty())
 }
 
 // ======================= تفريغ الكلام (whisper.cpp) =======================
@@ -951,6 +954,8 @@ pub(super) async fn run_topics(
     // 1–3: ترجمة جاهزة
     let mut source = "subtitles";
     let mut words: Vec<Word> = Vec::new();
+    // أوقات الكلمات مسموعة (ترجمة يوتيوب التلقائية)، لا موزّعة على السطر
+    let mut heard = false;
     let mut cues = sidecar(input).map(|p| read_subs(&p)).unwrap_or_default();
     if cues.is_empty() && info.subtitles > 0 {
         let out = c.work.join("embedded.srt");
@@ -983,9 +988,10 @@ pub(super) async fn run_topics(
             r = site_captions(c.tools, url, c.work) => r,
             _ = download::canceled(cancel) => return Ok(None),
         };
-        if let Some((found, w)) = got {
+        if let Some((found, w, auto)) = got {
             cues = found;
             words = w;
+            heard = auto;
             source = "captions";
         }
     }
@@ -998,7 +1004,9 @@ pub(super) async fn run_topics(
             Some((found, w)) => (cues, words) = (found, w),
             None => return Ok(None),
         }
-    } else if o.align_speech && words.is_empty() && WHISPER.is_some() {
+    } else if o.align_speech && (words.is_empty() || !heard) && WHISPER.is_some() {
+        // يوتيوب يعطي json3 دائمًا، وكلمات الترجمة اليدوية فيه موزّعة على السطر لا مسموعة:
+        // كانت تُعدّ أوقات كلمات فلا تُوازن أبدًا
         // «موازنة الترجمة مع الصوت»: نص الترجمة كما هو، بأوقات الكلمات المسموعة
         match transcribe_cached(c, info, o, memo.as_ref(), cancel).await? {
             Some((_, heard)) if !heard.is_empty() => words = words::align(&cues, &heard),
@@ -1079,7 +1087,7 @@ pub(super) async fn run_topics_url(
             _ = download::canceled(cancel) => return Ok(None),
         }
     };
-    if let Some((mut cues, mut words)) = captions {
+    if let Some((mut cues, mut words, _)) = captions {
         cues.retain(|q| q.end > lo && q.start < hi);
         words.retain(|w| w.end > lo && w.start < hi);
         if !cues.is_empty() {
@@ -1211,7 +1219,13 @@ mod tests {
         let d = std::env::temp_dir().join(format!("khama-sidecar-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        for f in ["Lecture.mp4", "Lecture.Q&A.mp4", "Lecture.Q&A.srt", "Lecture.en.srt"] {
+        for f in [
+            "Lecture.mp4",
+            "Lecture.Q&A.mp4",
+            "Lecture.Q&A.srt",
+            "Lecture.en.srt",
+            "Lecture.en.txt",
+        ] {
             std::fs::write(d.join(f), "").unwrap();
         }
         let pick = |f: &str| sidecar(&d.join(f)).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());

@@ -194,6 +194,33 @@ pub async fn run_ytdlp(tools: &Tools, args: &[&str]) -> Result<(bool, String, St
     ))
 }
 
+/// كـ run_ytdlp، لكن في مجموعة عمليات: إسقاط المستقبل (إلغاء أو مهلة) يقتل yt-dlp وما شغّله.
+/// نسخة Windows تشغّل نفسها مرتين، فقتل الأب وحده (kill_on_drop) كان يُبقي الابن يكتب في مجلد العمل
+pub async fn run_ytdlp_tree(tools: &Tools, args: &[&str]) -> Result<(bool, String, String), AppError> {
+    use tokio::io::AsyncReadExt;
+    let mut child = crate::download::spawn_tree(ytdlp_command(tools).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let (mut so, mut se) = (child.stdout.take(), child.stderr.take());
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (_, _, status) = tokio::join!(
+        async {
+            if let Some(p) = so.as_mut() {
+                let _ = p.read_to_end(&mut out).await;
+            }
+        },
+        async {
+            if let Some(p) = se.as_mut() {
+                let _ = p.read_to_end(&mut err).await;
+            }
+        },
+        child.wait(),
+    );
+    Ok((
+        status?.success(),
+        String::from_utf8_lossy(&out).into_owned(),
+        String::from_utf8_lossy(&err).into_owned(),
+    ))
+}
+
 /// يشغّل أداة وينتظر مخرجاتها كاملة
 pub async fn run_capture(program: &Path, args: &[&str]) -> Result<(bool, String, String), AppError> {
     let out = command(program)

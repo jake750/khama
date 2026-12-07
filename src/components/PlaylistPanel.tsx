@@ -3,6 +3,7 @@ import { api, type PlaylistEntry } from "../api";
 import type { EntryClips } from "../downloadPlan";
 import { formatDuration } from "../format";
 import { useI18n } from "../i18n";
+import { matches as textMatches } from "../search";
 import { ClipEditor, isTrimmed } from "./ClipEditor";
 import { Icon } from "./Icon";
 
@@ -36,12 +37,10 @@ export function PlaylistPanel(props: {
   const [shown, setShown] = useState(PAGE);
   // تصفية بالاسم أو القناة في القوائم الطويلة (U-48)؛ «الكل/لا شيء» يعمل على النتائج فقط
   const [query, setQuery] = useState("");
-  const q = query.trim().toLocaleLowerCase();
+  const q = query.trim();
+  // بتطبيع العربية كالسجل والدليل: «اغنية» تجد «أغنية»، و«مدرسه» تجد «مدرسة»
   const matches = useMemo(
-    () =>
-      entries
-        .map((e, i) => ({ e, i }))
-        .filter(({ e }) => !q || e.title.toLocaleLowerCase().includes(q) || (e.uploader ?? "").toLocaleLowerCase().includes(q)),
+    () => entries.map((e, i) => ({ e, i })).filter(({ e }) => !q || textMatches(q, [e.title, e.uploader ?? ""])),
     [entries, q],
   );
   const all = matches.every(({ i }) => selected.has(i));

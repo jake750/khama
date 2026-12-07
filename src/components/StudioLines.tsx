@@ -64,7 +64,8 @@ export const StudioLines = memo(function StudioLines(p: {
               <Icon name="play" size={10} />
               <span className="ltr-num">{formatTimecode(c.start)}</span>
             </button>
-            <LineField text={c.text} label={t.studioLineLabel(i + 1)} onCommit={(v) => p.onEdit(i, v, c.text)} />
+            {/* سطر بلا مدى في الكلمات لا يُحفظ تعديله: للقراءة فقط بدل نص يُكتب ثم يعود كما كان بصمت */}
+            <LineField text={c.text} label={t.studioLineLabel(i + 1)} readOnly={!p.spans[i]} onCommit={(v) => p.onEdit(i, v, c.text)} />
           </li>
         ))}
       </ol>
@@ -73,7 +74,7 @@ export const StudioLines = memo(function StudioLines(p: {
 });
 
 /** حقل سطر واحد: المسودة محلية حتى الحفظ، فلا يُعاد توزيع الأسطر مع كل حرف */
-function LineField(props: { text: string; label: string; onCommit: (text: string) => void }) {
+function LineField(props: { text: string; label: string; readOnly?: boolean; onCommit: (text: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancel = useRef(false);
   return (
@@ -83,6 +84,7 @@ function LineField(props: { text: string; label: string; onCommit: (text: string
       rows={1}
       spellCheck={false}
       aria-label={props.label}
+      readOnly={props.readOnly}
       value={draft ?? props.text}
       onFocus={() => {
         cancel.current = false;

@@ -548,7 +548,10 @@ export const ConvertView = memoView(function ConvertView(props: {
     (x): x is string => !!x,
   );
   // أدوات تحتاج تمريرة تحويل حتى لو لم تُختر صيغة (القص وحده لا، إن كانت معه أداة أخرى تقص)
-  const pictureMods = fmtPicture && enhanceOn.length + frameOn.length + (textOn.length - (trimOn && canTrim ? 1 : 0)) > 0;
+  // الصوت وحده: المقاس والإطارات مخفية ولا تُطبَّق، فلا تفرض إعادة ترميز لا تظهر لها شريحة في الوصفة
+  const pictureMods = speedOnly
+    ? !!speedOn
+    : fmtPicture && enhanceOn.length + frameOn.length + (textOn.length - (trimOn && canTrim ? 1 : 0)) > 0;
   const convNeeded =
     formatOn || pictureMods || (fmtAudio && audioOptsOn.length > 0) || (trimOn && canTrim && ai.length === 0 && analysis.length === 0);
   const conv = (f: SourceFile | null): PresetDef => (formatOn ? fmt : presetById(familyPreset(f ?? ready[0]))!);

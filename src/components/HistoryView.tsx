@@ -107,16 +107,24 @@ export const HistoryView = memoView(function HistoryView(props: {
   // فلا يعود إن خرج المستخدم من التبويب ورجع في المهلة. hiddenVer يعيد الرسم حين يتغيّر
   const hiddenVer = useSyncExternalStore(subscribeHidden, hiddenSnapshot);
   // كل ما يطابق البحث والفلتر (قبل حد العرض): عدده يقرر زر «المزيد» ويظهر بجانب البحث (R2-12، R2-82)
+  // ما لم يُحذف (أو ينتظر «تراجع»): منه العدد والحالة الفارغة، لا من القائمة كلها (بعد «امسح الكل» والرجوع
+  // في المهلة كانت الشاشة تبقى بمربع بحث و«لا نتائج» بدل «لا شيء بعد»)
+  const visible = useMemo(
+    () => (list ?? []).filter((e) => !hiddenIds.has(e.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hiddenVer يقول متى تغيّر hiddenIds
+    [list, hiddenVer],
+  );
   const filtered = useMemo(() => {
     // الوقت يُحسب عند تغيّر الفلتر فقط: يكفي
     const from = since === "all" ? 0 : Date.now() - Number(since) * 86_400_000;
-    return (list ?? [])
-      .filter((e) => !hiddenIds.has(e.id))
-      .filter((e) => matches(q, [e.title, e.url, e.meta, e.file]))
-      .filter((e) => kind === "all" || e.kind === kind)
-      .filter((e) => e.date >= from);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- hiddenVer يقول متى تغيّر hiddenIds
-  }, [list, q, kind, since, hiddenVer]);
+    return (
+      visible
+        // والتحويل يُبحث باسم الصيغة الظاهر عليه، لا بمعرّفها وحده
+        .filter((e) => matches(q, [e.title, e.url, e.meta, e.file, e.kind === "convert" ? (presetById(e.meta)?.name[lang] ?? "") : ""]))
+        .filter((e) => kind === "all" || e.kind === kind)
+        .filter((e) => e.date >= from)
+    );
+  }, [visible, q, kind, since, lang]);
   const shown = useMemo(() => {
     // مجموعات حسب اليوم
     const groups: { label: string; items: HistoryEntry[] }[] = [];
@@ -128,7 +136,16 @@ export const HistoryView = memoView(function HistoryView(props: {
     }
     return groups;
   }, [filtered, lang, limit]);
-  const total = list?.length ?? 0;
+  const total = visible.length;
+  const any = !!list && visible.length > 0;
+  /** زر يختفي بنقرته (حذف سطر، مسح البحث): التركيز ينتقل إلى السطر التالي أو مربع البحث بدل أن يضيع إلى أول الصفحة */
+  const keepFocus = (from: HTMLElement) => {
+    const all = [...document.querySelectorAll<HTMLElement>(".history [data-remove]")];
+    const i = all.indexOf(from);
+    const next = i >= 0 ? (all[i + 1] ?? all[i - 1]) : undefined;
+    // آخر سطر: لا بحث ولا أسطر بعده، فإلى عنوان السجل
+    requestAnimationFrame(() => (next?.isConnected ? next : searchBox.current?.isConnected ? searchBox.current : heading.current)?.focus());
+  };
 
   /** يخفي العناصر فورًا مع «تراجع»، ويكتب الحذف بعد المهلة. فشل الكتابة يعيدها ويقول السبب */
   const remove = (gone: HistoryEntry[]) => {
@@ -161,6 +178,7 @@ export const HistoryView = memoView(function HistoryView(props: {
 
   // Ctrl+F أو / يضعان المؤشر في البحث (R2-47)
   const searchBox = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable]");
@@ -182,19 +200,19 @@ export const HistoryView = memoView(function HistoryView(props: {
 
   return (
     <div className="card history">
-      <Announce
-        text={list && list.length > 0 && (q.trim() || kind !== "all" || since !== "all") && t.historyFound(filtered.length, total)}
-      />
+      <Announce text={any && (q.trim() || kind !== "all" || since !== "all") && t.historyFound(filtered.length, total)} />
       <div className="history-head">
         <div>
-          <h2>{t.historyTitle}</h2>
-          {list && list.length > 0 && <p className="faint">{t.historyCount(list.filter((e) => !hiddenIds.has(e.id)).length)}</p>}
+          <h2 ref={heading} tabIndex={-1}>
+            {t.historyTitle}
+          </h2>
+          {any && <p className="faint">{t.historyCount(visible.length)}</p>}
         </div>
         {/* R3-D48: الفعل الجماعي الخطِر داخل ⋯ لا زرًا أحمر بجانب العنوان (والتأكيد باقٍ) */}
-        {list && list.length > 0 && <MoreMenu label={t.moreActions} items={[{ label: t.historyClear, icon: "trash", onClick: clear }]} />}
+        {any && <MoreMenu label={t.moreActions} items={[{ label: t.historyClear, icon: "trash", onClick: clear }]} />}
       </div>
 
-      {list && list.length > 0 && (
+      {any && (
         <label className="search">
           <Icon name="search" size={16} />
           <input
@@ -218,13 +236,22 @@ export const HistoryView = memoView(function HistoryView(props: {
             spellCheck={false}
           />
           {q && (
-            <button type="button" className="icon-btn sm" aria-label={t.clearSearch} title={t.clearSearch} onClick={() => setQ("")}>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={t.clearSearch}
+              title={t.clearSearch}
+              onClick={() => {
+                setQ("");
+                searchBox.current?.focus();
+              }}
+            >
               <Icon name="x" size={14} />
             </button>
           )}
         </label>
       )}
-      {list && list.length > 0 && (
+      {any && (
         <div className="row-2 wrap mt-2">
           <Segmented<"all" | "video" | "audio" | "convert">
             label={t.kind}
@@ -258,7 +285,7 @@ export const HistoryView = memoView(function HistoryView(props: {
           </button>
         </>
       )}
-      {list && list.length === 0 && !loadError && (
+      {list && visible.length === 0 && !loadError && (
         <div className="empty-state">
           <div className="empty-art">
             <Icon name="history" size={24} />
@@ -266,7 +293,7 @@ export const HistoryView = memoView(function HistoryView(props: {
           <p>{t.historyEmpty}</p>
         </div>
       )}
-      {list && list.length > 0 && (q.trim() || kind !== "all" || since !== "all" || (!isMobile && missing.length > 0)) && (
+      {any && (q.trim() || kind !== "all" || since !== "all" || (!isMobile && missing.length > 0)) && (
         <div className="history-found mt-2">
           {/* كم يطابق من كم (R2-82) */}
           {(q.trim() || kind !== "all" || since !== "all") && (
@@ -275,7 +302,13 @@ export const HistoryView = memoView(function HistoryView(props: {
           <span className="spacer" />
           {/* كل ما فُقد ملفه بنقرة، مع تراجع (R2-35) */}
           {!isMobile && missing.length > 0 && (
-            <button className="btn btn-sm btn-ghost" onClick={() => remove(missing)}>
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                remove(missing);
+                requestAnimationFrame(() => searchBox.current?.focus());
+              }}
+            >
               <Icon name="trash" size={16} /> {t.removeMissing(missing.length)}
             </button>
           )}
@@ -296,7 +329,7 @@ export const HistoryView = memoView(function HistoryView(props: {
           ))}
         </div>
       )}
-      {list && list.length > 0 && shown.length === 0 && <p className="faint text-center">{t.historyNoMatch}</p>}
+      {any && shown.length === 0 && <p className="faint text-center">{t.historyNoMatch}</p>}
 
       {shown.map((g) => (
         <section key={g.label} className="history-group">
@@ -393,7 +426,16 @@ export const HistoryView = memoView(function HistoryView(props: {
                   >
                     <Icon name="copy" size={16} />
                   </button>
-                  <button className="icon-btn sm" title={t.remove} aria-label={`${t.remove}: ${e.title}`} onClick={() => remove([e])}>
+                  <button
+                    className="icon-btn sm"
+                    data-remove
+                    title={t.remove}
+                    aria-label={`${t.remove}: ${e.title}`}
+                    onClick={(ev) => {
+                      keepFocus(ev.currentTarget);
+                      remove([e]);
+                    }}
+                  >
                     <Icon name="x" size={16} />
                   </button>
                 </div>

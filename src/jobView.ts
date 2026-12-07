@@ -39,10 +39,13 @@ export function laneOf(j: Job): Lane {
 
 /** ترتيب كل منتظر في طابوره، من كل المهام لا من المعروضة في القسم (U-55): الأقدم أولًا.
  * كان يُعدّ من القائمة المصفّاة ويخلط الطوابير («1 من 2» لتنزيل هو الخامس، و«2 من 3» لأول تنزيل خلف تحويل) */
-export function queueTurns(jobs: Job[]): Map<number, [number, number, Lane]> {
+export function queueTurns(jobs: Job[], now = Date.now()): Map<number, [number, number, Lane]> {
   const lanes = new Map<Lane, number[]>();
   for (const j of jobs) {
     if (j.state !== "queued") continue;
+    // في عدّ تنازلي لإعادة (لا يأخذ مكانًا) أو يحدّث yt-dlp (يأخذ مكانه فعلًا): ليس في الصف، وكان يؤخّر رقم من خلفه
+    const r = j.retry;
+    if (r && (r.at != null ? r.at > now : r.reason === "update")) continue;
     const lane = laneOf(j);
     lanes.set(lane, [...(lanes.get(lane) ?? []), j.id]);
   }

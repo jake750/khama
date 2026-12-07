@@ -58,6 +58,13 @@ mod watcher;
 #[cfg(desktop)]
 pub use watcher::*;
 
+/// امتدادات الوسائط: للمجلدات المراقَبة، ولتمييز ترجمة فيديو آخر في المجلد (على كل الأنظمة)
+pub(super) const MEDIA_EXT: &[&str] = &[
+    // نفس src/mediaExt.ts (يطابقهما mediaExt.test.ts)
+    "mp4", "mov", "mkv", "avi", "mxf", "m4v", "webm", "mts", "m2ts", "wmv", "flv", "3gp", "3g2", "mpg", "mpeg", "m2v", "ts", "vob", "ogv",
+    "f4v", "wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "wma", "mka", "ac3", "caf", "mp2", "amr",
+];
+
 // ======================= الحالة =======================
 
 /// طابور التحويل بمسارين (R3-F22): الثقيل واحد في كل مرة وتحت الحد المشترك مع التنزيلات (T-41)،

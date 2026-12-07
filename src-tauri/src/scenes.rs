@@ -480,7 +480,9 @@ pub fn analyze_blocking(
     if let Some(e) = end {
         cmd.args(["-to", &format!("{e:.3}")]);
     }
-    cmd.arg("-copyts").arg("-i").arg(input);
+    // -start_at_zero: times from the start of the file, not the container's start_time
+    // (TS/MTS/M2TS start at about 1.4 s, so every scene was that late; same as convert/detect.rs)
+    cmd.args(["-copyts", "-start_at_zero"]).arg("-i").arg(input);
     cmd.args([
         "-map",
         "0:v:0",
@@ -511,8 +513,10 @@ pub fn analyze_blocking(
     let reader = std::thread::spawn(move || {
         for line in BufReader::new(err).lines().map_while(Result::ok) {
             if line.contains("Parsed_showinfo") {
-                if let Some(t) = field(&line, "pts_time:") {
-                    t2.lock().unwrap().push(t);
+                // a frame line whose time can't be read (pts_time:NOPTS) keeps its slot as NaN (filled in below);
+                // skipping it gave every later frame the next frame's time
+                if line.contains("pts_time:") {
+                    t2.lock().unwrap().push(field(&line, "pts_time:").unwrap_or(f64::NAN));
                 }
             } else {
                 let mut l = l2.lock().unwrap();
