@@ -1329,18 +1329,34 @@ details.extras .schedule-row {
     min-width: 0;
     padding-inline: var(--s-2);
   }
-  /* في بطاقة التنزيل: كل مجموعة خيارات بعرض البطاقة وأعمدة متساوية (أهداف لمس أكبر، ولا شيء يخرج) */
-  .download-card .segmented {
+  /* البطاقة: الأزرار في سطر خاص تحتها. «أعد المحاولة» و× كانت تأخذ 165px فيلتفّ العنوان والخطأ كلمة في كل سطر */
+  .job {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .job-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  /* في بطاقة التنزيل وصفوف الإعدادات: كل مجموعة خيارات بعرضها وأعمدة متساوية (أهداف لمس أكبر، ولا شيء يُقصّ:
+     «من اليسار…» في اتجاه الواجهة كان مقصوصًا). وكذلك كل مجموعة من خيارين أينما كانت: «بجانب الملف الأصلي…»
+     في الحفظ بالتحويل كان يدفع «في مجلد الحفظ» خارج الشاشة */
+  .setting-row .segmented,
+  .download-card .segmented,
+  .segmented:not(:has(> button:nth-of-type(3))) {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     width: 100%;
     overflow: visible;
   }
+  .setting-row .segmented.seg-many,
   .download-card .segmented.seg-many {
     grid-auto-flow: row;
   }
-  .download-card .segmented button {
+  .setting-row .segmented button,
+  .download-card .segmented button,
+  .segmented:not(:has(> button:nth-of-type(3))) button {
     min-width: 0;
     padding-inline: var(--s-2);
     white-space: normal;

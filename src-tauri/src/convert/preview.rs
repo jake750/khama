@@ -33,7 +33,8 @@ pub fn preview_args(p: &Preset, o: &ConvertOptions, info: &MediaInfo, at: f64, o
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     let mut a = s(&["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
     if keep_ts {
-        a.push("-copyts".into());
+        // من بداية الملف كالتحويل نفسه (TS وMTS تبدأ بعد صفر): وإلا اختلفت المعاينة عن الناتج
+        a.extend(["-copyts".into(), "-start_at_zero".into()]);
     }
     if at > 0.0 {
         a.extend(["-ss".into(), format!("{at:.3}")]);

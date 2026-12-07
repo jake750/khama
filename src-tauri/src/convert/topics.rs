@@ -108,6 +108,7 @@ pub fn keywords(text: &str) -> Vec<(String, String)> {
 pub fn clean_cues(cues: Vec<Cue>) -> Vec<Cue> {
     let mut out: Vec<Cue> = Vec::new();
     let mut recent: Vec<String> = Vec::new();
+    let mut prev_multi = false;
     for c in cues {
         let mut text = String::new();
         let mut in_tag = false;
@@ -136,10 +137,18 @@ pub fn clean_cues(cues: Vec<Cue>) -> Vec<Cue> {
                 _ => {}
             }
         }
-        let text = plain;
-        for line in text.lines() {
-            let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-            if line.is_empty() || recent.contains(&line) {
+        let lines: Vec<String> = plain
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|l| !l.is_empty())
+            .collect();
+        // التدحرج وحده يُحذف: جملة بسطرين، أو بعد جملة بسطرين، أو ومضة (10 ms) تكرّر ما قبلها.
+        // سطر يتكرّر فعلًا («الله أكبر» مرتين، «نعم… نعم») في جمل من سطر واحد يبقى بوقته
+        let rolling = lines.len() > 1 || prev_multi || c.end - c.start < 0.05;
+        let before = recent.clone();
+        prev_multi = lines.len() > 1;
+        for line in lines {
+            if rolling && before.contains(&line) {
                 continue;
             }
             recent.push(line.clone());
@@ -365,17 +374,35 @@ pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
 fn sidecar(input: &Path) -> Option<PathBuf> {
     let dir = input.parent()?;
     let stem = input.file_stem()?.to_string_lossy().to_lowercase();
-    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+    let files: Vec<(PathBuf, String)> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
+        .map(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            (name.ends_with(".srt") || name.ends_with(".vtt"))
-                && (name.strip_suffix(".srt").or(name.strip_suffix(".vtt")) == Some(stem.as_str()) || name.starts_with(&format!("{stem}.")))
+            (p, name)
         })
         .collect();
-    found.sort();
-    found.into_iter().next()
+    let is_sub = |n: &str| n.ends_with(".srt") || n.ends_with(".vtt");
+    // أسماء الملفات الأخرى: «محاضرة.س&ج.srt» لفيديو «محاضرة.س&ج.mp4»، لا لـ«محاضرة.mp4»
+    let others: HashSet<&str> = files
+        .iter()
+        .filter(|(_, n)| !is_sub(n))
+        .filter_map(|(_, n)| n.rsplit_once('.').map(|(s, _)| s))
+        .collect();
+    // الاسم نفسه أولًا، ثم «اسم.لغة» بأقصر لاحقة (كان الترتيب أبجديًا: «اسم.en.srt» قبل «اسم.srt»)
+    files
+        .iter()
+        .filter(|(_, n)| is_sub(n))
+        .filter_map(|(p, n)| {
+            let base = &n[..n.len() - 4];
+            if base == stem {
+                return Some((0, n, p));
+            }
+            let tag = base.strip_prefix(stem.as_str())?.strip_prefix('.')?;
+            (!others.contains(base)).then_some((1 + tag.chars().count(), n, p))
+        })
+        .min()
+        .map(|(_, _, p)| p.clone())
 }
 
 /// R3-U39: ملف الترجمة الذي يحمل اسم كل فيديو (أو null)، لحرق ترجمة كل فيديو في الدفعة لا ملف واحد للكل
@@ -814,7 +841,20 @@ fn span_key(o: &ConvertOptions) -> String {
 
 /// مفتاح التفريغ: النموذج ونسخة whisper وصيغة القراءة والمدى
 fn speech_params(o: &ConvertOptions) -> String {
-    format!("{MODEL_NAME}|{}|{SPEECH_FORMAT}|{}", WHISPER.map_or("", |a| a.url), span_key(o))
+    format!("{MODEL_NAME}|{}|{SPEECH_FORMAT}|{}", whisper_key(), span_key(o))
+}
+
+/// نسخة whisper في المفتاح: بناء آخر يعني تفريغًا آخر. كان المفتاح اسم الأرشيف وحده (لا يتغيّر بين البناءات)؛
+/// يبقى كذلك لبناء b5907 حتى لا يُعاد تفريغ ما حُفظ، ويحمل رقم البناء بعده
+fn whisper_key() -> String {
+    let build = WHISPER_BASE.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    WHISPER.map_or(String::new(), |a| {
+        if build == "b5907" {
+            a.url.to_string()
+        } else {
+            format!("{build}/{}", a.url)
+        }
+    })
 }
 
 /// مفتاح الصمت: المدى والعتبة وأقصر صمت، ونسخة التطبيق (حسابه رخيص: يُعاد بعد كل تحديث)
@@ -938,7 +978,12 @@ pub(super) async fn run_topics(
                 ..Default::default()
             },
         );
-        if let Some((found, w)) = site_captions(c.tools, url, c.work).await {
+        // الإلغاء يوقفه (إسقاطه يقتل yt-dlp)، ولا ينتظر موقعًا بطيئًا 90 ثانية مرتين ثم ينتهي «تم»
+        let got = tokio::select! {
+            r = site_captions(c.tools, url, c.work) => r,
+            _ = download::canceled(cancel) => return Ok(None),
+        };
+        if let Some((found, w)) = got {
             cues = found;
             words = w;
             source = "captions";
@@ -1026,9 +1071,15 @@ pub(super) async fn run_topics_url(
             ..Default::default()
         },
     );
-    if !o.align_speech
-        && let Some((mut cues, mut words)) = site_captions(c.tools, url, c.work).await
-    {
+    let captions = if o.align_speech {
+        None
+    } else {
+        tokio::select! {
+            r = site_captions(c.tools, url, c.work) => r,
+            _ = download::canceled(cancel) => return Ok(None),
+        }
+    };
+    if let Some((mut cues, mut words)) = captions {
         cues.retain(|q| q.end > lo && q.start < hi);
         words.retain(|w| w.end > lo && w.start < hi);
         if !cues.is_empty() {
@@ -1099,8 +1150,10 @@ pub(super) async fn run_topics_url(
         .find(|p| p.file_stem().is_some_and(|n| n == "audio"))
         .ok_or_else(|| AppError::new("noAudioStream"))?;
     let info = probe_file(c.tools, &audio).await?;
+    // «موازنة الترجمة مع الصوت»: ترجمة الموقع تُجلب بعد الصوت وتُوازَن معه، كما في ملف منزَّل
+    // (كانت تُترك كلها فيحلّ نص whisper محلّ الترجمة البشرية). وإلا جُرّبت أعلاه فلا تُطلب مرة ثانية
     let local = ConvertOptions {
-        source_url: None,
+        source_url: o.align_speech.then(|| url.to_string()),
         ..o.clone()
     };
     run_topics(c, &info, &local, cancel).await
@@ -1138,6 +1191,40 @@ mod tests {
         let texts: Vec<&str> = out.iter().map(|c| c.text.as_str()).collect();
         assert_eq!(texts, vec!["hello world", "how are you"]);
         assert_eq!(out[1].start, 2.0);
+    }
+
+    #[test]
+    fn real_repeated_lines_are_kept() {
+        let raw = vec![
+            cue(0.0, 2.0, "الله أكبر"),
+            cue(2.0, 4.0, "الله أكبر"),
+            cue(4.0, 5.0, "نعم"),
+            cue(5.0, 6.0, "ما الدليل؟"),
+            cue(6.0, 7.0, "نعم"),
+        ];
+        let texts: Vec<String> = clean_cues(raw).into_iter().map(|c| c.text).collect();
+        assert_eq!(texts, vec!["الله أكبر", "الله أكبر", "نعم", "ما الدليل؟", "نعم"]);
+    }
+
+    #[test]
+    fn sidecar_prefers_own_name_over_other_videos() {
+        let d = std::env::temp_dir().join(format!("khama-sidecar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for f in ["Lecture.mp4", "Lecture.Q&A.mp4", "Lecture.Q&A.srt", "Lecture.en.srt"] {
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        let pick = |f: &str| sidecar(&d.join(f)).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        assert_eq!(pick("Lecture.mp4").as_deref(), Some("Lecture.en.srt"), "لا ترجمة فيديو آخر");
+        std::fs::write(d.join("Lecture.srt"), "").unwrap();
+        assert_eq!(pick("Lecture.mp4").as_deref(), Some("Lecture.srt"), "الاسم نفسه أولًا");
+        assert_eq!(pick("Lecture.Q&A.mp4").as_deref(), Some("Lecture.Q&A.srt"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn whisper_key_keeps_saved_transcripts() {
+        assert_eq!(whisper_key(), WHISPER.map_or("", |a| a.url));
     }
 
     /// ثلاثة مواضيع بمفردات مختلفة (دقيقة لكل واحد) ← ثلاثة مواضيع بحدود قريبة من الحقيقة

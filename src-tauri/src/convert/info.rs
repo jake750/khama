@@ -291,7 +291,8 @@ pub(super) async fn detect_hw(tools: &Tools) -> Vec<String> {
     found
 }
 
-/// عدد إطارات الفيديو المرمّزة في ملف (0 = لا فيديو)
+/// إطارات الفيديو المرمّزة في أول الملف (0 = لا فيديو). يكفي أولها: كان يقرأ الملف كله
+/// (ProRes بعشرات الغيغابايتات بعد كل تحويل) والسؤال «هل فيه فيديو؟» فقط
 pub(crate) async fn video_packets(tools: &Tools, file: &Path) -> u64 {
     let f = file.to_string_lossy();
     let args = [
@@ -299,6 +300,8 @@ pub(crate) async fn video_packets(tools: &Tools, file: &Path) -> u64 {
         "error",
         "-select_streams",
         "v:0",
+        "-read_intervals",
+        "%+#1",
         "-count_packets",
         "-show_entries",
         "stream=nb_read_packets",

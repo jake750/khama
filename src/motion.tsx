@@ -1,5 +1,6 @@
 import {
   Children,
+  createContext,
   isValidElement,
   useEffect,
   useLayoutEffect,
@@ -317,10 +318,16 @@ export function Presence(props: { show: boolean; ms?: number; children: ReactNod
   if (!shown) return null;
   return (
     <div className="presence" data-leaving={leaving || undefined} inert={leaving || undefined}>
-      {props.children}
+      <PresenceLeaving.Provider value={leaving}>{props.children}</PresenceLeaving.Provider>
     </div>
   );
 }
+
+/**
+ * داخل Presence: هل تخرج الطبقة الآن؟ (null خارجها). Dialog تُنقل إلى body فلا يصلها غلاف .presence
+ * ولا inert الخاص به: تلفّ نفسها بغلاف مثله هناك، وإلا ظهرت بلا حركة وبقيت قابلة للنقر حتى تختفي
+ */
+export const PresenceLeaving = createContext<boolean | null>(null);
 
 /**
  * تبديل محتوى باتجاه: عند الانتقال إلى خيار على اليمين ينزلق المحتوى الحالي إلى اليسار ويختفي،

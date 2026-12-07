@@ -784,6 +784,11 @@ details.tech pre {
   background: var(--accent-soft);
 }
 
+/* الشرح الباهت فوق خلفية المختار كان 3.9:1 في الداكن (النص يحتاج 4.5) */
+.radio:has(input:checked) .faint {
+  color: var(--text-dim);
+}
+
 .radio input {
   margin-top: var(--s-1);
   accent-color: var(--accent);
@@ -3542,7 +3547,7 @@ button.menu-item:hover {
 /* المواصفات جدول صغير (D-83) */
 .specs {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
   gap: var(--s-1) var(--s-4);
   margin: var(--s-1) 0 0;
   font-size: var(--fs-meta);
@@ -4613,6 +4618,12 @@ kbd {
   white-space: nowrap;
   border-radius: var(--r-xs);
   padding: 0 2px;
+}
+/* «المزيد» تحت كل إعداد تقريبًا: ارتفاعها 20px لا يكفي إصبعًا. الحشو على عنصر سطري يكبّر مكان اللمس ولا يحرّك النص */
+@media (pointer: coarse) {
+  .hint-more {
+    padding-block: 12px;
+  }
 }
 .hint-more:hover {
   text-decoration: underline;

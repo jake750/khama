@@ -344,7 +344,9 @@ export function ReelsStudio(props: StudioProps) {
   const [selKey, setSelKey] = useState<string | null>(
     () => (clips.find((c) => props.picked.has(c.key)) ?? clips.find((c) => c.kind === "reel") ?? clips[0])?.key ?? null,
   );
-  const sel = clips.find((c) => c.key === selKey) ?? null;
+  // جزء اختفى (تعديل الوقفات أعاد تقسيم موضوعه): يبقى الاختيار على موضوعه، لا يسقط إلى قائمة المقاطع
+  const sel = clips.find((c) => c.key === selKey) ?? (selKey ? clips.find((c) => c.key === selKey.split(".")[0]) : null) ?? null;
+  const selNow = sel?.key ?? null;
   const stats = sel ? clipStats(sel.range, props.silences, cuts) : null;
   // الطول الذي سيُصدَّر: بعد الحذف إن اختير «بدون صمت»، وإلا كما هو (كان يُحكم بعد الحذف دائمًا،
   // فيبدو مقطع 100 ث أخضر لريل 15–90 ث ويُصدَّر 100 ث)
@@ -461,7 +463,9 @@ export function ReelsStudio(props: StudioProps) {
 
   // ===== الزووم والتمرير =====
   const scroller = useRef<HTMLDivElement>(null);
-  const [viewW, setViewW] = useState(800);
+  // null حتى يُقاس: أول تكبير كان يجري بالعرض الافتراضي (800) قبل القياس، فطرف المقطع خارج الشاشة الضيقة
+  const [measuredW, setViewW] = useState<number | null>(null);
+  const viewW = measuredW ?? 800;
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -530,12 +534,12 @@ export function ReelsStudio(props: StudioProps) {
   // أول فتح: يكبّر على المقطع المختار
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current || !sel || viewW <= 200) return;
+    if (opened.current || !sel || measuredW == null) return;
     opened.current = true;
     showClip(sel);
     // مرة واحدة بعد قياس العرض
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewW]);
+  }, [measuredW]);
 
   const timeAt = (clientX: number) => {
     const el = scroller.current;
@@ -614,7 +618,7 @@ export function ReelsStudio(props: StudioProps) {
       e.preventDefault();
       return toggleKeep(selPause);
     }
-    const at = clips.findIndex((c) => c.key === selKey);
+    const at = clips.findIndex((c) => c.key === selNow);
     switch (e.code) {
       case "Space":
         e.preventDefault();
@@ -856,9 +860,9 @@ export function ReelsStudio(props: StudioProps) {
       {clips.map((c) => {
         const after = o.tight ? (afterOf.get(c.key) ?? 0) : c.range[1] - c.range[0];
         return (
-          <li key={c.key} className={`kind-${c.kind}${c.key === selKey ? " sel" : ""}${c.part != null ? " part" : ""}`}>
+          <li key={c.key} className={`kind-${c.kind}${c.key === selNow ? " sel" : ""}${c.part != null ? " part" : ""}`}>
             <input type="checkbox" checked={props.picked.has(c.key)} onChange={() => props.onToggle(c.key)} aria-label={c.name} />
-            <button type="button" className="st-list-btn" onClick={() => select(c, true)} aria-current={c.key === selKey}>
+            <button type="button" className="st-list-btn" onClick={() => select(c, true)} aria-current={c.key === selNow}>
               <i className={`st-dot kind-${c.kind}`} aria-hidden="true" title={t.topicKind[c.kind]} />
               <span className="st-list-name" dir="auto">
                 {c.name}
@@ -1176,7 +1180,7 @@ export function ReelsStudio(props: StudioProps) {
               <ClipTrack
                 clips={topics}
                 picked={props.picked}
-                selKey={selKey}
+                selKey={selNow}
                 pps={pps}
                 height={TRACK.topics}
                 onClip={onClip}
@@ -1186,7 +1190,7 @@ export function ReelsStudio(props: StudioProps) {
                 <ClipTrack
                   clips={parts}
                   picked={props.picked}
-                  selKey={selKey}
+                  selKey={selNow}
                   pps={pps}
                   height={TRACK.parts}
                   onClip={onClip}

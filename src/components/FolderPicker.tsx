@@ -118,7 +118,13 @@ export function FolderPicker(props: {
                 <span className="ltr">{d}</span>
               </button>
               {props.onForget && (
-                <button className="icon-btn sm" title={t.forgetFolder} aria-label={t.forgetFolder} onClick={() => props.onForget!(d)}>
+                <button
+                  className="icon-btn sm"
+                  title={t.forgetFolder}
+                  // أي مجلد: كانت كلها «احذف من المجلدات الأخيرة»
+                  aria-label={`${t.forgetFolder}: ${folderName(d)}`}
+                  onClick={() => props.onForget!(d)}
+                >
                   <Icon name="x" size={14} />
                 </button>
               )}

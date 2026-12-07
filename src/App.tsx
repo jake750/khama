@@ -37,7 +37,7 @@ import { nextTheme } from "./theme";
 import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
-import { allCuts, jobKind, packClips, removalCuts, topicsView, wordsOf, type JobKind } from "./jobView";
+import { allCuts, jobKind, packClips, queueTurns, removalCuts, topicsView, wordsOf, type JobKind } from "./jobView";
 import { REELS_PACK, editableWords, fittingKeys } from "./studio";
 import { exportCues, fileStem, keptSource, mergeRanges, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
 import { pausesFor, readSavedEdits, saveEdits, textDiff, textFor } from "./savedEdits";
@@ -1073,7 +1073,8 @@ export default function App() {
       ...(isMobile ? [] : [{ target: '.tab[data-tab="reels"]', art: "timeline" as const, ...s("reels") }]),
       { target: '.tab[data-tab="convert"]', art: "convert", ...s("convert") },
       { target: '.tab[data-tab="history"]', art: "history", ...s("history") },
-      { target: '.tab[data-tab="settings"]', art: "projects", ...s("settings") },
+      // المجلدات المراقَبة للكمبيوتر وحده (قسمها مخفي على الهاتف)
+      { target: '.tab[data-tab="settings"]', art: "projects", ...s(isMobile ? "settingsMobile" : "settings") },
       { target: ".guide-btn", art: "guide", ...s("guide") },
     ];
   }, [t]);
@@ -1172,7 +1173,9 @@ ${navigator.userAgent}`).catch(() => {})
   const tabKind: JobKind | null = tab === "download" || tab === "reels" || tab === "convert" ? tab : null;
   const kindCounts: Record<JobKind, number> = { download: 0, reels: 0, convert: 0 };
   for (const j of jobs) kindCounts[kindOf(j)]++;
-  const listFilter = (tabKind && listKind[tab]) || tabKind || "all";
+  // زر قسم اختفى (حُذفت آخر بطاقة فيه) لا يبقى مختارًا: كانت القائمة تُخفي بطاقات التبويب الجديدة بلا زر مضغوط
+  const picked = tabKind ? listKind[tab] : undefined;
+  const listFilter = (picked && (picked === "all" || picked === tabKind || kindCounts[picked] > 0) ? picked : null) || tabKind || "all";
   const shown = listFilter === "all" ? jobs : jobs.filter((j) => kindOf(j) === listFilter);
   /** نقطة على التبويب: فيه عملية تعمل */
   const tabRunning = (id: Tab) =>
@@ -1659,7 +1662,8 @@ ${navigator.userAgent}`).catch(() => {})
                 className="icon-btn ghost guide-btn"
                 title={t.guideOpen}
                 aria-label={t.guideOpen}
-                aria-pressed={tab === "guide"}
+                // تنقّل لا مفتاح: «الصفحة الحالية» كالتبويبات (كان يُقرأ «زر تبديل مضغوط» ولا يُطفأ)
+                aria-current={tab === "guide" ? "page" : undefined}
                 onClick={() => setTab("guide")}
               >
                 <Icon name="help" size={20} />
@@ -1889,7 +1893,13 @@ ${navigator.userAgent}`).catch(() => {})
                         {emptyKind === "download" && !isMobile && <p className="faint">{t.jobsEmptyHint}</p>}
                       </div>
                     )}
-                    <JobList jobs={shown} files={files} actions={jobActions} />
+                    <JobList
+                      jobs={shown}
+                      files={files}
+                      actions={jobActions}
+                      turns={queueTurns(jobs)}
+                      parallel={settings.parallelDownloads ?? 3}
+                    />
                   </>
                 )}
               </div>

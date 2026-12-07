@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { CHAPTER_MIN_COUNT, chapterStarts, youtubeChapters } from "../format";
 import { useI18n } from "../i18n";
-import { isRemoval, removalLengths, removalView, topicsView } from "../jobView";
+import { isRemoval, removalLengths, removalView, topicsView, type Lane } from "../jobView";
 import { AnimatedList } from "../motion";
 import { isMobile } from "../platform";
 import type { Range, SilenceEdits, Word } from "../reels";
@@ -35,15 +35,20 @@ export interface JobActions {
 }
 
 /** بطاقات العمليات. App يُعاد رسمه مع كل تقدّم، ولا تُرسم من جديد إلا بطاقة تغيّرت مهمتها أو دورها */
-export function JobList(props: { jobs: Job[]; files: SourceFile[]; actions: JobActions }) {
+export function JobList(props: {
+  jobs: Job[];
+  files: SourceFile[];
+  actions: JobActions;
+  /** ترتيب المنتظرين في طوابيرهم، من كل المهام (queueTurns) */
+  turns: Map<number, [number, number, Lane]>;
+  /** عدد التنزيلات معًا (الإعدادات) */
+  parallel: number;
+}) {
+  const { t } = useI18n();
   const actions = useActions(props.actions);
   const infos = new Map(props.files.map((f) => [f.path, f.info]));
-  // الطابور يأخذ الأقدم أولًا، والأرقام تصاعدية بترتيب البدء (U-55)
-  const queued = props.jobs
-    .filter((j) => j.state === "queued")
-    .map((j) => j.id)
-    .sort((a, b) => a - b);
-  const turn = new Map(queued.map((id, i) => [id, i + 1]));
+  const note = (lane: Lane) =>
+    lane === "download" ? t.queueLimitDownload(props.parallel) : lane === "light" ? t.queueLimitLight : t.queueLimitConvert;
   return (
     <AnimatedList className="job-list">
       {props.jobs.map((j) => (
@@ -51,8 +56,9 @@ export function JobList(props: { jobs: Job[]; files: SourceFile[]; actions: JobA
           key={j.id}
           job={j}
           info={j.convert && infos.get(j.convert.inputs[0])}
-          turn={turn.get(j.id)}
-          turns={turn.has(j.id) ? queued.length : 0}
+          turn={props.turns.get(j.id)?.[0]}
+          turns={props.turns.get(j.id)?.[1] ?? 0}
+          queueNote={props.turns.has(j.id) ? note(props.turns.get(j.id)![2]) : undefined}
           actions={actions}
         />
       ))}
@@ -67,6 +73,8 @@ const JobRow = memo(function JobRow(props: {
   /** موقعها في الطابور من عدد المنتظرين */
   turn?: number;
   turns: number;
+  /** لماذا ينتظر: حدّ طابوره (F-97) */
+  queueNote?: string;
   actions: JobActions;
 }) {
   const { t } = useI18n();
@@ -93,6 +101,7 @@ const JobRow = memo(function JobRow(props: {
       lengths={found ? removalLengths(j, info) : null}
       removal={removalView(j, info)}
       queuePos={props.turn ? [props.turn, props.turns] : undefined}
+      queueNote={props.queueNote}
       onStartNow={download ? () => a.startNow(j) : undefined}
       onCopyMarkers={found ? () => a.copyMarkers(j) : undefined}
       onCopyChapters={
@@ -108,7 +117,7 @@ const JobRow = memo(function JobRow(props: {
       onDragOut={!isMobile && file ? () => a.dragOut(file, j.thumbnail) : undefined}
       topicRows={topics?.rows}
       reelRange={topics?.range}
-      onCopyTopics={topics?.rows.length ? () => a.copyText(topicsText(topics.rows, t.topicReel), t.topicsCopied) : undefined}
+      onCopyTopics={topics?.rows.length ? (rows) => a.copyText(topicsText(rows, t.topicReel), t.topicsCopied) : undefined}
       topicPlans={topics?.plans}
       partLength={topics?.partLength}
       onExportTopics={j.topics?.length ? (secs, o) => a.exportTopics(j, secs, o) : undefined}

@@ -108,17 +108,18 @@ export function adjusted([s, e]: Range, d: Range = [0, 0]): Range {
   return [start, Math.max(start + NUDGE, e + d[1])];
 }
 
-/** يحرّك حدًّا واحدًا (0 البداية، 1 النهاية) بـ `by` ث، ويعيد الفرق الجديد عن الأصل */
-export function nudged(base: Range, d: Range | undefined, edge: 0 | 1, by: number): Range {
+/** يحرّك حدًّا واحدًا (0 البداية، 1 النهاية) بـ `by` ث، ويعيد الفرق الجديد عن الأصل.
+ * `max` طول الملف: النهاية لا تتجاوزه (كانت الأسهم و«›» تمدّها بعده فتُحسب ثوانٍ لن تكون في المقطع) */
+export function nudged(base: Range, d: Range | undefined, edge: 0 | 1, by: number, max = Infinity): Range {
   let [s, e] = adjusted(base, d);
   if (edge === 0) s = Math.min(Math.max(0, s + by), e - NUDGE);
-  else e = Math.max(e + by, s + NUDGE);
+  else e = Math.max(Math.min(e + by, Math.max(max, base[1])), s + NUDGE);
   return [s - base[0], e - base[1]];
 }
 
 /** يضع حدًّا واحدًا (0 البداية، 1 النهاية) عند الوقت `t` (سحب الحد على التايم لاين)، بقيود nudged نفسها */
-export function edgeAt(base: Range, d: Range | undefined, edge: 0 | 1, t: number): Range {
-  return nudged(base, d, edge, t - adjusted(base, d)[edge]);
+export function edgeAt(base: Range, d: Range | undefined, edge: 0 | 1, t: number, max = Infinity): Range {
+  return nudged(base, d, edge, t - adjusted(base, d)[edge], max);
 }
 
 /**

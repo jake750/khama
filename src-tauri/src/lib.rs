@@ -43,12 +43,13 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_os::init())
         // ملف سجلّ في مجلد سجلات التطبيق (Windows: %LOCALAPPDATA%\com.jake750.khama\logs)،
-        // يُستبدل عند 2 ميغابايت ويبقى ملف سابق واحد
+        // يُستبدل عند 2 ميغابايت ويبقى ملف سابق واحد (KeepOne كان يحذف السجلّ كله عند الاستبدال،
+        // فيضيع الخطأ الذي يريد المستخدم إرساله)
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
                 .max_file_size(2_000_000)
-                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(1))
                 .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
                     file_name: None,
                 }))
@@ -111,7 +112,8 @@ pub fn run() {
             }
             // في الخلفية: جهّز yt-dlp (نسخة قابلة للتحديث على الكمبيوتر، أو فكّ الأدوات على الهاتف)
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = tools::ensure_managed_ytdlp(&handle).await {
+                // بقفل التحديث: الفحص الأسبوعي يبدأ مع الإعدادات وينسخ إلى الملف المؤقت نفسه، فكان أحدهما يفشل
+                if let Err(e) = tools::ensure_managed_ytdlp_locked(&handle).await {
                     log::error!("ensure_managed_ytdlp: {e:?}");
                 }
                 // بعد تجهيزه لا قبله: على Windows تشغيله أثناء نسخه يقفل الملف

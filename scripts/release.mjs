@@ -54,6 +54,9 @@ const files = targets.map(([file, re, expected]) => {
 });
 
 console.log(`${current} → ${next}`);
+// «ما الجديد» داخل التطبيق يُبنى من src/changelog.ts: إصدار بلا سطور فيه يفتح صفحة GitHub بعناوين الـ commits
+if (!read("src/changelog.ts").includes(`version: "${next}"`))
+  console.warn(`⚠ لا سطور لـ ${next} في src/changelog.ts: «ما الجديد» سيفتح صفحة GitHub بدلها (docs/RELEASING.md)`);
 if (dryRun) process.exit(0);
 
 if (!noGit) {

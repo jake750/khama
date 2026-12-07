@@ -251,7 +251,7 @@ const en = {
   aboutNotices: "Third-party licenses",
   aboutReport: "Report a problem",
   aboutBody:
-    "Open source under the MIT license. No analytics, no tracking — Khama only talks to the sites you download from (and GitHub, to check for Khama updates at launch and when you update yt-dlp).",
+    "Open source under the MIT license. No analytics, no tracking — Khama only talks to the sites you download from, to GitHub (Khama update checks at launch and every 12 hours, and yt-dlp updates) and to Hugging Face (AI models, downloaded once the first time you use them).",
   notice:
     "Download only content you have the right to use: your own videos, footage you have permission or a license for (like Creative Commons), or short excerpts for commentary and review where your country's fair-use rules allow it. You are responsible for respecting copyright and each site's terms.",
   gotIt: "Got it",
@@ -582,6 +582,8 @@ const en = {
   startLater: "At a time",
   scheduleHint: (time: string) =>
     `Starts ${time}, by this device's clock. Khama has to stay open (it can wait in the tray). The link is read when it starts, so a video removed before then will fail.`,
+  scheduleHintMobile: (time: string) =>
+    `Starts ${time}, by this device's clock. Khama has to stay open until then. The link is read when it starts, so a video removed before then will fail.`,
   scheduleDay: "Day",
   dayToday: "Today",
   dayTomorrow: "Tomorrow",
@@ -769,6 +771,7 @@ const en = {
       "Settings",
       "Projects, file names, cookies for signed-in videos, watch folders, and updating yt-dlp when a site stops working.",
     ],
+    settingsMobile: ["Settings", "Projects, file names, cookies for signed-in videos, and updating yt-dlp when a site stops working."],
     guide: ["The guide", "Forgot how something works? Every feature is explained here, with steps and a button that takes you to it."],
   } as Record<string, [string, string]>,
   issues: {
@@ -833,8 +836,9 @@ const en = {
   stRetryIn: (time: string, n: number, of: number) => `Trying again in ${time} (retry ${n} of ${of})`,
   stUpdatingYtdlp: "Updating yt-dlp, then trying again",
   stRetryBrowser: "Trying again as a regular browser",
-  queueLimitDownload: "3 downloads run at a time",
+  queueLimitDownload: (n: number) => (n === 1 ? "one download at a time" : `${n} downloads run at a time`),
   queueLimitConvert: "one conversion at a time",
+  queueLimitLight: "2 quick conversions at a time",
   stAnalyzing: "Analyzing…",
   stEncoding: "Converting",
   markersFound: (n: number) => (n === 1 ? "Found 1 point" : `Found ${n} points`),
@@ -1352,7 +1356,7 @@ const ar: Dict = {
   aboutNotices: "رخص الأطراف الأخرى",
   aboutReport: "أبلغ عن مشكلة",
   aboutBody:
-    "مفتوح المصدر برخصة MIT. لا تحليلات ولا تتبّع؛ خامة تتصل فقط بالمواقع التي تنزّل منها (وبـ GitHub للبحث عن تحديثات خامة عند فتحها، وعند تحديث yt-dlp).",
+    "مفتوح المصدر برخصة MIT. لا تحليلات ولا تتبّع؛ خامة تتصل فقط بالمواقع التي تنزّل منها، وبـ GitHub (البحث عن تحديثات خامة عند فتحها وكل 12 ساعة، وتحديث yt-dlp)، وبـ Hugging Face (نماذج الذكاء الاصطناعي، تُنزَّل مرة واحدة عند أول استعمال).",
   notice:
     "نزّل فقط محتوى يحق لك استخدامه: فيديوهاتك أنت، أو لقطات معك إذن أو رخصة لها (مثل المشاع الإبداعي)، أو مقتطفات قصيرة للتعليق والمراجعة حيث تسمح قواعد الاستخدام العادل في بلدك. أنت مسؤول عن احترام حقوق النشر وشروط كل موقع.",
   gotIt: "فهمت",
@@ -1613,7 +1617,7 @@ const ar: Dict = {
   noticeTitle: "قبل أن تبدأ",
   closeAskTitle: "عمليات ما زالت تعمل",
   closeAskBody: (n: number) =>
-    `${arCount(n, { one: "عملية واحدة ما زالت تعمل", two: "عمليتان ما زالتا تعملان", few: "# عمليات ما زالت تعمل", many: "# عملية ما زالت تعمل", other: "# عملية ما زالت تعمل" })}. الإغلاق الآن يوقفها.`,
+    `${arCount(n, { one: "عملية واحدة ما زالت تعمل", two: "عمليتان ما زالتا تعملان", few: "# عمليات ما زالت تعمل", many: "# عملية ما زالت تعمل", other: "# عملية ما زالت تعمل" })}. الإغلاق الآن ${n === 2 ? "يوقفهما" : "يوقفها"}.`,
   stay: "ابقَ",
   stopAndQuit: "أوقف واخرج",
   keepInBackground: "أكمل في الخلفية",
@@ -1676,6 +1680,8 @@ const ar: Dict = {
   startLater: "في وقت محدد",
   scheduleHint: (time: string) =>
     `يبدأ ${time}، بساعة هذا الجهاز. يجب أن تبقى خامة مفتوحة (ولو في شريط المهام). الرابط يُقرأ عند البدء، فالفيديو المحذوف قبلها سيفشل.`,
+  scheduleHintMobile: (time) =>
+    `يبدأ ${time}، بساعة هذا الجهاز. يجب أن تبقى خامة مفتوحة حتى ذلك الوقت. الرابط يُقرأ عند البدء، فالفيديو المحذوف قبلها سيفشل.`,
   scheduleDay: "اليوم",
   dayToday: "اليوم",
   dayTomorrow: "غدًا",
@@ -1695,7 +1701,7 @@ const ar: Dict = {
   updateYtdlpAction: "تحديث yt-dlp",
   tryAgain: "أعد المحاولة",
   jobsEmptyHint: "الصق رابطًا في الأعلى. ‏Ctrl+V يعمل في أي مكان من النافذة.",
-  stScheduled: (time: string) => `مجدول الساعة ${time}`,
+  stScheduled: (time: string) => `مجدول: ${time}`,
   dragHint: "اسحبه إلى Premiere أو DaVinci أو CapCut",
   dragAll: (n) => `اسحب الكل (${n})`,
   dragTip: "تلميح: اسحب البطاقة المكتملة مباشرة إلى Premiere أو DaVinci أو CapCut.",
@@ -1852,6 +1858,10 @@ const ar: Dict = {
       "الإعدادات",
       "المشاريع، وأسماء الملفات، والكوكيز للفيديوهات التي تحتاج تسجيل دخول، والمجلدات المراقَبة، وتحديث yt-dlp إذا توقف موقع عن العمل.",
     ],
+    settingsMobile: [
+      "الإعدادات",
+      "المشاريع، وأسماء الملفات، والكوكيز للفيديوهات التي تحتاج تسجيل دخول، وتحديث yt-dlp إذا توقف موقع عن العمل.",
+    ],
     guide: ["الدليل", "نسيت كيف تعمل خاصية؟ كل الخصائص مشروحة هنا، بخطوات وزر يأخذك إليها."],
   },
   issues: {
@@ -1915,8 +1925,9 @@ const ar: Dict = {
   stRetryIn: (time, n, of) => `محاولة جديدة بعد ${time} (الإعادة ${n} من ${of})`,
   stUpdatingYtdlp: "يحدّث yt-dlp ثم يعيد المحاولة",
   stRetryBrowser: "يعيد المحاولة كمتصفح عادي",
-  queueLimitDownload: "3 تنزيلات تعمل معًا",
+  queueLimitDownload: (n) => (n === 1 ? "تنزيل واحد في كل مرة" : n === 2 ? "تنزيلان يعملان معًا" : `${n} تنزيلات تعمل معًا`),
   queueLimitConvert: "تحويل واحد في كل مرة",
+  queueLimitLight: "تحويلان سريعان معًا",
   stAnalyzing: "يحلّل…",
   stEncoding: "يحوّل",
   markersFound: (n: number) => `وُجدت ${arCount(n, { one: "نقطة واحدة", two: "نقطتان", few: "# نقاط", many: "# نقطة", other: "# نقطة" })}`,

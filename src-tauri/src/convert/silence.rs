@@ -173,12 +173,15 @@ pub fn levels_blocking(
     if let Some(e) = end {
         cmd.args(["-to", &format!("{e:.3}")]);
     }
-    cmd.arg("-copyts").arg("-i").arg(input);
+    cmd.arg("-i").arg(input);
     cmd.args([
         "-map",
         "0:a:0",
         "-vn",
         "-sn",
+        // العينة الأولى عند بداية المدى: صوت يبدأ بعد الصورة (0.5 ث) كان يُعدّ من أول عينة فتسبق كل علامة بقدره
+        "-af",
+        "aresample=async=1:first_pts=0",
         "-ac",
         "1",
         "-ar",

@@ -962,14 +962,23 @@ pub fn separate_stems(
         other => {
             let _ = dec.kill();
             let _ = dec.wait();
-            for (_, c) in encs.iter_mut() {
+            // مُرمِّز مات (قرص امتلأ، مسار بلا إذن) يظهر هنا «أنبوب مغلق»: سببه الحقيقي في stderr الخاص به
+            let mut died = None;
+            for ((_, c), e) in encs.iter_mut().zip(enc_errs) {
+                let failed = matches!(c.try_wait(), Ok(Some(s)) if !s.success());
                 let _ = c.kill();
                 let _ = c.wait();
+                if failed && died.is_none() && other.is_err() {
+                    died = e.and_then(|h| h.join().ok());
+                }
             }
             for p in [out_voice, out_music].into_iter().flatten() {
                 let _ = std::fs::remove_file(p);
             }
-            other
+            match died {
+                Some(err) => Err(AppError::with_detail("encodeFailed", tail(&err, 6))),
+                None => other,
+            }
         }
     }
 }

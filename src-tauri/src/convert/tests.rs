@@ -606,6 +606,12 @@ fn part_dir_is_removed_once_empty() {
     }
     assert!(!out.join(".khama-parts").exists());
     assert!(out.join("done.mp4").exists());
+    // تحويلان معًا: انتهاء أحدهما لا يحذف المجلد والآخر لم يكتب ملفه بعد
+    let long = super::run::PartDir::new(&out).unwrap();
+    drop(super::run::PartDir::new(&out).unwrap());
+    assert!(long.0.is_dir(), "الآخر ما زال يعمل");
+    drop(long);
+    assert!(!out.join(".khama-parts").exists());
     let _ = std::fs::remove_dir_all(&out);
 }
 
@@ -988,6 +994,31 @@ fn clean_voice_replaces_audio_and_keeps_cut_times() {
     };
     let s = joined(&build_plan(&p, &voiced, &src, &[], Path::new("o.mp4"), None).unwrap());
     assert!(s.contains("-ss 100.000 -to 130.000 -i in.mp4 -i stem.wav"), "{s}");
-    assert!(s.contains("[1:a:0]aselect='not(between(t,10.000,12.000))'"), "{s}");
+    assert!(
+        s.contains("[1:a:0]aresample=async=1:first_pts=0,aselect='not(between(t,10.000,12.000))'"),
+        "{s}"
+    );
     assert!(s.contains("-map [aout]") && s.contains("-shortest"), "{s}");
+}
+
+#[cfg(desktop)]
+#[test]
+fn dropped_folder_sorts_like_the_file_explorer() {
+    use super::watcher::natural_cmp;
+    let mut v = vec!["part 10.mp4", "B.mp4", "part 2.mp4", "a.mp4", "part 02b.mp4"];
+    v.sort_by(|a, b| natural_cmp(a, b));
+    assert_eq!(v, vec!["a.mp4", "B.mp4", "part 2.mp4", "part 02b.mp4", "part 10.mp4"]);
+}
+
+#[test]
+fn crop_to_ratio_follows_rotation() {
+    let o = ConvertOptions {
+        rotate: Some("90".into()),
+        aspect: Some("9:16".into()),
+        ..Default::default()
+    };
+    // مقطع هاتف مُدار (1920×1080 يصير 1080×1920): 9:16 بلا قصّ، لا 16:9
+    assert_eq!(output_dims(1920, 1080, &o, None), (1080, 1920));
+    let f = video_filters(&preset("edit_h264").unwrap(), &o, &video(1920, 1080).video.unwrap(), false).join(",");
+    assert!(f.find("transpose=1").unwrap() < f.find("crop=1080:1920").unwrap(), "{f}");
 }

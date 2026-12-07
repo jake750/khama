@@ -7,6 +7,89 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.65",
+    en: [
+      "“Sync the subtitles to the audio” on a link keeps the site's captions and times them to the speech.",
+      "Cancel stops a link analysis right away, even while captions are loading.",
+      "The update window waits until you stop typing, and Enter no longer starts the update by accident.",
+      "Waiting cards show their real place in their own queue and your number of parallel downloads.",
+      "Speed can be set for audio formats too, and the recipe only lists what applies.",
+      "“Copy topics” copies your edited titles and edges.",
+      "Wording, phone layout and screen-reader fixes.",
+    ],
+    ar: [
+      "«موازنة الترجمة مع الصوت» على رابط تُبقي ترجمة الموقع وتضبط أوقاتها على الكلام.",
+      "«إلغاء» يوقف تحليل الرابط فورًا، ولو أثناء جلب الترجمة.",
+      "نافذة التحديث تنتظر حتى تنتهي من الكتابة، وEnter لا تبدأ التحديث بالخطأ.",
+      "البطاقة المنتظرة تُظهر مكانها الحقيقي في طابورها وعدد التنزيلات معًا كما اخترته.",
+      "السرعة متاحة لصيغ الصوت أيضًا، و«الوصفة» لا تذكر إلا ما ينطبق.",
+      "«انسخ المواضيع» تنسخ العناوين والحدود بعد تعديلها.",
+      "تصحيحات في النصوص وفي شكل الهاتف ولقارئ الشاشة.",
+    ],
+  },
+  {
+    version: "0.3.64",
+    en: [
+      "Enter after pasting a new link downloads that link, not the previous one.",
+      "Link previews use your cookies, so private posts preview like they download.",
+      "Retrying a download split into clips keeps the clips that were already done.",
+      "A history or settings file that was locked at startup is kept, not replaced.",
+      "Undo after importing settings, and only one preview plays at a time.",
+    ],
+    ar: [
+      "Enter بعد لصق رابط جديد تنزّل هذا الرابط لا الذي قبله.",
+      "معاينة الرابط تستعمل الكوكيز، فالمنشور الخاص يُعاين كما يُنزَّل.",
+      "إعادة تنزيل مقطّع إلى مقاطع تُبقي ما اكتمل منها.",
+      "ملف السجلّ أو الإعدادات المقفل عند الفتح يُحفظ ولا يُستبدل.",
+      "«تراجع» بعد استيراد الإعدادات، ومعاينة واحدة تعمل في كل مرة.",
+    ],
+  },
+  {
+    version: "0.3.62",
+    en: [
+      "The Reels tab shows your analysis as a project, and the studio opens by itself when it ends.",
+      "“Check now” and the automatic update check are in Settings → About.",
+    ],
+    ar: ["تبويب الريلز يعرض التحليل كمشروع، والاستوديو يُفتح وحده حين ينتهي.", "«ابحث الآن» والبحث التلقائي عن تحديثات في الإعدادات ← حول."],
+  },
+  {
+    version: "0.3.58",
+    en: [
+      "Reels has its own tab: paste a link or pick a video, then open the topics in the studio.",
+      "A link you copied is pasted into the empty field when you open Khama.",
+      "One job list for everything, with buttons to show one section.",
+      "Search for any tool in Convert.",
+    ],
+    ar: [
+      "للريلز تبويب خاص: الصق رابطًا أو اختر فيديو، ثم افتح المواضيع في الاستوديو.",
+      "الرابط الذي نسخته يُلصق في الحقل الفارغ حين تفتح خامة.",
+      "قائمة عمليات واحدة لكل شيء، وأزرار تعرض قسمًا واحدًا.",
+      "ابحث عن أي أداة في التحويل.",
+    ],
+  },
+  {
+    version: "0.3.56",
+    en: [
+      "Reels studio: edit subtitle text and single pauses; your edits stay after you close Khama.",
+      "Subtitle lines end when the speaker stops (Auto length).",
+    ],
+    ar: [
+      "استوديو الريلز: عدّل نص الترجمة ووقفة بعينها، وتبقى تعديلاتك بعد إغلاق خامة.",
+      "سطر الترجمة ينتهي حين يسكت المتكلم (الطول التلقائي).",
+    ],
+  },
+  {
+    version: "0.3.52",
+    en: [
+      "Reels studio: a timeline over the video with topics, parts, the waveform and subtitle lines; drag the edges.",
+      "Reels package in one click: every fitting clip as its own file, without silences, with synced subtitles.",
+    ],
+    ar: [
+      "استوديو الريلز: تايم لاين فوق الفيديو بالمواضيع والأجزاء وموجة الصوت وأسطر الترجمة، وحرّك الحدود بالسحب.",
+      "باقة الريلز بنقرة: كل مقطع يصلح في ملف وحده، بدون صمت، مع ترجمة متزامنة.",
+    ],
+  },
+  {
     version: "0.3.51",
     en: ["One name for splitting voice and music, everywhere it appears."],
     ar: ["كلمة واحدة لكل شيء: «المظهر»، و«بدون»، و«فصل الصوت عن الموسيقى» أينما ظهرت."],

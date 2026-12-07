@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
 import { useBackdropClose } from "../backdrop";
+import { PresenceLeaving } from "../motion";
 
 /** نافذة حوار بسيطة: خلفية معتمة، Esc والنقر خارجها يغلقانها (إن سُمح)، والتركيز على أول زر أساسي */
 export function Dialog(props: { title: string; children: ReactNode; actions: ReactNode; onClose?: () => void }) {
   const card = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const bodyId = useId();
+  const leaving = useContext(PresenceLeaving);
   const onClose = useRef(props.onClose);
   useEffect(() => {
     onClose.current = props.onClose;
@@ -25,14 +28,26 @@ export function Dialog(props: { title: string; children: ReactNode; actions: Rea
   const backdrop = useBackdropClose(props.onClose);
   // في body لا مكان الاستدعاء: شاشة التبويب (will-change: transform) تصير حاويةً لـ position: fixed،
   // فكانت الخلفية المعتمة لا تغطّي الشريط العلوي، والنافذة تظهر في منتصف قائمة طويلة خارج الشاشة
-  return createPortal(
+  // نص النافذة يُقرأ مع عنوانها (كان قارئ الشاشة يقول العنوان ثم «إلغاء» بلا الحجم أو العاقبة)
+  const node = (
     <div className="update-backdrop" {...backdrop}>
-      <div className="update-card" ref={card} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="update-card" ref={card} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId}>
         <h2 id={titleId}>{props.title}</h2>
-        <div className="dialog-body">{props.children}</div>
+        <div className="dialog-body" id={bodyId}>
+          {props.children}
+        </div>
         <div className="update-actions">{props.actions}</div>
       </div>
-    </div>,
+    </div>
+  );
+  return createPortal(
+    leaving == null ? (
+      node
+    ) : (
+      <div className="presence" data-leaving={leaving || undefined} inert={leaving || undefined}>
+        {node}
+      </div>
+    ),
     document.body,
   );
 }

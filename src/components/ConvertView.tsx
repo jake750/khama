@@ -325,7 +325,13 @@ function FilePick(props: { label: string; value?: string | null; extensions: str
     <div className="file-pick">
       <span className="field-label">{props.label}</span>
       <div className="file-pick-row">
-        <button className="btn btn-sm" onClick={pick} disabled={copying}>
+        {/* اسم الحقل مع اسم الملف: كان يُقرأ «logo.png» وحده بلا ما هو له */}
+        <button
+          className="btn btn-sm"
+          onClick={pick}
+          disabled={copying}
+          aria-label={`${props.label}: ${copying ? t.importing : props.value ? baseName(props.value) : t.pick}`}
+        >
           <Icon name="file" size={16} /> {copying ? t.importing : props.value ? baseName(props.value) : t.pick}
         </button>
         {props.value && (
@@ -333,7 +339,7 @@ function FilePick(props: { label: string; value?: string | null; extensions: str
             className="icon-btn sm"
 
             title={t.unpick}
-            aria-label={t.unpick}
+            aria-label={`${t.unpick}: ${props.label}`}
             onClick={() => props.onChange(null)}
           >
             <Icon name="x" size={16} />
@@ -524,9 +530,18 @@ export const ConvertView = memoView(function ConvertView(props: {
     o.speed && o.speed !== 1 && `${o.speed}×`,
     o.rotate && t.rotate,
   ].filter((x): x is string => !!x);
-  const textOn = [trimOn && canTrim && t.optTrim, o.subtitles && t.subtitles, o.watermark && t.watermark, o.timecode && t.timecode].filter(
-    (x): x is string => !!x,
-  );
+  // صيغة صوت (أو ملفات صوت بلا صيغة): من قسم الصورة تنطبق السرعة وحدها (atempo)، فتظهر وحدها هناك وفي الوصفة.
+  // كانت مخفية وتُطبَّق: 1.5× اختيرت لفيديو ثم MP3 = ملف أسرع بلا أثر على الشاشة
+  const speedOnly = (formatOn && fmt.kind === "audio") || (!formatOn && !anyVideo);
+  const speedOn = o.speed != null && o.speed !== 1 ? `${o.speed}×` : null;
+  // الترجمة والعلامة والتوقيت للفيديو وحده (effective لا يرسلها لغيره)
+  const textForVideo = anyVideo && (!formatOn || fmt.kind === "video");
+  const textOn = [
+    trimOn && canTrim && t.optTrim,
+    textForVideo && o.subtitles && t.subtitles,
+    textForVideo && o.watermark && t.watermark,
+    textForVideo && o.timecode && t.timecode,
+  ].filter((x): x is string => !!x);
   // كتم الصوت لا معنى له في صيغة صوت (MP3، AAC): لا يظهر ولا يُعدّ في الوصفة
   const muteApplies = anyVideo && (!formatOn || fmt.kind === "video" || fmt.kind === "copy");
   const audioOptsOn = [o.loudness != null && t.loudness, o.replaceAudio && t.replaceAudio, o.mute && muteApplies && t.mute].filter(
@@ -541,7 +556,7 @@ export const ConvertView = memoView(function ConvertView(props: {
     format: formatOn ? 1 : 0,
     enhance: fmtPicture ? enhanceOn.length : 0,
     audio: ai.length + (fmtAudio ? audioOptsOn.length : 0),
-    frame: fmtPicture ? frameOn.length : 0,
+    frame: speedOnly ? (speedOn ? 1 : 0) : fmtPicture ? frameOn.length : 0,
     text: textOn.length,
     analysis: analysis.length,
   };
@@ -939,15 +954,17 @@ export const ConvertView = memoView(function ConvertView(props: {
           },
         ]
       : []),
-    ...(fmtPicture && frameOn.length
-      ? [
-          {
-            cat: "frame" as Cat,
-            label: frameOn.join(t.listSep),
-            clear: () => set({ size: null, aspect: null, fps: null, speed: null, rotate: null }),
-          },
-        ]
-      : []),
+    ...(speedOnly && speedOn
+      ? [{ cat: "frame" as Cat, label: speedOn, clear: () => set({ speed: null }) }]
+      : !speedOnly && fmtPicture && frameOn.length
+        ? [
+            {
+              cat: "frame" as Cat,
+              label: frameOn.join(t.listSep),
+              clear: () => set({ size: null, aspect: null, fps: null, speed: null, rotate: null }),
+            },
+          ]
+        : []),
     ...(textOn.length
       ? [
           {
@@ -1283,7 +1300,19 @@ export const ConvertView = memoView(function ConvertView(props: {
                 )}
 
                 {cat === "frame" &&
-                  (!anyVideo || !fmtPicture ? (
+                  (speedOnly ? (
+                    <section>
+                      <div className="pick-grid">
+                        <Pick
+                          label={t.speed}
+                          value={opts.speed ?? 1}
+                          onChange={(speed) => set({ speed: speed === 1 ? null : speed })}
+                          options={[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4].map((v) => ({ value: v, label: `${v}×` }))}
+                        />
+                      </div>
+                      {speedOn && <Hint className="mt-2" icon="gauge" text={t.speedHint} />}
+                    </section>
+                  ) : !anyVideo || !fmtPicture ? (
                     notHere(anyVideo ? t.needVideoFormat : t.needVideoFile)
                   ) : (
                     <section>

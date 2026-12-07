@@ -442,9 +442,13 @@ export const GUIDE: GuideEntry[] = [
     text: {
       en: {
         title: "Trim, crop and burn in",
-        what: "Under “More options”: trim, crop to 9:16 or 1:1, speed, rotate, a color LUT, burned-in subtitles, a logo, timecode, loudness for YouTube or podcasts, and replacing or removing the audio.",
+        what: "In the tool sections above the “Recipe”: trim, crop to 9:16 or 1:1, speed, rotate, a color LUT, burned-in subtitles, a logo, timecode, loudness for YouTube or podcasts, and replacing or removing the audio.",
         when: "Turning a wide video into a Reel, a review copy with timecode, or evening out the volume.",
-        steps: ["Add a file and pick a format.", "Open “More options”.", "Change only what you need, then Convert."],
+        steps: [
+          "Add a file and pick a format.",
+          "Pick tools from the sections; they appear in the “Recipe”.",
+          "Change only what you need, then Convert.",
+        ],
       },
       ar: {
         title: "القصّ والاقتصاص والدمج في الصورة",

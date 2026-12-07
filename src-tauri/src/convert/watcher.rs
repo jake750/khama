@@ -68,6 +68,18 @@ fn scans_path(app: &AppHandle) -> Option<PathBuf> {
     settings::config_dir(app).ok().map(|d| d.join("watch-scans.json"))
 }
 
+/// انتهى من كتبه؟ Windows: يُفتح للقراءة مع السماح بالقراءة وحدها، فيفشل ما دام برنامج يكتب فيه
+#[cfg(all(desktop, windows))]
+fn readable(p: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(p).is_ok()
+}
+#[cfg(all(desktop, not(windows)))]
+fn readable(_: &Path) -> bool {
+    true
+}
+
 /// أول فحص لمجلد بعد الإقلاع: ملف عُدّل بعد آخر فحص (وصل والتطبيق مغلق) يُحوَّل،
 /// وما قبله عولج أو كان موجودًا. مجلد بلا فحص سابق (أُضيف للتو): لا نلمس ما فيه.
 #[cfg(desktop)]
@@ -85,8 +97,10 @@ pub fn spawn_watcher(app: AppHandle) {
     use tauri::Emitter;
     tauri::async_runtime::spawn(async move {
         let mut known_dirs: HashSet<PathBuf> = HashSet::new();
-        let mut seen: HashSet<PathBuf> = HashSet::new();
-        let mut pending: HashMap<PathBuf, (u64, u8)> = HashMap::new();
+        // ما عولج بحجمه وتاريخه: ملف صُدّر من جديد بالاسم نفسه يُحوَّل مرة أخرى (كان يُتذكّر بالمسار وحده)
+        let mut seen: HashMap<PathBuf, (u64, u64)> = HashMap::new();
+        // (الحجم، التاريخ، عدد الفحوص التي ثبتا فيها)
+        let mut pending: HashMap<PathBuf, (u64, u64, u8)> = HashMap::new();
         let scans_file = scans_path(&app);
         let mut last_scans: LastScans = scans_file
             .as_deref()
@@ -114,26 +128,32 @@ pub fn spawn_watcher(app: AppHandle) {
                 // ملف حُذف أو نُقل لم يعد في «seen»، فلا تكبر بلا حد. مجموعة مرة واحدة لكل فحص:
                 // البحث في القائمة لكل ملف كان تربيعيًا (مجلد بعشرة آلاف ملف = 10⁸ مقارنة كل 4 ثوانٍ)
                 let present: HashSet<&Path> = entries.iter().map(|(e, _, _)| e.as_path()).collect();
-                seen.retain(|p| p.parent() != Some(dir.as_path()) || present.contains(p.as_path()));
+                seen.retain(|p, _| p.parent() != Some(dir.as_path()) || present.contains(p.as_path()));
                 pending.retain(|p, _| p.parent() != Some(dir.as_path()) || present.contains(p.as_path()));
                 drop(present);
                 for (path, size, modified) in entries {
-                    if seen.contains(&path) {
+                    if seen.get(&path) == Some(&(size, modified)) {
                         continue;
                     }
                     if first_scan && !arrived_while_closed(modified, previous_scan) {
-                        seen.insert(path);
+                        seen.insert(path, (size, modified));
                         continue;
                     }
-                    let entry = pending.entry(path.clone()).or_insert((size, 0));
-                    if entry.0 == size && size > 0 {
-                        entry.1 += 1;
+                    // ثبات الحجم وحده لا يكفي: نسخ Explorer يحجز الحجم كاملًا في أول نصف ثانية، فنسخ من بطاقة
+                    // أو قرص شبكي أطول من 8 ثوانٍ كان يُحوَّل نصف مكتوب. التاريخ يتحرك أثناء الكتابة،
+                    // وعلى Windows لا يُفتح الملف للقراءة المشتركة ما دام النسخ يكتب فيه
+                    let entry = pending.entry(path.clone()).or_insert((size, modified, 0));
+                    if (entry.0, entry.1) == (size, modified) && size > 0 {
+                        entry.2 += 1;
                     } else {
-                        *entry = (size, 0);
+                        *entry = (size, modified, 0);
                     }
-                    if entry.1 >= 2 {
+                    if entry.2 >= 2 && !readable(&path) {
+                        entry.2 = 0;
+                    }
+                    if entry.2 >= 2 {
                         pending.remove(&path);
-                        seen.insert(path.clone());
+                        seen.insert(path.clone(), (size, modified));
                         // التحويل يبدأ هنا في Rust، فلا يضيع الملف إن لم تكن الواجهة جاهزة (T-27)
                         let hw = app.state::<SettingsState>().0.lock_ok().convert_hw;
                         let request = ConvertRequest {
@@ -228,8 +248,9 @@ pub(super) fn expand_media(paths: Vec<String>) -> Vec<String> {
                 _ => {}
             }
         }
-        files.sort();
-        dirs.sort();
+        // بترتيب المستكشف: «جزء 2» قبل «جزء 10»، والحروف بلا تمييز لحالتها (كان بالبايتات: «B» قبل «a»)
+        files.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
+        dirs.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
         for f in files {
             if out.len() >= EXPAND_MAX {
                 return;
@@ -290,5 +311,43 @@ mod expand_tests {
         assert_eq!(names, ["a.wav", "b.MP4", "c.mov", "clip.mkv"]);
         assert_eq!(got.last().unwrap(), &loose);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// مقارنة «طبيعية»: الأرقام بقيمتها، والحروف بلا تمييز لحالتها
+#[cfg(desktop)]
+pub(super) fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, _) => return Ordering::Less,
+            (_, None) => return Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut n = String::new();
+                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
+                        n.push(c);
+                        it.next();
+                    }
+                    n
+                };
+                let (m, n) = (take(&mut x), take(&mut y));
+                let (m, n) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
+                let o = m.len().cmp(&n.len()).then_with(|| m.cmp(n));
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
+            (Some(c), Some(d)) => {
+                let o = c.to_lowercase().cmp(d.to_lowercase());
+                if o != Ordering::Equal {
+                    return o;
+                }
+                x.next();
+                y.next();
+            }
+        }
     }
 }

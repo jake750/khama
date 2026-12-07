@@ -113,7 +113,8 @@ export function TopicPanel(props: {
   /** النص كله بأوقاته: يُعرض منه كلام الموضوع كاملًا عند الطلب */
   cues?: Cue[];
   onExport?: (sections: Range[], o: ExportOptions) => void;
-  onCopyTopics?: () => void;
+  /** المواضيع بعناوينها وحدودها بعد التعديل */
+  onCopyTopics?: (rows: TopicRow[]) => void;
   /** الملف المحلي للتشغيل (R3-U5)، أو لا شيء (رابط لم يُنزَّل) */
   path?: string | null;
   /** الصمت الذي يُحذف: يُقفز فوقه في التشغيل إن اختير «بلا صمت» */
@@ -196,7 +197,7 @@ export function TopicPanel(props: {
   }, [studio]);
   const at = (key: string, base: Range) => adjusted(base, shift[key]);
   const nudge = (key: string, base: Range) => (edge: 0 | 1, by: number) =>
-    setShift((cur) => ({ ...cur, [key]: nudged(base, cur[key], edge, by) }));
+    setShift((cur) => ({ ...cur, [key]: nudged(base, cur[key], edge, by, duration()) }));
   const titleOf = (i: number) => titles[i] ?? props.rows[i]?.title ?? "";
   const clips = selectedClips(props.rows, props.plans, picked, at, titleOf, t.topicPart);
   const sections = clips.map((c) => c.range);
@@ -247,7 +248,8 @@ export function TopicPanel(props: {
   const exportPack = () => {
     if (!props.onExport || !packClips.length) return;
     setPicked(fitting);
-    const pack: ExportOptions = { ...o, join: false, tight: true, subs: props.hasCues, maxWords: o.maxWords ?? REELS_PACK.maxWords };
+    // كلمات السطر كما اختارها: الحقل فارغًا = الجملة كلها (كانت تصير 4 وتُحفظ فوق اختياره)
+    const pack: ExportOptions = { ...o, join: false, tight: true, subs: props.hasCues };
     setO(pack);
     props.onExport(
       packClips.map((c) => c.range),
@@ -448,7 +450,13 @@ export function TopicPanel(props: {
 
       <div className="topic-export-actions">
         {props.onCopyTopics && (
-          <button className="btn btn-sm mt-2" onClick={props.onCopyTopics}>
+          <button
+            className="btn btn-sm mt-2"
+            onClick={() =>
+              // العناوين والحدود كما عُدّلت، كالعلامات والتصدير (كان ينسخ الأصلية)
+              props.onCopyTopics?.(rowsNow().map((r) => ({ ...r, before: r.end - r.start, after: props.partLength([r.start, r.end]) })))
+            }
+          >
             <Icon name="copy" size={16} /> {t.copyTopics}
           </button>
         )}
@@ -484,7 +492,7 @@ export function TopicPanel(props: {
           picked={picked}
           onToggle={toggle}
           onPickFitting={pickFitting}
-          onEdge={(key, base, edge, time) => setShift((cur) => ({ ...cur, [key]: edgeAt(base, cur[key], edge, time) }))}
+          onEdge={(key, base, edge, time) => setShift((cur) => ({ ...cur, [key]: edgeAt(base, cur[key], edge, time, duration()) }))}
           titleOf={titleOf}
           onTitle={(i, v) => setTitles((cur) => ({ ...cur, [i]: v }))}
           o={o}

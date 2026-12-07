@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import { useBackdropClose } from "../backdrop";
 import { EASE_OUT, reducedMotion } from "../motion";
+import { Announce } from "./Announce";
 import { GuideArt, type ArtName } from "./GuideArt";
 import { Icon } from "./Icon";
 import { Segmented } from "./Segmented";
@@ -160,6 +161,8 @@ export function Tour<Tab extends string>(props: { steps: TourStep<Tab>[]; onTab:
         aria-describedby="tour-body"
         style={pos ? { top: pos.top, left: pos.left, width: pos.width } : { visibility: "hidden" }}
       >
+        {/* التركيز يبقى على «التالي» والمحتوى يُبنى من جديد: بلا هذه لا يُقرأ شيء بعد الخطوة الأولى */}
+        <Announce text={idx > 0 && `${t.tourCount(idx + 1, props.steps.length)}. ${step.title}. ${step.body}`} />
         <div className="tour-content" key={idx}>
           <GuideArt name={step.art} className="tour-art" />
           <div className="tour-count faint">{t.tourCount(idx + 1, props.steps.length)}</div>

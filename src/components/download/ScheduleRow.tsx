@@ -1,6 +1,7 @@
 import { numLocale, useI18n } from "../../i18n";
 import { scheduledAt } from "../../downloadPlan";
 import { Icon } from "../Icon";
+import { isMobile } from "../../platform";
 import { Segmented } from "../Segmented";
 import { Select } from "../Select";
 
@@ -92,7 +93,7 @@ export function ScheduleRow(props: {
           </span>
         )}
       </div>
-      {when === "later" && <div className="faint mt-2">{t.scheduleHint(atText)}</div>}
+      {when === "later" && <div className="faint mt-2">{(isMobile ? t.scheduleHintMobile : t.scheduleHint)(atText)}</div>}
     </div>
   );
 }

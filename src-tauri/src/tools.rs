@@ -339,6 +339,18 @@ pub async fn update_ytdlp(app: AppHandle) -> Result<UpdateResult, AppError> {
 #[cfg(desktop)]
 static UPDATING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// نسخ الإقلاع بقفل التحديث (لا داخل ensure_managed_ytdlp: update_ytdlp يستدعيها وهو ممسك به)
+#[cfg(desktop)]
+pub async fn ensure_managed_ytdlp_locked(app: &AppHandle) -> Result<(), AppError> {
+    let _one = UPDATING.lock().await;
+    ensure_managed_ytdlp(app).await
+}
+
+#[cfg(mobile)]
+pub async fn ensure_managed_ytdlp_locked(app: &AppHandle) -> Result<(), AppError> {
+    ensure_managed_ytdlp(app).await
+}
+
 /// تحديث yt-dlp: يتصل بـ GitHub فقط عندما يضغط المستخدم الزر
 #[cfg(desktop)]
 #[tauri::command]

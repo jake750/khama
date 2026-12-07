@@ -123,15 +123,16 @@ pub(super) fn timecode_font() -> Option<String> {
 /// مقاس الصورة بعد كل الفلاتر: نحتاجه لتحجيم العلامة المائية والتحقق من الأبعاد
 pub fn output_dims(w: u32, h: u32, o: &ConvertOptions, default_short: Option<u32>) -> (u32, u32) {
     let (mut w, mut h) = (w as f64, h as f64);
+    // التدوير قبل الاقتصاص: «9:16» لمقطع هاتف مُدار يُقاس على الصورة بعد تدويرها (كان يخرج 16:9)
+    if matches!(o.rotate.as_deref(), Some("90" | "270")) {
+        std::mem::swap(&mut w, &mut h);
+    }
     if let Some(r) = o.aspect.as_deref().and_then(parse_aspect) {
         if w / h > r {
             w = h * r;
         } else {
             h = w / r;
         }
-    }
-    if matches!(o.rotate.as_deref(), Some("90" | "270")) {
-        std::mem::swap(&mut w, &mut h);
     }
     if let Some(short) = o.size.or(default_short) {
         let cur = w.min(h);
@@ -413,14 +414,6 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
         Some("strong") => f.push("nlmeans=s=4:p=5:r=7".to_string()),
         _ => {}
     }
-    let aspect = o.aspect.as_deref().and_then(parse_aspect);
-    if let Some(r) = aspect {
-        let (w, h) = (v.width as f64, v.height as f64);
-        let (cw, ch) = if w / h > r { (h * r, h) } else { (w, w / r) };
-        // الأقرب، لكن لا أكبر من المصدر: مصدر بعرض فردي (1079) كان يطلب قصًّا أعرض منه (1080) فيفشل الفلتر
-        let fit = |x: f64, max: f64| even(x).min(((max / 2.0).floor() as u32).max(1) * 2);
-        f.push(format!("crop={}:{}", fit(cw.min(w), w), fit(ch.min(h), h)));
-    }
     match o.rotate.as_deref() {
         Some("90") => f.push("transpose=1".into()),
         Some("270") => f.push("transpose=2".into()),
@@ -428,6 +421,20 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
         Some("hflip") => f.push("hflip".into()),
         Some("vflip") => f.push("vflip".into()),
         _ => {}
+    }
+    // الاقتصاص بعد التدوير وعلى مقاسه (كما في output_dims)
+    let aspect = o.aspect.as_deref().and_then(parse_aspect);
+    if let Some(r) = aspect {
+        let turned = matches!(o.rotate.as_deref(), Some("90" | "270"));
+        let (w, h) = if turned {
+            (v.height as f64, v.width as f64)
+        } else {
+            (v.width as f64, v.height as f64)
+        };
+        let (cw, ch) = if w / h > r { (h * r, h) } else { (w, w / r) };
+        // الأقرب، لكن لا أكبر من المصدر: مصدر بعرض فردي (1079) كان يطلب قصًّا أعرض منه (1080) فيفشل الفلتر
+        let fit = |x: f64, max: f64| even(x).min(((max / 2.0).floor() as u32).max(1) * 2);
+        f.push(format!("crop={}:{}", fit(cw.min(w), w), fit(ch.min(h), h)));
     }
     let (ow, oh) = output_dims(v.width, v.height, o, default_short(p));
     let (cw, ch) = output_dims(v.width, v.height, &ConvertOptions { size: None, ..o.clone() }, None);
@@ -458,8 +465,15 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
         // N/FRAME_RATE يفترض إطارات متساوية المسافة بالمعدل الاسمي (r_frame_rate، 60 أو 90 في
         // تسجيلات الهاتف بينما المتوسط ~30): بلا توحيد المعدل قبله يخرج الفيديو أقصر من الصوت
         // ويفقدان التزامن. نوحّده أولًا (المعدل المطلوب، أو أقرب معدل قياسي للمتوسط)
+        // start_time: الإطارات من بداية المدى لا من أول إطار. صورة تبدأ بعد الصوت (0.64 ث في تسجيل هاتف)
+        // كانت تُرقَّم من صفر فتسبقه طول الفارق بعد كل حذف (والصوت يُصفَّر مثلها في audio_graph)
+        let from = if keep_ts {
+            o.start.filter(|v| *v > 0.0).unwrap_or(0.0)
+        } else {
+            0.0
+        };
         if let Some(r) = rate.or_else(|| v.fps.map(standard_fps)) {
-            f.push(format!("fps={r}"));
+            f.push(format!("fps={r}:start_time={from:.3}"));
         }
         f.push(format!("select='{e}',setpts=N/FRAME_RATE/TB"));
     } else {
@@ -597,7 +611,13 @@ pub fn build_plan_tracks(
     if needs_video && first.video.is_none() {
         return Err(AppError::new("noVideoStream"));
     }
-    if p.kind == PKind::Audio && first.audio.is_empty() && o.replace_audio.is_none() {
+    // في الدمج يكفي ملف واحد بصوت: البقية يُولَّد لها صمت (كان يُرفض إن كان الأول صامتًا)
+    let no_audio = if merging {
+        infos.iter().all(|i| i.audio.is_empty())
+    } else {
+        first.audio.is_empty()
+    };
+    if p.kind == PKind::Audio && no_audio && o.replace_audio.is_none() {
         return Err(AppError::new("noAudioStream"));
     }
 
@@ -617,7 +637,9 @@ pub fn build_plan_tracks(
     let keep_ts = !merging && start.is_some() && (o.subtitles.is_some() || o.timecode) && p.kind != PKind::Copy;
     let mut a = s(&["-hide_banner", "-nostdin", "-y"]);
     if keep_ts {
-        a.push("-copyts".into());
+        // ‎-start_at_zero‎: التوقيت من بداية الملف لا من start_time الحاوية (TS وMTS وOBS تبدأ بعد صفر)،
+        // وإلا انزاحت الترجمة والتايم كود وفترات الحذف بقدره
+        a.extend(s(&["-copyts", "-start_at_zero"]));
     }
 
     // ---- المدخلات ----
@@ -725,12 +747,13 @@ pub fn build_plan_tracks(
     let wants_audio = matches!(p.kind, PKind::Video | PKind::Audio) && !o.mute;
     let tracks = source_tracks(o, infos);
     let ln = |i: usize| loudnorm.get(i).map(String::as_str);
+    let opus = matches!(p.id, "webm" | "opus");
     let mut alabels: Vec<String> = Vec::new();
     if wants_audio && keeps_all_audio(p, o, infos) {
         // كل مسار بفلاتره (القص والسرعة وتوحيد الصوت) وبعدد قنواته كما هو
         for i in 0..tracks {
             let out = format!("aout{i}");
-            graph.push(audio_graph(o, &format!("[0:a:{i}]"), keep_ts, keep_ts, ln(i), &out));
+            graph.push(audio_graph(o, &format!("[0:a:{i}]"), keep_ts, keep_ts, ln(i), opus, &out));
             alabels.push(out);
         }
     } else {
@@ -761,7 +784,7 @@ pub fn build_plan_tracks(
         if let Some(src) = asrc {
             // الصوت البديل يبدأ من صفر الناتج (بداية القص) لا بتوقيت المصدر: الحذف عليه بأوقات من بداية القص
             let own_ts = keep_ts && replace_idx.is_none();
-            graph.push(audio_graph(o, &src, own_ts, own_ts, ln(0), "aout"));
+            graph.push(audio_graph(o, &src, own_ts, own_ts, ln(0), opus, "aout"));
             alabels.push("aout".to_string());
         }
     }
@@ -878,7 +901,11 @@ fn merge_graph(
     let first = &infos[0];
     let v0 = first.video.as_ref();
     let (tw, th) = v0.map(|v| (even(v.width as f64), even(v.height as f64))).unwrap_or((1920, 1080));
-    let fps = exact_fps(v0.and_then(|v| v.fps).unwrap_or(30.0));
+    // معدل متغيّر (هاتف): أقرب معدل قياسي كما في الملف الواحد، لا متوسطه (29.87)
+    let fps = match v0 {
+        Some(v) if v.vfr => v.fps.map(|f| standard_fps(f).to_string()).unwrap_or_else(|| exact_fps(30.0)),
+        _ => exact_fps(v0.and_then(|v| v.fps).unwrap_or(30.0)),
+    };
     let mut pads = String::new();
     for (i, info) in infos.iter().enumerate() {
         if needs_video {
@@ -956,9 +983,13 @@ pub(super) fn video_graph(
 }
 
 /// سلسلة فلاتر الصوت من `src` إلى [out]: تصفير التوقيت بعد القص، والسرعة، وتوحيد الصوت
-fn audio_graph(o: &ConvertOptions, src: &str, reset_ts: bool, keep_ts: bool, loudnorm: Option<&str>, out: &str) -> String {
+fn audio_graph(o: &ConvertOptions, src: &str, reset_ts: bool, keep_ts: bool, loudnorm: Option<&str>, opus: bool, out: &str) -> String {
     let mut af: Vec<String> = Vec::new();
     if let Some(e) = cut_expr(o, keep_ts) {
+        // كالصورة (fps:start_time): العينات من بداية المدى، فصوت يبدأ متأخرًا لا يُرقَّم من صفر
+        if !keep_ts {
+            af.push("aresample=async=1:first_pts=0".into());
+        }
         af.push(format!("aselect='{e}',asetpts=N/SR/TB"));
     } else if reset_ts {
         af.push("asetpts=PTS-STARTPTS".into());
@@ -970,6 +1001,10 @@ fn audio_graph(o: &ConvertOptions, src: &str, reset_ts: bool, keep_ts: bool, lou
         af.push(ln.to_string());
         // loudnorm يرفع معدل العينة لـ 192kHz داخليًا؛ نرجعه لمعدل المونتاج
         af.push("aresample=48000".to_string());
+    }
+    // libopus يرفض 5.1(side) (صوت AC3/DTS في MKV، وبعض الكاميرات): «Invalid channel layout» ويفشل التحويل
+    if opus {
+        af.push("aformat=channel_layouts=7.1|5.1|stereo|mono".into());
     }
     if af.is_empty() {
         af.push("anull".into());

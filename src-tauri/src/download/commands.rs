@@ -435,16 +435,23 @@ pub(super) fn format_sizes(j: &Value) -> (Vec<[u64; 2]>, Option<u64>) {
 
 /// المساحة الحرة (بايت) على القرص الذي فيه المجلد، أو أقرب مجلد أب موجود (T-96)
 /// غير متزامن وبمهلة: مجلد على قرص شبكة نائم كان يجمّد النافذة كلها حتى تنتهي مهلة SMB
+/// والأقل منه ومن قرص مجلد العمل: yt-dlp يكتب الملف (و«جاهز للمونتاج» نسخته) هناك أولًا ثم يُنقل،
+/// فقرص C: ممتلئ مع مجلد حفظ على D: كان يقول «المساحة تكفي» ثم يفشل التنزيل
 #[tauri::command]
-pub async fn free_space(path: String) -> Option<u64> {
+pub async fn free_space(app: AppHandle, path: String) -> Option<u64> {
+    let work = super::job::jobs_root(&app).ok();
     let job = tauri::async_runtime::spawn_blocking(move || {
-        let mut p = std::path::PathBuf::from(path);
-        while !p.exists() {
-            if !p.pop() {
-                return None;
+        let free = |p: std::path::PathBuf| {
+            let mut p = p;
+            while !p.exists() {
+                if !p.pop() {
+                    return None;
+                }
             }
-        }
-        disk_free(&p)
+            disk_free(&p)
+        };
+        let out = free(std::path::PathBuf::from(path))?;
+        Some(work.and_then(free).map_or(out, |w| w.min(out)))
     });
     tokio::time::timeout(Duration::from_secs(3), job).await.ok()?.ok()?
 }

@@ -6,6 +6,7 @@ import { formatDuration, formatTimecode } from "../format";
 import { errorText, useI18n } from "../i18n";
 import { isMobile } from "../platform";
 import { fileStem, keptPieces, savedSummary, scenePieces } from "../reels";
+import { Announce } from "./Announce";
 import { Icon, type IconName } from "./Icon";
 import { Segmented } from "./Segmented";
 
@@ -68,6 +69,8 @@ export function EditorExport({ actions }: { actions: EditorAction[] }) {
           <Icon name={a.icon} size={16} /> {a.label}
         </button>
       ))}
+      {/* «حُفظ…» يظهر جديدًا فلا يُقرأ: منطقة إعلان ثابتة تقوله */}
+      <Announce text={saved && "paths" in saved && t.timelineSaved(...savedSummary(saved.paths, t.listSep))} />
       {saved && "paths" in saved && (
         <span className="faint" dir="auto">
           {t.timelineSaved(...savedSummary(saved.paths, t.listSep))}{" "}
@@ -288,6 +291,13 @@ export function SilenceView(props: {
   useEffect(() => {
     live.current = { cuts: props.cuts, mode, lo, hi };
   });
+  // مشغّل واحد في كل مرة مع مشغّلات المدى (بطاقتا صمت، أو معاينة موضوع على الهاتف): كان خارج السجلّ فيعملان معًا
+  const self = useRef({ stop: () => media.current?.pause() });
+  useEffect(() => {
+    const me = self.current;
+    rangePlayers.add(me);
+    return () => void rangePlayers.delete(me);
+  }, []);
   useEffect(() => {
     const el = media.current;
     if (!el) return;
@@ -310,6 +320,7 @@ export function SilenceView(props: {
     };
     const play = () => {
       const { lo, hi } = live.current;
+      stopRangePlayers(self.current);
       setPlaying(true);
       if (el.currentTime < lo || el.currentTime >= hi) el.currentTime = lo;
       cancelAnimationFrame(raf);

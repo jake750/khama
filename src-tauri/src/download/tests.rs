@@ -27,6 +27,12 @@ fn templates() {
     );
     // نص بلا متغيرات: يُضاف العنوان بعده، والرموز الممنوعة تُستبدل
     assert_eq!(output_template("a/b 100%", false, 0, "x"), "a_b 100%% %(title).120B");
+    // لا توسيع لمتغيرات البيئة ولا لـ~ في أوله (yt-dlp يفسّرهما قبل ملء الحقول)
+    assert_eq!(output_template("~{title}", false, 0, "x"), "～%(title).120B");
+    assert_eq!(
+        output_template("Ref $APPDATA {title} a~b", false, 0, "x"),
+        "Ref ＄APPDATA %(title).120B a~b"
+    );
     assert_eq!(output_template("", false, 0, "x"), "%(title).120B");
     assert_eq!(
         output_template("{today}_{title}", false, 0, "2026-11-10"),

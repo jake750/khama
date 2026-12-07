@@ -90,7 +90,7 @@ export function mergeUpdate(j: Job, u: JobUpdate): Job {
 const ACTIVE: JobState[] = ["queued", "starting", "analyzing", "downloading", "processing", "preparing", "separating", "converting"];
 export const isActive = (j: Job) => ACTIVE.includes(j.state);
 
-function statusText(t: Dict, j: Job, lang: string, queuePos?: [number, number], now = Date.now()): string {
+function statusText(t: Dict, j: Job, lang: string, queuePos?: [number, number], queueNote?: string, now = Date.now()): string {
   // إعادة تلقائية (R3-F4، F5، F6): العدّ التنازلي، أو تحديث yt-dlp، أو التقمّص
   const rt = j.retry;
   if (rt && j.state === "queued" && rt.at != null && rt.at > now)
@@ -109,7 +109,7 @@ function statusText(t: Dict, j: Job, lang: string, queuePos?: [number, number], 
       );
     case "queued":
       // لماذا ينتظر: الحد معلن بجانب الحالة (F-97)
-      return `${queuePos && queuePos[1] > 1 ? t.stQueuedAt(queuePos[0], queuePos[1]) : t.stQueued} · ${j.type === "convert" ? t.queueLimitConvert : t.queueLimitDownload}`;
+      return `${queuePos && queuePos[1] > 1 ? t.stQueuedAt(queuePos[0], queuePos[1]) : t.stQueued}${queueNote ? ` · ${queueNote}` : ""}`;
     case "starting":
       return t.stStarting;
     case "analyzing":
@@ -178,6 +178,8 @@ export function JobCard(props: {
   removal?: { cuts: [number, number][]; range: [number, number]; video: boolean; black: boolean } | null;
   /** موقعها في الطابور: [الترتيب، عدد المنتظرين] (U-55) */
   queuePos?: [number, number];
+  /** حدّ طابورها، بجانب «في الانتظار» (F-97) */
+  queueNote?: string;
   onCopyMarkers?: () => void;
   onCopyChapters?: () => void;
   /** تنزيل في الطابور: ابدأه الآن دون انتظار دوره (U-11) */
@@ -187,7 +189,7 @@ export function JobCard(props: {
   /** تحليل المواضيع: الصفوف بمدتها بعد حذف الصمت، ومدة الريل [أقصر، أطول] */
   topicRows?: TopicRow[];
   reelRange?: [number, number];
-  onCopyTopics?: () => void;
+  onCopyTopics?: (rows: TopicRow[]) => void;
   /** أنواع المواضيع وأجزاؤها المقترحة، وطول الجزء بعد حذف الصمت */
   topicPlans?: TopicPlan[];
   partLength?: (r: Range) => number;
@@ -220,8 +222,13 @@ export function JobCard(props: {
   const retryAt = j.state === "queued" ? j.retry?.at : undefined;
   useEffect(() => {
     if (retryAt == null) return;
+    // الساعة تبدأ من الآن: كانت تبقى على وقت التركيب، فبطاقة عملت 20 دقيقة تُظهر «بعد 20:30» ثانية ثم «0:29»
+    const first = window.setTimeout(() => setNow(Date.now()), 0);
     const tm = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(tm);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(tm);
+    };
   }, [retryAt]);
   const priorError = j.retry?.error ?? j.lastError;
   // نسبة مجهولة (تحضير/معالجة) ← شريط متحرك بدل رقم. المنتظر في الطابور شريطه ساكن: قائمة من 200
@@ -304,7 +311,7 @@ export function JobCard(props: {
           {j.state === "done" && fileName ? fileName : j.title}
         </div>
         <div className="job-meta">
-          <span>{statusText(t, j, lang, props.queuePos, now)}</span>
+          <span>{statusText(t, j, lang, props.queuePos, props.queueNote, now)}</span>
           {/* التحويل «بجانب الأصل» يكتب في مجلد لا يعرفه المستخدم من البطاقة (U-72) */}
           {j.state === "done" && j.type === "convert" && j.file && (
             <span className="job-dir ltr" title={j.file}>

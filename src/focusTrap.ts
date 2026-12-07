@@ -3,8 +3,18 @@
  * فلا يصل مستخدم لوحة المفاتيح أو قارئ الشاشة إلى ما خلف الخلفية المعتمة.
  * مستمع واحد على المستند يكفي كل النوافذ (Dialog، الترحيب، الجولة، التحديث).
  */
-const FOCUSABLE =
-  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = [
+  "button:not([disabled])",
+  "a[href]",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]",
+  "summary",
+]
+  // tabindex=-1 خارج ترتيب Tab (خيارات Segmented غير المختارة): كانت تُعدّ في الدورة فيفلت التركيز من النافذة
+  .map((s) => `${s}:not([tabindex="-1"])`)
+  .join(", ");
 
 /** العنصر التالي في الدورة: من الأخير إلى الأول، ومن خارج النافذة إلى أولها */
 export function nextInCycle<T>(items: T[], current: T | null, back: boolean): T | null {

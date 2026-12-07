@@ -221,8 +221,10 @@ pub fn folder_name(name: &str) -> Option<String> {
     let cleaned: String = cleaned.chars().take(100).collect();
     let mut cleaned = cleaned.trim_matches(|c: char| c == '.' || c == ' ').to_string();
     // أسماء أجهزة محجوزة في Windows (قائمة اسمها «Aux» أو «Con»): لا يُنشأ مجلد بها فيفشل كل عنصر
+    // الشرطة بعد الاسم قبل أول نقطة: «con.mix_» يبقى محجوزًا (ما قبل النقطة CON)، و«con_.mix» لا
     if windows_reserved(&cleaned) {
-        cleaned.push('_');
+        let at = cleaned.find('.').unwrap_or(cleaned.len());
+        cleaned.insert(at, '_');
     }
     (!cleaned.is_empty()).then_some(cleaned)
 }
@@ -298,7 +300,10 @@ mod tests {
         assert_eq!(folder_name("  My: Mix / 2024?. ").as_deref(), Some("My Mix 2024"));
         assert_eq!(folder_name("..."), None);
         assert_eq!(folder_name("Aux").as_deref(), Some("Aux_"));
-        assert_eq!(folder_name("con.mix").as_deref(), Some("con.mix_"));
+        assert_eq!(folder_name("con.mix").as_deref(), Some("con_.mix"));
+        for name in ["Aux", "con.mix", "COM7", "nul.a.b"] {
+            assert!(!windows_reserved(&folder_name(name).unwrap()), "{name}");
+        }
         assert_eq!(folder_name("COM7").as_deref(), Some("COM7_"));
         assert_eq!(folder_name("Comedy").as_deref(), Some("Comedy"));
     }

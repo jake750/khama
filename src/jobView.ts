@@ -3,6 +3,7 @@ import type { Job, TopicRow } from "./components/JobCard";
 import { keptLengthOf, planTopic, type Range, type TopicPlan } from "./reels";
 import { fittingKeys } from "./studio";
 import { REEL_MAX, REEL_MIN, removedSilences, selectedClips, topicRows } from "./topics";
+import { PRESETS } from "./presets";
 
 /** ما تعرضه البطاقة محسوبًا من مهمتها: فترات الحذف والمدد، وصفوف المواضيع وأجزاؤها */
 
@@ -25,6 +26,30 @@ function perJob<V>(make: (j: Job, info: SourceFile["info"]) => V) {
 
 /** قسم العملية في القائمة: تحليل المواضيع في الريلز، والتنزيل وما بدأ منه في التنزيل، والباقي في التحويل */
 export type JobKind = "download" | "reels" | "convert";
+
+/** الطابور الذي تنتظر فيه كما في Rust (is_light_for): التنزيلات، والتحويل الخفيف (اثنان معًا)، والثقيل (واحد) */
+export type Lane = "download" | "light" | "heavy";
+export function laneOf(j: Job): Lane {
+  if (j.type !== "convert" || !j.convert) return "download";
+  const id = j.convert.preset;
+  const kind = PRESETS.find((p) => p.id === id)?.kind;
+  const light = kind === "copy" || kind === "audio" || kind === "frame" || (kind === "detect" && id !== "topics");
+  return light && !(kind === "audio" && j.convert.options.removeMusic) ? "light" : "heavy";
+}
+
+/** ترتيب كل منتظر في طابوره، من كل المهام لا من المعروضة في القسم (U-55): الأقدم أولًا.
+ * كان يُعدّ من القائمة المصفّاة ويخلط الطوابير («1 من 2» لتنزيل هو الخامس، و«2 من 3» لأول تنزيل خلف تحويل) */
+export function queueTurns(jobs: Job[]): Map<number, [number, number, Lane]> {
+  const lanes = new Map<Lane, number[]>();
+  for (const j of jobs) {
+    if (j.state !== "queued") continue;
+    const lane = laneOf(j);
+    lanes.set(lane, [...(lanes.get(lane) ?? []), j.id]);
+  }
+  const out = new Map<number, [number, number, Lane]>();
+  for (const [lane, ids] of lanes) ids.sort((a, b) => a - b).forEach((id, i) => out.set(id, [i + 1, ids.length, lane]));
+  return out;
+}
 export const jobKind = (j: Job): JobKind =>
   j.section ??
   (j.type === "convert" && j.convert?.preset === "topics" ? "reels" : j.type === "download" || j.inDownloads ? "download" : "convert");

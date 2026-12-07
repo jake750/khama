@@ -348,14 +348,20 @@ fn civil_date(days: i64) -> String {
 /// قالب المستخدم ← قالب yt-dlp.
 /// {title} {uploader} {date} (تاريخ النشر) {today} {site} {id} {res} {n} (عدّاد)
 pub fn output_template(user: &str, site_folders: bool, n: u64, today: &str) -> String {
-    // نص المستخدم حرفي: نهرب % ونمنع فواصل المسارات
+    // نص المستخدم حرفي: نهرب % ونمنع فواصل المسارات. yt-dlp يوسّع أيضًا $VAR و~ في أول القالب قبل
+    // ملء الحقول (expand_path): «~{title}» كان يكتب في مجلد المستخدم، و«$APPDATA» مجلدات داخل مجلد الحفظ.
+    // نضع مكانهما الشكل العريض (＄ ～): يبقى الاسم كما كُتب في الشكل ولا يُفسَّر
     let mut t: String = user
         .trim()
         .replace('%', "%%")
+        .replace('$', "＄")
         .chars()
-        .map(|c| {
+        .enumerate()
+        .map(|(i, c)| {
             if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
                 '_'
+            } else if i == 0 && c == '~' {
+                '～'
             } else {
                 c
             }

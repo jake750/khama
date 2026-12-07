@@ -24,7 +24,10 @@ function useTrimKeys(link: PreviewLink | null | undefined, frame: number, d: num
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, button, a, [contenteditable], [role='button']")) return;
+      // مقبض الشريط بعد سحبه يبقى مركَّزًا: الحروف والمسافة تعمل عليه (كانت تتوقّف حتى نقرة في مكان آخر)،
+      // والأسهم تبقى له يحرّك بها نفسه
+      const onRange = target instanceof HTMLInputElement && target.type === "range";
+      if (!onRange && target?.closest("input, textarea, select, button, a, [contenteditable], [role='button']")) return;
       const now = link.now();
       if (now == null) return;
       const jump = (by: number) => link.seek(Math.max(0, Math.min(d, now + by)));
@@ -40,7 +43,7 @@ function useTrimKeys(link: PreviewLink | null | undefined, frame: number, d: num
         ArrowRight: () => jump(e.shiftKey ? 1 : frame),
       };
       const act = acts[e.code];
-      if (!act) return;
+      if (!act || (onRange && e.code.startsWith("Arrow"))) return;
       e.preventDefault();
       act();
     };
@@ -56,7 +59,11 @@ function TimeField(props: { label: string; value: number; fps?: number | null; o
   // نص لا يُفهم وقتًا: يبقى في الحقل معلَّمًا بسطر يقول الصيغة، بدل أن يعود بصمت (R2-21)
   const [bad, setBad] = useState(false);
   const hintId = useId();
-  useEffect(() => setText(formatTimecode(props.value, props.fps)), [props.value, props.fps]);
+  // قيمة جديدة من الشريط: النص يتبعها ويزول تنبيه الصيغة عن نص لم يعد في الحقل
+  useEffect(() => {
+    setText(formatTimecode(props.value, props.fps));
+    setBad(false);
+  }, [props.value, props.fps]);
   const commit = () => {
     // خروج من الحقل بلا تعديل: لا شيء. كان يعيد تطبيق القيمة المقرّبة فينقل المعاينة إلى نهاية المقطع
     if (text === formatTimecode(props.value, props.fps)) return setBad(false);

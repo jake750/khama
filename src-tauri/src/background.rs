@@ -216,7 +216,25 @@ pub fn link_target(link: &str) -> Option<String> {
     let (_, query) = rest.split_once('?')?;
     let raw = query.split('&').find_map(|kv| kv.strip_prefix("url="))?;
     let url = percent_decode(raw)?;
-    (url.starts_with("https://") || url.starts_with("http://")).then_some(url)
+    let parsed = tauri::Url::parse(&url).ok()?;
+    (matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some_and(public_host)).then_some(url)
+}
+
+/// موقع على الإنترنت، لا الجهاز ولا الشبكة المحلية: الحقل يُعاين وحده (yt-dlp ومعه الكوكيز)، فرابط من صفحة ويب
+/// إلى ‎192.168.1.1‎ أو ‎127.0.0.1‎ كان يجعل الجهاز يطلبه متجاوزًا حماية المتصفح للشبكة المحلية
+fn public_host(host: &str) -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let v4 = |ip: Ipv4Addr| !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast());
+    if let Ok(ip) = host.parse::<Ipv4Addr>() {
+        return v4(ip);
+    }
+    if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<Ipv6Addr>() {
+        let first = ip.segments()[0];
+        return !(ip.is_loopback() || ip.is_unspecified() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80)
+            && ip.to_ipv4_mapped().is_none_or(v4);
+    }
+    let d = host.trim_end_matches('.').to_ascii_lowercase();
+    d.contains('.') && !d.ends_with(".localhost") && !d.ends_with(".local") && !d.ends_with(".internal")
 }
 
 fn percent_decode(s: &str) -> Option<String> {
@@ -271,6 +289,18 @@ mod link_tests {
         assert_eq!(link_target("khama://download"), None);
         assert_eq!(link_target("https://x.com/?url=https://y"), None);
         assert_eq!(link_target("khama://download?url=%zz"), None);
+        for local in [
+            "http%3A%2F%2F192.168.1.1%2Fx",
+            "http%3A%2F%2F127.0.0.1%3A8080%2F",
+            "http%3A%2F%2Flocalhost%2F",
+            "http%3A%2F%2Frouter%2F",
+            "http%3A%2F%2F%5B%3A%3A1%5D%2F",
+            "http%3A%2F%2F10.0.0.5%2F",
+            "http%3A%2F%2Fnas.local%2F",
+        ] {
+            assert_eq!(link_target(&format!("khama://download?url={local}")), None, "{local}");
+        }
+        assert!(link_target("khama://download?url=https%3A%2F%2F8.8.8.8%2Fv").is_some());
     }
 }
 

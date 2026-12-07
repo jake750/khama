@@ -240,6 +240,8 @@ export const ReelsView = memoView(function ReelsView(props: {
       setFile(null);
       setText(found.split(" ")[0]);
       setRange(null);
+      // عنوان الرابط السابق وصورته لا يُسمّى بهما مصدر جديد
+      known.current = null;
     }
   }
   async function chooseFile() {
@@ -250,6 +252,7 @@ export const ReelsView = memoView(function ReelsView(props: {
       setRange(null);
       setAutoPasted(null);
       setStarted(null);
+      known.current = null;
     }
   }
   async function start() {

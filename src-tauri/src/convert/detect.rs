@@ -10,7 +10,8 @@ pub fn detect_args(kind: &str, input: &str, o: &ConvertOptions) -> Vec<String> {
     if let Some(e) = o.end {
         a.extend(["-to".into(), format!("{e:.3}")]);
     }
-    a.extend(["-copyts".into(), "-i".into(), input.to_string()]);
+    // أوقات من بداية الملف (‎-start_at_zero‎): ملف TS يبدأ عند 1.467 كان يضع علامات السواد متأخرة بقدرها
+    a.extend(["-copyts".into(), "-start_at_zero".into(), "-i".into(), input.to_string()]);
     match kind {
         "detect_silence" => {
             let db = o.silence_db.filter(|v| v.is_finite()).unwrap_or(-40.0).clamp(-80.0, -10.0);

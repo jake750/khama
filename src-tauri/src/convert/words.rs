@@ -184,28 +184,41 @@ pub fn norm(w: &str) -> String {
         .collect()
 }
 
+#[cfg(test)]
 fn similar(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    similar_chars(&a, &b, &mut Vec::new(), &mut Vec::new())
+}
+
+/// الحروف مقطّعة مسبقًا ومخزنا الصفين يُعاد استعمالهما: تُستدعى لكل خانة في نافذة المحاذاة
+fn similar_chars(a: &[char], b: &[char], prev: &mut Vec<usize>, cur: &mut Vec<usize>) -> bool {
     if a == b {
         return true;
     }
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let n = a.len().max(b.len());
-    if n < 3 {
+    // فرق الطول وحده حدّ أدنى لمسافة التحرير: يُرفض قبل حسابها (أغلب الخانات)
+    if n < 3 || a.len().abs_diff(b.len()) * 3 > n {
         return false;
     }
     // مسافة تحرير بسيطة: كلمة تختلف في حرف أو حرفين تُعدّ نفسها (whisper يخطئ في الهمزات والحروف المتقاربة)
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    prev.clear();
+    prev.extend(0..=b.len());
     for i in 1..=a.len() {
-        let mut cur = vec![i; b.len() + 1];
+        cur.clear();
+        cur.resize(b.len() + 1, i);
         for j in 1..=b.len() {
             cur[j] = (prev[j] + 1)
                 .min(cur[j - 1] + 1)
                 .min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
         }
-        prev = cur;
+        std::mem::swap(prev, cur);
     }
     prev[b.len()] * 3 <= n
 }
+
+/// أوسع نافذة حول القطر: فرق كبير في عدد الكلمات (ترجمة إنجليزية لصوت عربي، أو موسيقى طويلة لم تُفرَّغ)
+/// كان يحجز (عدد الكلمات × ضعف الفرق) خانة: نحو 1.5 GB لمحاضرة ثلاث ساعات. ما خارجها يُوزَّع كغير المطابَق
+const MAX_BAND: usize = 2000;
 
 /// «موازنة الترجمة مع الصوت»: كلمات الترجمة بأوقات الكلمات المسموعة.
 /// المطابقة بمحاذاة تسلسلين (LCS على التهجئة الموحّدة)؛ ما لم يُطابَق يوزَّع بين جارتيه داخل جملته.
@@ -215,50 +228,68 @@ pub fn align(cues: &[Cue], heard: &[Word]) -> Vec<Word> {
         .enumerate()
         .flat_map(|(ci, c)| c.text.split_whitespace().map(move |w| (w.to_string(), ci)))
         .collect();
-    let (a, b): (Vec<String>, Vec<String>) = (
-        script.iter().map(|(w, _)| norm(w)).collect(),
-        heard.iter().map(|w| norm(&w.w)).collect(),
+    let (a, b): (Vec<Vec<char>>, Vec<Vec<char>>) = (
+        script.iter().map(|(w, _)| norm(w).chars().collect()).collect(),
+        heard.iter().map(|w| norm(&w.w).chars().collect()).collect(),
     );
+    let (mut ra, mut rb) = (Vec::new(), Vec::new());
+    let mut sim = |i: usize, j: usize| similar_chars(&a[i], &b[j], &mut ra, &mut rb);
     // LCS بالبرمجة الديناميكية (نص ساعة ≈ 9000 كلمة: نافذة حول القطر تكفي لأن النصين متقاربان).
-    // تُخزَّن النافذة وحدها (صف بعرض النافذة) لا الجدول كله: ساعة كانت تحجز نحو 160 م.ب، والآن نحو 14.
+    // تُحفظ القيم في صفين فقط، واتجاه كل خانة في بتّين: ساعة كانت تحجز نحو 14 م.ب، والآن أقل من 1
     let (n, m) = (a.len(), b.len());
     let mut times: Vec<Option<(f64, f64)>> = vec![None; n];
     if n > 0 && m > 0 {
-        let band = 200usize.max(n.abs_diff(m) + 50);
+        let band = 200usize.max(n.abs_diff(m) + 50).min(MAX_BAND);
         let width = (2 * band + 1).min(m);
         let lo_of = |i: usize| (i * m / n).saturating_sub(band).max(1);
-        // u32: أكثر من 65535 كلمة مطابقة (محاضرة سبع ساعات) كانت تلتفّ بصمت
-        let mut dp = vec![0u32; (n + 1) * width];
+        let hi_of = |i: usize| (i * m / n + band).min(m);
+        // الاتجاه: 0 مطابقة قطرية، 1 أعلى، 2 يسار
+        const DIAG: u8 = 0;
+        const UP: u8 = 1;
+        const LEFT: u8 = 2;
+        let mut dirs = vec![0u8; ((n + 1) * width).div_ceil(4)];
+        let set_dir = |dirs: &mut [u8], k: usize, d: u8| dirs[k / 4] |= d << ((k % 4) * 2);
+        let dir_at = |dirs: &[u8], k: usize| (dirs[k / 4] >> ((k % 4) * 2)) & 3;
+        // u32: أكثر من 65535 كلمة مطابقة (محاضرة سبع ساعات) كانت تلتفّ بصمت.
         // ما خارج نافذة صفه صفر، كما كان في الجدول الكامل
-        let at = |dp: &[u32], i: usize, j: usize| -> u32 {
-            if i == 0 || j == 0 {
-                return 0;
-            }
-            let lo = lo_of(i);
-            if j < lo || j - lo >= width { 0 } else { dp[i * width + (j - lo)] }
-        };
+        let (mut prev, mut cur) = (vec![0u32; width], vec![0u32; width]);
+        let mut prev_lo = 1;
+        let val = |row: &[u32], lo: usize, j: usize| if j < lo || j - lo >= width { 0 } else { row[j - lo] };
         for i in 1..=n {
-            let center = i * m / n;
-            let (lo, hi) = (lo_of(i), (center + band).min(m));
+            let (lo, hi) = (lo_of(i), hi_of(i));
+            cur.fill(0);
             for j in lo..=hi {
-                let v = if similar(&a[i - 1], &b[j - 1]) {
-                    at(&dp, i - 1, j - 1) + 1
+                let (v, d) = if sim(i - 1, j - 1) {
+                    (val(&prev, prev_lo, j - 1) + 1, DIAG)
                 } else {
-                    at(&dp, i - 1, j).max(at(&dp, i, j - 1))
+                    let up = val(&prev, prev_lo, j);
+                    let left = if j > lo { cur[j - 1 - lo] } else { 0 };
+                    if up >= left { (up, UP) } else { (left, LEFT) }
                 };
-                dp[i * width + (j - lo)] = v;
+                cur[j - lo] = v;
+                set_dir(&mut dirs, i * width + (j - lo), d);
             }
+            std::mem::swap(&mut prev, &mut cur);
+            prev_lo = lo;
         }
         let (mut i, mut j) = (n, m);
         while i > 0 && j > 0 {
-            if similar(&a[i - 1], &b[j - 1]) && at(&dp, i, j) == at(&dp, i - 1, j - 1) + 1 {
-                times[i - 1] = Some((heard[j - 1].start, heard[j - 1].end));
-                i -= 1;
-                j -= 1;
-            } else if at(&dp, i - 1, j) >= at(&dp, i, j - 1) {
-                i -= 1;
+            // خارج النافذة: نحوها (يسارًا إن تجاوزها، وإلا لأعلى)
+            let d = if j > hi_of(i) {
+                LEFT
+            } else if j < lo_of(i) {
+                UP
             } else {
-                j -= 1;
+                dir_at(&dirs, i * width + (j - lo_of(i)))
+            };
+            match d {
+                DIAG => {
+                    times[i - 1] = Some((heard[j - 1].start, heard[j - 1].end));
+                    i -= 1;
+                    j -= 1;
+                }
+                UP => i -= 1,
+                _ => j -= 1,
             }
         }
     }

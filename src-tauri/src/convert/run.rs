@@ -199,7 +199,12 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
     // ---- توحيد الصوت: مرور أول للقياس ----
     // كل مسار يُقاس وحده حين تبقى المسارات منفصلة (R3-F12): المايك والصوت الداخلي بعلوّين مختلفين
     let mut loudnorm = Vec::new();
-    if let Some(target) = o.loudness.filter(|_| matches!(p.kind, PKind::Video | PKind::Audio) && !o.mute) {
+    // ملف بلا صوت: لا شيء يُوحَّد (كان القياس يفشل بـ «لا صوت» فيفشل تحويل الفيديو كله)
+    let has_audio = o.replace_audio.is_some() || infos.iter().any(|i| !i.audio.is_empty());
+    if let Some(target) = o
+        .loudness
+        .filter(|_| matches!(p.kind, PKind::Video | PKind::Audio) && !o.mute && has_audio)
+    {
         let tracks = if keeps_all_audio(&p, o, &infos) { infos[0].audio.len() } else { 1 };
         for t in 0..tracks {
             let m = ConvertOptions {
@@ -262,12 +267,15 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
     // مشفّر كرت الشاشة/الهاتف أنهى بلا فيديو (يحدث مع MediaCodec على بعض الأجهزة): نعيد بالمعالج
     let used_hw = plan.args.iter().any(|a| hw.contains(a));
     // أو فشل المشفّر نفسه: جلسات NVENC محدودة (OBS يسجّل معًا)، دقة فوق حد العتاد، تعريف تغيّر
-    let hw_failed = match &result {
-        Ok(Some(_)) => video_packets(&tools, &temp).await == 0,
-        Err(_) => !*cancel.borrow(),
-        Ok(None) => false,
-    };
-    if used_hw && !folder_out && p.kind == PKind::Video && hw_failed {
+    // الفحص للمشفّر العتادي وحده: كان يُقرأ ناتج كل تحويل (صوتًا كان أو بالمعالج)
+    let retry_cpu = used_hw && !folder_out && p.kind == PKind::Video;
+    let hw_failed = retry_cpu
+        && match &result {
+            Ok(Some(_)) => video_packets(&tools, &temp).await == 0,
+            Err(_) => !*cancel.borrow(),
+            Ok(None) => false,
+        };
+    if hw_failed {
         log::warn!(
             "hw encoder failed or produced no video, retrying on CPU: {:?}",
             result.as_ref().err()
@@ -326,7 +334,7 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
 /// الحفظ نفسه باسم يبدأ بنقطة، والنقطة لا تُخفي شيئًا في Windows، فقد يلتقطه برنامج المونتاج
 /// أو مجلد مراقَب. المجلد الفرعي لا يراه المراقِب (غير تكراري)، ويُعلَّم «مخفيًا» في Windows،
 /// ويُحذف حين يفرغ. على نفس القرص لتبقى إعادة التسمية لحظية.
-pub(super) struct PartDir(pub PathBuf);
+pub(super) struct PartDir(pub PathBuf, PathBuf);
 
 impl PartDir {
     pub(super) fn new(dir: &Path) -> Result<Self, AppError> {
@@ -360,12 +368,19 @@ impl PartDir {
             // SAFETY: wide مسار منتهٍ بصفر
             unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN) };
         }
-        Ok(Self(p))
+        // علامة لكل تحويل حيّ: المجلد لا يفرغ ما دام أحدها يعمل. فصل الصوت يبقى دقائق بلا ملف فيه
+        // (يكتبه في خطوته الأخيرة)، فكان تحويل خفيف بجانبه يحذف المجلد عند انتهائه فيفشل الفصل في آخره
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let busy = p.join(format!(".busy-{}-{n}", std::process::id()));
+        std::fs::write(&busy, b"").map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
+        Ok(Self(p, busy))
     }
 }
 
 impl Drop for PartDir {
     fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.1);
         // يفشل إن لم يفرغ (تحويل آخر يعمل في نفس المجلد)، وهذا المطلوب
         let _ = std::fs::remove_dir(&self.0);
     }
@@ -795,6 +810,11 @@ async fn measure_loudness(
     let Some(log) = run_ffmpeg(c.app, c.id, c.tools, &args, c.work, probe_plan.duration, "analyzing", cancel).await? else {
         return Ok(None);
     };
+    // مسار صامت تمامًا (مسار OBS غير مستعمل): القياس «‎-inf‎» لا رقم، ولا شيء يُرفع فيه. يمرّ كما هو
+    // بدل أن يُفشل التحويل كله
+    if parse_loudnorm(&log).is_none() && log.contains("\"input_i\" : \"-inf\"") {
+        return Ok(Some("anull".into()));
+    }
     let measured = parse_loudnorm(&log).ok_or_else(|| AppError::with_detail("loudnessFailed", tail(&log, 10)))?;
     Ok(Some(format!("{base}:{measured}:linear=true")))
 }

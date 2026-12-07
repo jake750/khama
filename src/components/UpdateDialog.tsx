@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
 import { useBackdropClose } from "../backdrop";
 import { ANTICIPATE, BOUNCE, D_BOUNCE, EASE_IN, EASE_OUT, reducedMotion, usePresence } from "../motion";
@@ -19,6 +20,19 @@ const LATEST_API = "https://api.github.com/repos/jake750/khama/releases/latest";
 const CHECK_DELAY_MS = 2500;
 const RECHECK_MS = 12 * 3600_000;
 const EXIT_MS = 220;
+/** تنزيل التحديث بلا أي تقدّم هذه المدة: «لاحقًا» تعود متاحة (الطلب بلا مهلة فكانت النافذة لا تُغلق) */
+const STALL_MS = 60_000;
+
+/** آخر ضغطة مفتاح: النافذة التلقائية لا تظهر والمستخدم يكتب، وإلا أخذت Enter التالية إلى «حدّث الآن» */
+let lastKeyAt = -Infinity;
+if (typeof window !== "undefined") window.addEventListener("keydown", () => (lastKeyAt = performance.now()), true);
+const occupied = () =>
+  document.body.classList.contains("studio-open") ||
+  !!document.querySelector('[aria-modal="true"]') ||
+  (performance.now() - lastKeyAt < 3000 &&
+    !!(document.activeElement as HTMLElement | null)?.closest(
+      "input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable='true']",
+    ));
 
 type Phase =
   | { step: "ask" }
@@ -122,7 +136,22 @@ export function UpdateDialog(props: {
     busyRef.current = props.busy;
   }, [props.busy]);
 
-  const show = (u: Available) => {
+  /** فُتحت بطلب من المستخدم (زر في الإعدادات): التركيز على «حدّث الآن»؛ وإلا على «لاحقًا» */
+  const asked = useRef(false);
+  const waitFree = useRef(0);
+  useEffect(() => () => window.clearTimeout(waitFree.current), []);
+  /** التلقائية تنتظر حتى يفرغ المستخدم: لا فوق الاستوديو أو نافذة أخرى، ولا وهو يكتب */
+  const showWhenFree = (u: Available) => {
+    window.clearTimeout(waitFree.current);
+    shownFor.current = u.version;
+    if (!occupied()) return show(u);
+    waitFree.current = window.setTimeout(() => {
+      if (!busyRef.current && found.current === u) showWhenFree(u);
+      else shownFor.current = null;
+    }, 4000);
+  };
+  const show = (u: Available, manual = false) => {
+    asked.current = manual;
     shownFor.current = u.version;
     // محاولة فاشلة سابقة لا تمنع محاولة جديدة: النافذة تبدأ من «حدّث» لا من «فشل»
     setPhase((p) => (p.step === "downloading" || p.step === "installing" ? p : { step: "ask" }));
@@ -137,7 +166,8 @@ export function UpdateDialog(props: {
       found.current = u;
       onAvailable.current(u?.version ?? null);
       onStatus.current?.(u ? "available" : "latest");
-      if (u && (manual || (!busyRef.current && shownFor.current !== u.version))) show(u);
+      if (u && manual) show(u, true);
+      else if (u && !busyRef.current && shownFor.current !== u.version) showWhenFree(u);
     } catch {
       // بلا اتصال، أو لا يوجد إصدار منشور بعد: التلقائي يفشل بصمت
       if (manual) onStatus.current?.("failed");
@@ -168,17 +198,30 @@ export function UpdateDialog(props: {
   // وُجد تحديث أثناء تنزيل أو تحويل: تظهر نافذته حين ينتهي آخرها، مرة واحدة
   useEffect(() => {
     const u = found.current;
-    if (!props.busy && u && shownFor.current !== u.version) show(u);
+    if (!props.busy && u && shownFor.current !== u.version) showWhenFree(u);
+    // حين تنتهي العمليات فقط، لا مع كل رسم (showWhenFree دالة جديدة كل مرة)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.busy]);
 
   // «حدّث» أو «ابحث الآن» في الإعدادات: يفتح النافذة إن وُجد تحديث، وإلا يبحث الآن (ولو أُطفئ البحث التلقائي)
   useEffect(() => {
     if (props.request <= 0) return;
-    if (found.current) show(found.current);
+    if (found.current) show(found.current, true);
     else void runCheckRef.current(true);
   }, [props.request]);
 
-  const busy = phase.step === "downloading" || phase.step === "installing";
+  // تنزيل توقّف بلا تقدّم (انقطع الاتصال): «لاحقًا» تُغلقها ويكمل التنزيل في الخلفية إن عاد
+  const [stalled, setStalled] = useState(false);
+  const lastProgress = useRef(0);
+  useEffect(() => {
+    if (phase.step !== "downloading") return;
+    const timer = window.setInterval(() => setStalled(performance.now() - lastProgress.current > STALL_MS), 5000);
+    return () => {
+      window.clearInterval(timer);
+      setStalled(false);
+    };
+  }, [phase.step]);
+  const busy = (phase.step === "downloading" || phase.step === "installing") && !stalled;
 
   /** أندرويد: يفتح مثبّت النظام، أو شاشة السماح بالتثبيت أول مرة */
   const openInstaller = async (path: string, auto = false) => {
@@ -203,10 +246,12 @@ export function UpdateDialog(props: {
 
   const installMobile = async (u: Available) => {
     if (!u.url) return;
+    lastProgress.current = performance.now();
     setPhase({ step: "downloading", got: 0, total: u.size ?? null });
-    const stop = await listen<number>("app-update-progress", (e) =>
-      setPhase((p) => (p.step === "downloading" ? { ...p, got: e.payload } : p)),
-    );
+    const stop = await listen<number>("app-update-progress", (e) => {
+      lastProgress.current = performance.now();
+      setPhase((p) => (p.step === "downloading" ? { ...p, got: e.payload } : p));
+    });
     try {
       const path = await invoke<string>("download_app_update", { url: u.url, version: u.version });
       await openInstaller(path);
@@ -231,16 +276,22 @@ export function UpdateDialog(props: {
     if (!update) return;
     // الهاتف: ننزّل ملف APK داخل التطبيق، ثم يطلب أندرويد من المستخدم تأكيد تثبيته
     if (!update.native) return installMobile(update);
+    lastProgress.current = performance.now();
     setPhase({ step: "downloading", got: 0, total: null });
     try {
       let got = 0;
-      await update.native.downloadAndInstall((e) => {
-        if (e.event === "Started") setPhase({ step: "downloading", got: 0, total: e.data.contentLength ?? null });
-        else if (e.event === "Progress") {
-          got += e.data.chunkLength;
-          setPhase((p) => (p.step === "downloading" ? { ...p, got } : p));
-        } else if (e.event === "Finished") setPhase({ step: "installing" });
-      });
+      await update.native.downloadAndInstall(
+        (e) => {
+          lastProgress.current = performance.now();
+          if (e.event === "Started") setPhase({ step: "downloading", got: 0, total: e.data.contentLength ?? null });
+          else if (e.event === "Progress") {
+            got += e.data.chunkLength;
+            setPhase((p) => (p.step === "downloading" ? { ...p, got } : p));
+          } else if (e.event === "Finished") setPhase({ step: "installing" });
+        },
+        // حدّ أعلى للطلب كله (كان بلا مهلة): اتصال انقطع لا يُبقيه معلّقًا للأبد
+        { timeout: 30 * 60_000 },
+      );
       // على Windows يغلق المثبّت التطبيق بنفسه؛ على الأنظمة الأخرى نعيد تشغيله
       await relaunch();
     } catch (e) {
@@ -254,30 +305,40 @@ export function UpdateDialog(props: {
     setUpdate(null);
   };
 
-  // Esc = «لاحقًا»
+  // Esc = «لاحقًا»، ولها وحدها: لا يصل إلى الاستوديو تحتها فيغلقه أيضًا
   useEffect(() => {
     if (!update) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
   // دخول وخروج: الخلفية تبهت، والبطاقة تصعد وتكبر قليلًا (وتنزل عند الإغلاق)
   const backdrop = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
+  const later = useRef<HTMLButtonElement>(null);
   const entered = useRef(false);
+  /** ما كان مركَّزًا قبلها: يعود إليه التركيز بعد الإغلاق (كان يضيع إلى أول الصفحة) */
+  const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const b = backdrop.current;
     const c = card.current;
     if (!shown || !b || !c) {
+      if (entered.current && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
       entered.current = false;
       return;
     }
     const still = reducedMotion();
     if (!leaving && !entered.current) {
       entered.current = true;
-      primary.current?.focus();
+      opener.current = document.activeElement as HTMLElement | null;
+      (asked.current ? primary : later).current?.focus();
       if (still) return;
       b.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: EASE_OUT });
       c.animate(
@@ -307,7 +368,8 @@ export function UpdateDialog(props: {
   const pct = phase.step === "downloading" && phase.total ? Math.min(100, Math.round((phase.got / phase.total) * 100)) : null;
   const notes = shown.notes?.trim();
 
-  return (
+  // في body كباقي النوافذ: فوق الاستوديو (نافذة في body أيضًا) فيحبس التركيز فيها هي لا فيه
+  return createPortal(
     <div className="update-backdrop" ref={backdrop} {...backdropClose}>
       <div
         className="update-card motif"
@@ -372,7 +434,7 @@ export function UpdateDialog(props: {
         )}
 
         <div className="update-actions">
-          <button className="btn btn-ghost" onClick={close} disabled={busy}>
+          <button className="btn btn-ghost" ref={later} onClick={close} disabled={busy}>
             {t.appUpdateLater}
           </button>
           {phase.step === "apk" ? (
@@ -390,6 +452,7 @@ export function UpdateDialog(props: {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
