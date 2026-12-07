@@ -519,6 +519,11 @@ const en = {
   closeAskBody: (n: number) =>
     n === 1 ? "1 job is still running. Closing now stops it." : `${n} jobs are still running. Closing now stops them.`,
   stay: "Stay",
+  closeAskScheduledTitle: "Scheduled downloads are waiting",
+  closeAskScheduled: (n: number) =>
+    n === 1
+      ? "1 scheduled download runs only while Khama is open. Quitting now means it won't start."
+      : `${n} scheduled downloads run only while Khama is open. Quitting now means they won't start.`,
   stopAndQuit: "Stop and quit",
   keepInBackground: "Keep going in the background",
   shortcutsTitle: "Keyboard shortcuts",
@@ -1621,6 +1626,9 @@ const ar: Dict = {
   closeAskBody: (n: number) =>
     `${arCount(n, { one: "عملية واحدة ما زالت تعمل", two: "عمليتان ما زالتا تعملان", few: "# عمليات ما زالت تعمل", many: "# عملية ما زالت تعمل", other: "# عملية ما زالت تعمل" })}. الإغلاق الآن ${n === 2 ? "يوقفهما" : "يوقفها"}.`,
   stay: "ابقَ",
+  closeAskScheduledTitle: "تنزيلات مجدولة تنتظر",
+  closeAskScheduled: (n: number) =>
+    `${arCount(n, { one: "تنزيل مجدول واحد", two: "تنزيلان مجدولان", few: "# تنزيلات مجدولة", many: "# تنزيلًا مجدولًا", other: "# تنزيل مجدول" })} لا ${n === 1 ? "يبدأ" : n === 2 ? "يبدآن" : "تبدأ"} إلا وخامة مفتوحة. الخروج الآن يعني أنها لن تبدأ.`,
   stopAndQuit: "أوقف واخرج",
   keepInBackground: "أكمل في الخلفية",
   shortcutsTitle: "اختصارات لوحة المفاتيح",

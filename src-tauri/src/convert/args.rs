@@ -461,7 +461,11 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
         .as_deref()
         .and_then(fps_expr)
         .or_else(|| v.fps.filter(|_| v.vfr).map(standard_fps));
-    if let Some(e) = cut_expr(o, keep_ts) {
+    let grid = cut_rate(o, v);
+    let st = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
+    let voff = if keep_ts { 0.0 } else { st };
+    let cuts = snapped_cuts(o, grid.map(|r| (rate_value(r), voff)));
+    if let Some(e) = video_cut_expr(&cuts, grid.map(rate_value), voff) {
         // N/FRAME_RATE يفترض إطارات متساوية المسافة بالمعدل الاسمي (r_frame_rate، 60 أو 90 في
         // تسجيلات الهاتف بينما المتوسط ~30): بلا توحيد المعدل قبله يخرج الفيديو أقصر من الصوت
         // ويفقدان التزامن. نوحّده أولًا (المعدل المطلوب، أو أقرب معدل قياسي للمتوسط)
@@ -472,22 +476,52 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
         } else {
             0.0
         };
-        if let Some(r) = rate.or_else(|| v.fps.map(standard_fps)) {
+        if let Some(r) = grid {
             f.push(format!("fps={r}:start_time={from:.3}"));
         }
         f.push(format!("select='{e}',setpts=N/FRAME_RATE/TB"));
-    } else {
-        if keep_ts {
-            f.push("setpts=PTS-STARTPTS".into());
+    } else if keep_ts {
+        // ‎-copyts‎: نطرح بداية القص نفسها من الصورة والصوت (audio_graph)، لا أول إطار لكلٍّ منهما:
+        // صورة تبدأ بعد الصوت (0.64 ث في تسجيل هاتف) كانت تُصفَّر وحدها فيتأخر الصوت عنها.
+        // fps:start_time=0 يملأ ما قبل أول إطار بتكراره، فيبدآن معًا من الصفر
+        f.push(format!("setpts=PTS-{:.4}/TB", keep_ts_shift(o, v)));
+        if let Some(r) = rate.or(grid) {
+            f.push(format!("fps={r}:start_time=0"));
         }
-        if let Some(r) = rate {
-            f.push(format!("fps={r}"));
-        }
+    } else if let Some(r) = rate {
+        f.push(format!("fps={r}"));
     }
     if let Some(sp) = speed_of(o) {
         f.push(format!("setpts=PTS/{sp:.4}"));
+        // الإسقاط داخل الرسم لا في ‎-fps_mode cfr‎ عند الكتابة: كان يُبقي الصورة متأخرة إطارين عن الصوت.
+        // للتسريع فقط: مع الإبطاء يكرّر fps الإطارات فيسبق الصوت قليلًا، و-fps_mode وحده أدق هناك
+        if let Some(r) = rate.or(grid).filter(|_| sp > 1.0) {
+            f.push(format!("fps={r}"));
+        }
     }
     f
+}
+
+/// معدل الصورة على شبكته تُحذف الفترات: المطلوب، أو أقرب معدل قياسي لمعدل المصدر
+pub(super) fn cut_rate(o: &ConvertOptions, v: &VideoInfo) -> Option<&'static str> {
+    o.fps.as_deref().and_then(fps_expr).or_else(|| v.fps.map(standard_fps))
+}
+
+/// «30000/1001» أو «25» رقمًا
+pub(super) fn rate_value(r: &str) -> f64 {
+    match r.split_once('/') {
+        Some((n, d)) => n.parse::<f64>().unwrap_or(0.0) / d.parse::<f64>().unwrap_or(1.0),
+        None => r.parse().unwrap_or(0.0),
+    }
+}
+
+/// ما يُطرح من توقيت المصدر مع ‎-copyts‎: بداية القص على شبكة الإطارات، فيبدأ الصوت عند أول إطار تمامًا
+pub(super) fn keep_ts_shift(o: &ConvertOptions, v: &VideoInfo) -> f64 {
+    let st = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
+    match cut_rate(o, v).map(rate_value).filter(|r| *r > 0.0) {
+        Some(r) => (st * r).round() / r,
+        None => st,
+    }
 }
 
 pub(super) fn sub_ext(path: &str) -> &'static str {
@@ -605,6 +639,10 @@ pub fn build_plan_tracks(
     } else {
         o
     };
+    let adjusted = preset_defaults(p, o);
+    let o = adjusted.as_ref().unwrap_or(o);
+    let lead = (!merging && p.kind != PKind::Copy).then(|| seek_lead(o, &first.path)).flatten();
+    let o = lead.as_ref().unwrap_or(o);
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
 
     let needs_video = matches!(p.kind, PKind::Video | PKind::Gif | PKind::Frame | PKind::Sequence);
@@ -749,11 +787,16 @@ pub fn build_plan_tracks(
     let ln = |i: usize| loudnorm.get(i).map(String::as_str);
     let opus = matches!(p.id, "webm" | "opus");
     let mut alabels: Vec<String> = Vec::new();
+    // الحذف على شبكة إطارات الصورة إن كان في الناتج صورة، فيحذف الصوت المدة نفسها بالضبط
+    let pic = first.video.as_ref().filter(|_| p.kind == PKind::Video);
+    let voff = if keep_ts { 0.0 } else { start.unwrap_or(0.0) };
+    let cuts = snapped_cuts(o, pic.and_then(|v| cut_rate(o, v)).map(|r| (rate_value(r), voff)));
+    let shift = keep_ts.then(|| pic.map(|v| keep_ts_shift(o, v)).unwrap_or(start.unwrap_or(0.0)));
     if wants_audio && keeps_all_audio(p, o, infos) {
         // كل مسار بفلاتره (القص والسرعة وتوحيد الصوت) وبعدد قنواته كما هو
         for i in 0..tracks {
             let out = format!("aout{i}");
-            graph.push(audio_graph(o, &format!("[0:a:{i}]"), keep_ts, keep_ts, ln(i), opus, &out));
+            graph.push(audio_graph(o, &cuts, &format!("[0:a:{i}]"), shift, ln(i), opus, &out));
             alabels.push(out);
         }
     } else {
@@ -783,8 +826,8 @@ pub fn build_plan_tracks(
         };
         if let Some(src) = asrc {
             // الصوت البديل يبدأ من صفر الناتج (بداية القص) لا بتوقيت المصدر: الحذف عليه بأوقات من بداية القص
-            let own_ts = keep_ts && replace_idx.is_none();
-            graph.push(audio_graph(o, &src, own_ts, own_ts, ln(0), opus, "aout"));
+            let own = shift.filter(|_| replace_idx.is_none());
+            graph.push(audio_graph(o, &cuts, &src, own, ln(0), opus, "aout"));
             alabels.push("aout".to_string());
         }
     }
@@ -819,11 +862,47 @@ pub fn build_plan_tracks(
         PKind::Sequence => a.extend(s(&["-start_number", "1"])),
         _ => {}
     }
+    // قص يبدأ قبل أول إطار (صورة تبدأ بعد 0.64 ث): ‎-to‎ يُحسب من أول إطار فيطول الفيديو عن الصوت.
+    // وفي TS تمتد الصورة بعد ‎-to‎. المدة المطلوبة حدٌّ للناتج، محسوبة بحدود الحذف على الإطارات
+    let (lo, hi) = (start.unwrap_or(0.0), end.unwrap_or(total));
+    let kept = hi - lo - cuts.iter().map(|(s, e)| e.min(hi) - s.max(lo)).filter(|d| *d > 0.0).sum::<f64>();
+    let cap = kept / speed;
+    if !merging && (start.is_some() || end.is_some()) && cap > 0.0 && matches!(p.kind, PKind::Video | PKind::Audio) {
+        a.extend(["-t".into(), format!("{:.3}", cap + 0.001)]);
+    }
     push_split(&mut a, o, true);
     a.extend(s(&["-progress", "pipe:1", "-nostats"]));
     a.push(output.to_string_lossy().into_owned());
     let duration = if p.kind == PKind::Frame { 0.0 } else { duration };
     Ok(Plan { args: a, duration })
+}
+
+/// ما يعنيه الـ Preset ولم يُختر صراحة: «عمودي» يقتص إلى 9:16 كما يقول وصفه (كان يصغّر فقط فيبقى 16:9)
+pub(super) fn preset_defaults(p: &Preset, o: &ConvertOptions) -> Option<ConvertOptions> {
+    (p.id == "vertical" && o.aspect.as_deref().and_then(parse_aspect).is_none()).then(|| ConvertOptions {
+        aspect: Some("9:16".into()),
+        ..o.clone()
+    })
+}
+
+/// حاويات بلا فهرس (TS وMTS من الهاتف والكاميرا، MPEG-PS): ‎-ss‎ على المدخل يقع على أول إطار مفتاحي
+/// بعد الوقت المطلوب، فقص من الثانية 2 في ملف إطاره المفتاحي كل 10 ث كان يبدأ صورته من 8.65 (مجمّدة
+/// أو أقصر من الصوت). نبحث قبله بـ 15 ث ونحذف الزيادة بدقة الإطار، كأي فترة محذوفة
+pub(super) fn seek_lead(o: &ConvertOptions, path: &str) -> Option<ConvertOptions> {
+    const LEAD: f64 = 15.0;
+    let st = o.start.filter(|v| *v > 0.0)?;
+    let ext = Path::new(path).extension()?.to_str()?.to_lowercase();
+    if !matches!(ext.as_str(), "ts" | "mts" | "m2ts" | "m2t" | "mpg" | "mpeg" | "vob") || !o.split_at.is_empty() {
+        return None;
+    }
+    let from = (st - LEAD).max(0.0);
+    let mut cut = o.cut.clone();
+    cut.push([from, st]);
+    Some(ConvertOptions {
+        start: (from > 0.0).then_some(from),
+        cut,
+        ..o.clone()
+    })
 }
 
 /// الفترات المحذوفة داخل [البداية، النهاية]، مرتبة ومدموجة، بثواني المصدر
@@ -849,17 +928,44 @@ pub(super) fn cut_ranges(o: &ConvertOptions) -> Vec<(f64, f64)> {
 }
 
 /// تعبير select/aselect الذي يُسقط الفترات المحذوفة. `t` بتوقيت المصدر مع -copyts، وإلا من بداية القص
-pub(super) fn cut_expr(o: &ConvertOptions, keep_ts: bool) -> Option<String> {
+/// فترات الحذف بثواني المصدر، وحدودها على إطارات الصورة (grid = المعدل بعد fps، والإطار k عند
+/// off + k/المعدل). بلا ذلك كان كل حذف يُسقط من الصورة إطارًا زائدًا تقريبًا (حد لا يقع على إطار،
+/// وbetween يشمل الطرفين) بينما يحذف الصوت المدة كما هي: فرق يتراكم (~35ms مع كل حذف، 0.35 ث بعد عشرة)
+pub(super) fn snapped_cuts(o: &ConvertOptions, grid: Option<(f64, f64)>) -> Vec<(f64, f64)> {
     let r = cut_ranges(o);
-    if r.is_empty() {
+    match grid {
+        Some((rate, off)) if rate > 0.0 => {
+            let snap = |t: f64| ((t - off) * rate).round() / rate + off;
+            r.into_iter().map(|(s, e)| (snap(s), snap(e))).filter(|(s, e)| e > s).collect()
+        }
+        _ => r,
+    }
+}
+
+/// شرط select للصورة: الإطارات بين حدين على الشبكة تُحذف. الحد قبل الإطار بنصف إطار، فلا يقع
+/// إطار على الحد بالضبط: يُحذف من الإطارات عدد يساوي المدة تمامًا
+pub(super) fn video_cut_expr(cuts: &[(f64, f64)], rate: Option<f64>, off: f64) -> Option<String> {
+    if cuts.is_empty() {
         return None;
     }
-    let off = if keep_ts {
-        0.0
-    } else {
-        o.start.filter(|v| *v > 0.0).unwrap_or(0.0)
-    };
-    let parts: Vec<String> = r.iter().map(|(s, e)| format!("between(t,{:.3},{:.3})", s - off, e - off)).collect();
+    let h = rate.filter(|r| *r > 0.0).map(|r| 0.5 / r).unwrap_or(0.0);
+    let parts: Vec<String> = cuts
+        .iter()
+        .map(|(s, e)| format!("between(t,{:.4},{:.4})", s - off - h, e - off - h))
+        .collect();
+    Some(format!("not({})", parts.join("+")))
+}
+
+/// شرط aselect للصوت بالحدود نفسها، نصف مفتوح [s, e): يُقطَّع الصوت قبله إلى قطع صغيرة (asetnsamples)
+/// فلا يُحذف أو يبقى منه عند كل حد أكثر من 5ms
+pub(super) fn audio_cut_expr(cuts: &[(f64, f64)], off: f64) -> Option<String> {
+    if cuts.is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = cuts
+        .iter()
+        .map(|(s, e)| format!("gte(t,{:.4})*lt(t,{:.4})", s - off, e - off))
+        .collect();
     Some(format!("not({})", parts.join("+")))
 }
 
@@ -983,16 +1089,30 @@ pub(super) fn video_graph(
 }
 
 /// سلسلة فلاتر الصوت من `src` إلى [out]: تصفير التوقيت بعد القص، والسرعة، وتوحيد الصوت
-fn audio_graph(o: &ConvertOptions, src: &str, reset_ts: bool, keep_ts: bool, loudnorm: Option<&str>, opus: bool, out: &str) -> String {
+/// cuts: فترات الحذف بثواني المصدر (على شبكة الصورة، snapped_cuts). shift: مع ‎-copyts‎ ما يُطرح
+/// من توقيت المصدر (keep_ts_shift، كما في الصورة)، وإلا None والتوقيت من بداية القص أصلًا
+fn audio_graph(
+    o: &ConvertOptions,
+    cuts: &[(f64, f64)],
+    src: &str,
+    shift: Option<f64>,
+    loudnorm: Option<&str>,
+    opus: bool,
+    out: &str,
+) -> String {
     let mut af: Vec<String> = Vec::new();
-    if let Some(e) = cut_expr(o, keep_ts) {
-        // كالصورة (fps:start_time): العينات من بداية المدى، فصوت يبدأ متأخرًا لا يُرقَّم من صفر
-        if !keep_ts {
-            af.push("aresample=async=1:first_pts=0".into());
-        }
-        af.push(format!("aselect='{e}',asetpts=N/SR/TB"));
-    } else if reset_ts {
-        af.push("asetpts=PTS-STARTPTS".into());
+    let st = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
+    if let Some(sh) = shift {
+        // بداية القص نفسها التي تُطرح من الصورة، لا أول عينة: كانا يُصفَّران كلٌّ على حدة فيفترقان
+        af.push(format!("asetpts=PTS-{sh:.4}/TB"));
+    }
+    let e = audio_cut_expr(cuts, shift.unwrap_or(st));
+    if e.is_some() || shift.is_some() {
+        // كالصورة (fps:start_time): العينات من بداية المدى، وما قبل أول عينة صمت، فلا يُرقَّم صوت يبدأ متأخرًا من صفر
+        af.push("aresample=async=1:first_pts=0".into());
+    }
+    if let Some(e) = e {
+        af.push(format!("asetnsamples=n=256:p=0,aselect='{e}',asetpts=N/SR/TB"));
     }
     if let Some(sp) = speed_of(o) {
         af.extend(atempo_chain(sp));

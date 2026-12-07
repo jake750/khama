@@ -119,10 +119,12 @@ export function TrimRange(props: {
   const { duration: d, value: r } = props;
   const step = props.fps ? 1 / props.fps : d > 600 ? 1 : 0.1;
   const minGap = Math.min(1, d / 10);
+  // هامش لخطأ الكسور: 2.3 − 1.3 = 0.9999999999999998، فمدى ثانية بالضبط كان يُرفض
+  const EPS = 1e-6;
   const set = (start: number, end: number) => {
     start = Math.max(0, Math.min(start, d));
     end = Math.max(0, Math.min(end, d));
-    if (end - start < minGap) return;
+    if (end - start < minGap - EPS) return;
     // نعرض في المعاينة الطرف الذي تحرّك
     if (props.preview) props.preview.seek(start !== r.start ? start : end);
     props.onChange({ start, end });
@@ -138,11 +140,11 @@ export function TrimRange(props: {
   const len = r.end - r.start;
   const typeStart = (v: number) => {
     v = Math.max(0, Math.min(v, d - minGap));
-    set(v, v + minGap > r.end ? Math.min(v + len, d) : r.end);
+    set(v, v + minGap > r.end + EPS ? Math.min(v + len, d) : r.end);
   };
   const typeEnd = (v: number) => {
     v = Math.max(minGap, Math.min(v, d));
-    set(v - minGap < r.start ? Math.max(v - len, 0) : r.start, v);
+    set(v - minGap < r.start - EPS ? Math.max(v - len, 0) : r.start, v);
   };
   useTrimKeys(props.keys === false ? null : props.preview, props.fps ? 1 / props.fps : 0.1, d, here);
 

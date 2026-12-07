@@ -119,7 +119,6 @@ pub async fn start_download(
                 Err(e) if as_browser => {
                     impersonate = true;
                     log::warn!("download {id}: forbidden, retrying once as Chrome: {:?}", e.detail);
-                    crate::settings::finish_counter(&app2, id, false);
                     emit(
                         &app2,
                         JobUpdate {
@@ -167,7 +166,6 @@ pub async fn start_download(
                         break Err(e);
                     }
                     log::warn!("download {id}: {}, retrying once with the updated yt-dlp", e.code);
-                    crate::settings::finish_counter(&app2, id, false);
                     keep_slot = true;
                     continue;
                 }
@@ -175,8 +173,8 @@ pub async fn start_download(
             };
 
             // ---- إعادة تلقائية بعد خطأ عابر (R3-F4): الخانة تُحرَّر أثناء الانتظار ----
+            // رقم {n} يبقى للمهمة حتى تنتهي (finish_counter بعد الحلقة)
             release_slot(id);
-            crate::settings::finish_counter(&app2, id, false);
             let reason = error.code;
             if reason == "rateLimited" && !throttled {
                 throttled = true;

@@ -7,6 +7,31 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.66",
+    en: [
+      "Removing silences or parts of a video stays in sync however many cuts there are (each cut used to shift the sound a little).",
+      "Trimming a phone or camera TS/MTS file keeps the picture moving from the first second.",
+      "Trimmed videos with burned subtitles or a timecode keep sound and picture together, and speeding a video up no longer puts the picture behind.",
+      "The Vertical format now crops to 9:16.",
+      "Double-clicking Export starts each clip once, and Retry after Cancel keeps the clip's cut, subtitles and name.",
+      "Closing the window asks first when downloads are scheduled, and auto-paste ignores router and local-network links.",
+      "Importing a settings file keeps your cookie choice, a subtitle file next to a conversion never replaces an older one, and Undo after removing a project or watch folder keeps your other changes.",
+      "“Copy for report” hides your user folder and private link keys.",
+      "Studio keyboard, trimming and shortcut fixes.",
+    ],
+    ar: [
+      "حذف الفراغات أو أجزاء من فيديو يبقى متزامنًا مهما كثرت المقاطع المحذوفة (كان كل حذف يزيح الصوت قليلًا).",
+      "قص ملف TS/MTS من الهاتف أو الكاميرا يُبقي الصورة متحركة من أول ثانية.",
+      "الفيديو المقصوص مع ترجمة محروقة أو تايم كود يُبقي الصوت والصورة معًا، وتسريع الفيديو لم يعد يؤخّر الصورة.",
+      "صيغة «عمودي» تقتص الآن إلى 9:16.",
+      "النقر المزدوج على «تصدير» يبدأ كل مقطع مرة واحدة، و«إعادة المحاولة» بعد الإلغاء تُبقي قص المقطع وترجمته واسمه.",
+      "إغلاق النافذة يسأل أولًا إن كانت هناك تنزيلات مجدولة، واللصق التلقائي يتجاهل روابط الراوتر والشبكة المحلية.",
+      "استيراد ملف إعدادات يُبقي اختيارك للكوكيز، وملف الترجمة بجانب التحويل لا يحل محل ملف أقدم، و«تراجع» بعد حذف مشروع أو مجلد مراقبة يُبقي تعديلاتك الأخرى.",
+      "«انسخ للتقرير» يخفي مجلد المستخدم ومفاتيح الروابط الخاصة.",
+      "تصحيحات في لوحة مفاتيح الاستوديو والقص والاختصارات.",
+    ],
+  },
+  {
     version: "0.3.65",
     en: [
       "Cutting parts out of a video keeps sound and picture in sync (the picture ran early on phone recordings).",

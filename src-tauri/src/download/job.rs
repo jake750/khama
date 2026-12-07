@@ -19,20 +19,34 @@ pub fn clean_stale_jobs(app: &AppHandle) {
     let Ok(entries) = jobs_root(app).and_then(|r| std::fs::read_dir(r).map_err(AppError::from)) else {
         return;
     };
-    for e in entries.flatten() {
-        let fresh = e
-            .metadata()
+    let fresh = |e: &std::fs::DirEntry| {
+        e.metadata()
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.elapsed().ok())
-            .is_some_and(|age| age < RESUME_FOR);
-        if !(is_resumable_dir(&e.file_name().to_string_lossy()) && fresh) {
-            let p = e.path();
-            let _ = if p.is_dir() {
-                std::fs::remove_dir_all(p)
-            } else {
-                std::fs::remove_file(p)
-            };
+            .is_some_and(|age| age < RESUME_FOR)
+    };
+    let remove = |p: std::path::PathBuf| {
+        let _ = if p.is_dir() {
+            std::fs::remove_dir_all(p)
+        } else {
+            std::fs::remove_file(p)
+        };
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // نسخ الملفات المختارة على أندرويد (content://): قائمة التحويل والبطاقات المنقطعة تُستعاد بعد أن يقتل
+        // النظام التطبيق في الخلفية، وكانت مدخلاتها تُحذف هنا عند كل فتح. يُحذف منها القديم وحده
+        if name == "import" && e.path().is_dir() {
+            for f in std::fs::read_dir(e.path()).into_iter().flatten().flatten() {
+                if !fresh(&f) {
+                    remove(f.path());
+                }
+            }
+            continue;
+        }
+        if !(is_resumable_dir(&name) && fresh(&e)) {
+            remove(e.path());
         }
     }
 }

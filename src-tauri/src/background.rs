@@ -75,7 +75,8 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         let app = window.app_handle();
         if !app.state::<SettingsState>().0.lock_ok().close_to_tray {
             // عمليات جارية: نسأل بدل أن نقطعها بصمت (U-27، U-44)
-            if !app.state::<crate::download::Jobs>().cancels.lock_ok().is_empty() {
+            // ولتنزيلات مجدولة: الخروج كان يُسقطها بلا سؤال
+            if !app.state::<crate::download::Jobs>().cancels.lock_ok().is_empty() || crate::history::HAS_SCHEDULED.load(Ordering::Relaxed) {
                 api.prevent_close();
                 let _ = app.emit("close-requested", ());
             }

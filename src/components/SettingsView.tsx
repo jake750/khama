@@ -156,7 +156,8 @@ export const SettingsView = memoView(function SettingsView(props: {
     api
       .readSettingsFile(path)
       .then((imported) => {
-        update(imported);
+        // الكوكيز تبقى كما هي: ملف إعدادات من غيرك كان يشغّل قراءة كوكيز المتصفح دون أن تنتبه
+        update({ ...imported, cookiesMode: before.cookiesMode, cookiesBrowser: before.cookiesBrowser });
         props.toast(t.settingsImported, { label: t.undo, ms: 8000, run: () => update(before) });
       })
       .catch((e) => props.toast(errorText(t, asAppError(e))));
@@ -636,6 +637,11 @@ function BackgroundSection(props: { settings: Settings; update: (p: Partial<Sett
 function ProjectsSection(props: { settings: Settings; update: (p: Partial<Settings>) => void; outputDir: string; toast: Toast }) {
   const { t } = useI18n();
   const { settings: s, update } = props;
+  // آخر إعدادات، لـ«تراجع» يأتي بعد ثوانٍ: يُعاد المحذوف وحده إلى القائمة الحالية
+  const latest = useRef(s);
+  useEffect(() => {
+    latest.current = s;
+  });
   const [name, setName] = useState("");
   // إعادة التسمية في مكانها (U-34)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -658,9 +664,22 @@ function ProjectsSection(props: { settings: Settings; update: (p: Partial<Settin
   };
   /** حذف مشروع بنقرة، مع «تراجع» (R2-13) */
   const removeProject = (id: string, name: string) => {
-    const before = { projects: s.projects, activeProject: s.activeProject };
-    update({ projects: s.projects.filter((x) => x.id !== id), activeProject: s.activeProject === id ? null : s.activeProject });
-    props.toast(t.projectRemoved(name), { label: t.undo, ms: 6000, run: () => update(before) });
+    const at = s.projects.findIndex((x) => x.id === id);
+    const removed = s.projects[at];
+    const wasActive = s.activeProject === id;
+    if (!removed) return;
+    update({ projects: s.projects.filter((x) => x.id !== id), activeProject: wasActive ? null : s.activeProject });
+    // التراجع يعيد هذا المشروع وحده: كان يكتب القائمة كلها كما كانت فيمحو ما أُضيف أو سُمّي بعد الحذف
+    const undo = () => {
+      const cur = latest.current;
+      if (cur.projects.some((x) => x.id === id)) return;
+      const k = Math.min(at, cur.projects.length);
+      update({
+        projects: [...cur.projects.slice(0, k), removed, ...cur.projects.slice(k)],
+        activeProject: wasActive && cur.activeProject == null ? id : cur.activeProject,
+      });
+    };
+    props.toast(t.projectRemoved(name), { label: t.undo, ms: 6000, run: undo });
   };
   // ما في المشروع، سطرًا مختصرًا: النوع والصيغة والجودة
   const summary = (p: (typeof s.projects)[number]) =>
@@ -966,6 +985,10 @@ function WatchSection(props: { settings: Settings; update: (p: Partial<Settings>
   const { t, lang } = useI18n();
   const list = props.settings.watchFolders;
   const set = (watchFolders: WatchFolder[]) => props.update({ watchFolders });
+  const latest = useRef(list);
+  useEffect(() => {
+    latest.current = list;
+  });
   const add = async () => {
     const dir = await open({ directory: true }).catch(logError("addWatch"));
     if (typeof dir !== "string") return;
@@ -1008,7 +1031,13 @@ function WatchSection(props: { settings: Settings; update: (p: Partial<Settings>
             onClick={() => {
               // حذف بتراجع (R2-88)
               set(list.filter((_, k) => k !== i));
-              props.toast(t.removedN(1), { label: t.undo, ms: 5000, run: () => set(list) });
+              // يعيد هذا المجلد وحده إلى القائمة الحالية، لا القائمة كلها كما كانت
+              const undo = () => {
+                const cur = latest.current;
+                if (cur.some((x) => x.dir === w.dir)) return;
+                set([...cur.slice(0, i), w, ...cur.slice(i)]);
+              };
+              props.toast(t.removedN(1), { label: t.undo, ms: 5000, run: undo });
             }}
           >
             <Icon name="x" size={16} />

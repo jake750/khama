@@ -103,6 +103,54 @@ export function extractUrls(text: string): string[] {
   return media.length ? media : found;
 }
 
+/** نطاقات الشبكات المنزلية والراوترات، وأسماء تُترجم لعنوان داخلي مكتوب فيها (كـ public_host في background.rs) */
+const LOCAL_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".lan",
+  ".home",
+  ".home.arpa",
+  ".box",
+  ".corp",
+  ".intranet",
+  ".nip.io",
+  ".sslip.io",
+];
+
+/**
+ * رابط إلى الإنترنت لا إلى الشبكة المحلية (الراوتر، الطابعة، localhost). اللصق التلقائي لا يفتح غيره:
+ * صفحة ويب تضع «http://192.168.1.1/…» في الحافظة فكان yt-dlp يطلبه وحده (وبكوكيز المتصفح) حين يرجع المستخدم
+ */
+export function isPublicUrl(url: string): boolean {
+  let host: string;
+  try {
+    // URL يوحّد الصيغ الملتوية: ‎0x7f.1‎ و‎2130706433‎ تصبح 127.0.0.1
+    host = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return false;
+  }
+  if (host.startsWith("[")) {
+    const h = host.slice(1, -1);
+    return !(h === "::1" || h === "::" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith("::ffff:"));
+  }
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return !(
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    );
+  }
+  return host.includes(".") && !LOCAL_SUFFIXES.some((s) => host.endsWith(s));
+}
+
 /** صفحة حساب أو قناة، لا فيديو: youtube.com/@x، x.com/user، instagram.com/user، tiktok.com/@user */
 function isProfileUrl(url: string): boolean {
   let u: URL;

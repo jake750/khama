@@ -29,8 +29,14 @@ pub fn preview_args(p: &Preset, o: &ConvertOptions, info: &MediaInfo, at: f64, o
         start: (at > 0.0).then_some(at),
         ..o.clone()
     };
-    // ملف VFR يضيف fps=؛ لا معنى له لإطار واحد
-    let v = VideoInfo { vfr: false, ..v.clone() };
+    // «عمودي» يقتص إلى 9:16 في المعاينة كما في الناتج
+    let o = preset_defaults(p, &o).unwrap_or(o);
+    // ملف VFR يضيف fps=؛ لا معنى له لإطار واحد (ولا لشبكة الإطارات في الحذف ومع الترجمة)
+    let v = VideoInfo {
+        vfr: false,
+        fps: None,
+        ..v.clone()
+    };
     // الترجمة والتايم كود يتبعان توقيت المصدر، فنحافظ عليه بعد التقديم
     let keep_ts = o.subtitles.is_some() || o.timecode;
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();

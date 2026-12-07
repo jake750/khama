@@ -10,6 +10,8 @@ export type VideoFormat = "mp4" | "mov";
 export type AudioFormat = "mp3" | "m4a" | "wav" | "original";
 export type Theme = "dark" | "light" | "system";
 export type Language = "en" | "ar";
+/** ملف جديد في مجلد مراقَب بدأ Rust تحويله (outDir: مجلد ناتج المراقبة) */
+export type WatchHit = { id: number; path: string; preset: string; outDir?: string };
 export type { LayoutDir } from "./layoutDir";
 import type { LayoutDir } from "./layoutDir";
 import type { TimelineMarker, TimelineRequest } from "./bindings";
@@ -473,8 +475,7 @@ export const api = {
   onCloseRequested: (cb: () => void): Promise<UnlistenFn> => listen("close-requested", () => cb()),
   onClipboardUrl: (cb: (url: string) => void): Promise<UnlistenFn> => listen<string>("clipboard-url", (e) => cb(e.payload)),
   /** ملف جديد في مجلد مراقَب: Rust بدأ تحويله برقم id */
-  onWatchFile: (cb: (hit: { id: number; path: string; preset: string }) => void): Promise<UnlistenFn> =>
-    listen<{ id: number; path: string; preset: string }>("watch-file", (e) => cb(e.payload)),
+  onWatchFile: (cb: (hit: WatchHit) => void): Promise<UnlistenFn> => listen<WatchHit>("watch-file", (e) => cb(e.payload)),
   /** «تايم لاين للمونتاج» (R3-F10): XML وEDL (وSRT) تشير إلى الأصل بلا ترميز. يعيد مسارات الملفات (الكمبيوتر فقط) */
   exportTimeline: (request: TimelineRequest) => invoke<string[]>("export_timeline", { request }),
   /** يسمّي ناتج تصدير باسم عنوانه (R3-U5)، ومعه ترجمته وسطره في السجلّ. يعيد المسار الجديد (الكمبيوتر فقط) */

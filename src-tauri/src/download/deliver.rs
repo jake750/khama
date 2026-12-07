@@ -9,6 +9,17 @@ pub(crate) fn unique_path(dir: &Path, name: &str) -> PathBuf {
     })
 }
 
+/// كـ unique_path، ويتخطى اسمًا بجانبه ملف بأحد هذه الامتدادات: ترجمة مقطع الريل («.srt» باسمه) كانت تكتب
+/// فوق ترجمة قديمة بقيت بعد نقل الفيديو الذي حملها
+pub(crate) fn unique_path_beside(dir: &Path, name: &str, also: &[&str]) -> PathBuf {
+    reserve(dir, name, |p| {
+        if also.iter().any(|e| p.with_extension(e).exists()) {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        std::fs::OpenOptions::new().write(true).create_new(true).open(p).map(drop)
+    })
+}
+
 /// مثل unique_path لمجلد: يُنشأ المجلد فارغًا ويُعاد مساره
 pub(crate) fn unique_dir(dir: &Path, name: &str) -> PathBuf {
     reserve(dir, name, |p| std::fs::create_dir(p))

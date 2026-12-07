@@ -447,7 +447,13 @@ pub(super) async fn fetch(
         RunOutcome::Exited { success: false, stderr } => return Err(friendly_ytdlp_error(&stderr)),
         RunOutcome::Exited { success: true, .. } => {}
     }
-    match file.filter(|f| f.exists()) {
+    // المسار من سطر يطبعه yt-dlp: يُقبل فقط ما داخل مجلد هذه المهمة، فسطر غريب في الناتج
+    // (عنوان مثلًا) لا يجعلنا ننقل ملفًا من مكان آخر إلى مجلد الحفظ
+    let inside = |f: &Path| match (std::fs::canonicalize(f), std::fs::canonicalize(&out_dir)) {
+        (Ok(f), Ok(o)) => f.starts_with(o),
+        _ => false,
+    };
+    match file.filter(|f| f.is_file() && inside(f)) {
         Some(f) => {
             if !req.original
                 && let Some(want) = expected_duration(total, section)

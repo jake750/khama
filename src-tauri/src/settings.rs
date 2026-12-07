@@ -264,6 +264,11 @@ fn project_key(s: &Settings) -> String {
 pub fn reserve_counter(app: &AppHandle, id: u64, s: &Settings) -> u64 {
     let key = project_key(s);
     with_counters(app, |c, jobs| {
+        // إعادة تلقائية للمهمة نفسها تحتفظ برقمها: كان يُحرَّر ويُحجز غيره، فيتغيّر اسم الملف ويبدأ التنزيل
+        // من الصفر (ملف .part باسم الرقم القديم)، ويبقى الرقم الأول فارغًا في التسلسل
+        if let Some((_, n)) = jobs.get(&id) {
+            return *n;
+        }
         let n = c.reserve(&key);
         jobs.insert(id, (key, n));
         n
@@ -451,6 +456,13 @@ pub fn read_settings_file(path: String) -> Result<Settings, AppError> {
     let text = fs::read_to_string(&path)?;
     let mut s = parse_backup(&text)?;
     sanitize(&mut s);
+    // مجلد مراقبة على مجلد مشترك في الشبكة من ملف مستورَد يبقى معطّلًا حتى يشغّله المستخدم: الفحص كل 4 ثوانٍ
+    // كان يبدأ وحده، وويندوز يرسل بصمة دخول المستخدم إلى ذلك الخادم
+    for w in &mut s.watch_folders {
+        if w.dir.starts_with("\\\\") || w.dir.starts_with("//") {
+            w.enabled = false;
+        }
+    }
     Ok(s)
 }
 

@@ -5,6 +5,7 @@ import {
   chapterStarts,
   timeTicks,
   extractUrls,
+  isPublicUrl,
   formatBytes,
   ltrRun,
   formatDuration,
@@ -84,6 +85,29 @@ describe("extractUrls", () => {
     expect(extractUrls("https://youtu.be/abc‏")).toEqual(["https://youtu.be/abc"]);
     expect(extractUrls("⁧https://youtu.be/abc⁩ شوفه")).toEqual(["https://youtu.be/abc"]);
     expect(extractUrls("https://youtu.be/abc،وشاركه")).toEqual(["https://youtu.be/abc"]);
+  });
+  it("tells internet links from local-network ones (auto-paste)", () => {
+    for (const u of ["https://youtu.be/abc", "https://8.8.8.8/v", "https://www.instagram.com/reel/x/", "https://[2001:db8::1]/"])
+      expect(isPublicUrl(u), u).toBe(true);
+    for (const u of [
+      "http://192.168.1.1/goform/reboot",
+      "http://10.0.0.5/",
+      "http://172.20.1.1/",
+      "http://127.0.0.1:8080/",
+      "http://0x7f.1/",
+      "http://2130706433/",
+      "http://localhost/",
+      "http://router/",
+      "http://fritz.box/",
+      "http://nas.local/",
+      "http://100.101.1.2/",
+      "http://169.254.1.1/",
+      "http://[::1]/",
+      "http://[fe80::1]/",
+      "http://[::ffff:192.168.1.1]/",
+      "not a url",
+    ])
+      expect(isPublicUrl(u), u).toBe(false);
   });
   it("يبقي الأقواس المتوازنة داخل الرابط", () => {
     expect(extractUrls("https://en.wikipedia.org/wiki/Foo_(bar)")).toEqual(["https://en.wikipedia.org/wiki/Foo_(bar)"]);

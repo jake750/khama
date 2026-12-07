@@ -234,11 +234,15 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
     };
     // نكتب في مجلد مؤقت مخفي داخل مجلد الحفظ (نفس القرص)، ثم نعيد التسمية (لحظية) عند النجاح
     let parts = PartDir::new(&dir)?;
+    // رقم العملية في الاسم: أرقام المهام تبدأ من 1 كل جلسة، فمجلد أجزاء بقي من جلسة أُغلقت وسط تقسيم
+    // كان يُكمل به تقسيم جديد بالرقم نفسه ويُسلَّم معه
     let temp = parts.0.join(format!(
-        "{id}-part{}",
+        "{}-{id}-part{}",
+        std::process::id(),
         if folder_out { String::new() } else { format!(".{}", p.ext) }
     ));
     let target = if folder_out {
+        let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp)?;
         // مُخرجا image2 وsegment يقرآن المسار كله كقالب: «%» في الاسم («100% real.mp4») أو في
         // مجلد الحفظ يُفسَد القالب فيفشل التحويل. نضاعفه ليبقى حرفًا عاديًا
@@ -268,10 +272,14 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
     let used_hw = plan.args.iter().any(|a| hw.contains(a));
     // أو فشل المشفّر نفسه: جلسات NVENC محدودة (OBS يسجّل معًا)، دقة فوق حد العتاد، تعريف تغيّر
     // الفحص للمشفّر العتادي وحده: كان يُقرأ ناتج كل تحويل (صوتًا كان أو بالمعالج)
-    let retry_cpu = used_hw && !folder_out && p.kind == PKind::Video;
+    // والتقسيم إلى أجزاء أيضًا: يُفحص أول جزء (كان فشل المشفّر فيه خطأً نهائيًا بلا إعادة)
+    let retry_cpu = used_hw && p.kind == PKind::Video;
     let hw_failed = retry_cpu
         && match &result {
-            Ok(Some(_)) => video_packets(&tools, &temp).await == 0,
+            Ok(Some(_)) => match first_part(&temp, folder_out) {
+                Some(f) => video_packets(&tools, &f).await == 0,
+                None => true,
+            },
             Err(_) => !*cancel.borrow(),
             Ok(None) => false,
         };
@@ -280,7 +288,12 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
             "hw encoder failed or produced no video, retrying on CPU: {:?}",
             result.as_ref().err()
         );
-        let _ = std::fs::remove_file(&temp);
+        if folder_out {
+            let _ = std::fs::remove_dir_all(&temp);
+            std::fs::create_dir_all(&temp)?;
+        } else {
+            let _ = std::fs::remove_file(&temp);
+        }
         let plan = build_plan_tracks(&p, o, &infos, &[], &target, &loudnorm)?;
         emit(
             app,
@@ -315,6 +328,8 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
     // وفي Windows تفشل من ثاني تصدير للملف نفسه
     let dest = if folder_out {
         download::unique_dir(&dir, &final_name)
+    } else if o.sidecar_srt.is_some() {
+        download::unique_path_beside(&dir, &final_name, &["srt"])
     } else {
         unique_path(&dir, &final_name)
     };
@@ -436,6 +451,19 @@ pub async fn start_convert(app: AppHandle, request: ConvertRequest, id: Option<u
 
 /// يضع تحويلًا في الطابور ويعيد رقمه. تستدعيه الواجهة ومراقبة المجلدات.
 pub fn queue_convert(app: &AppHandle, request: ConvertRequest, id: Option<u64>) -> Result<u64, AppError> {
+    // مجلد الحفظ يُثبَّت عند الطلب لا عند البدء: عشرة مقاطع في الطابور ثم تبديل المشروع كانت تذهب من
+    // الثاني فصاعدًا إلى مجلد المشروع الجديد (التنزيلات تأخذ نسخة الإعدادات عند الطلب أصلًا)
+    #[cfg(desktop)]
+    let request = {
+        let mut request = request;
+        if request.options.out_dir.is_none() {
+            let s = app.state::<SettingsState>().0.lock_ok().clone();
+            if s.convert_dest == "output" {
+                request.options.out_dir = settings::resolve_output_dir(app, &s).ok().map(|d| d.to_string_lossy().into_owned());
+            }
+        }
+        request
+    };
     let jobs = app.state::<Jobs>();
     let queue = app.state::<ConvertQueue>();
     let Some(p) = preset(&request.preset) else {
@@ -773,8 +801,13 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
     })?;
     if two_files {
         let music = unique_path(&dir, &format!("{stem} [music only].{ext}"));
-        std::fs::rename(&music_temp, &music).map_err(|e| AppError::with_detail("moveFailed", e.to_string()))?;
-        if let Err(e) = deliver(c.app, music).await {
+        // ملف الصوت سُلِّم فعلًا: فشل نقل ملف الموسيقى لا يجعل المهمة «فشلت» (إعادتها كانت تصنع نسخًا «(1)»)
+        // ولا يترك حجز الاسم الفارغ
+        if let Err(e) = std::fs::rename(&music_temp, &music) {
+            log::warn!("convert {}: music file: {e}", c.id);
+            let _ = std::fs::remove_file(&music);
+            let _ = std::fs::remove_file(&music_temp);
+        } else if let Err(e) = deliver(c.app, music).await {
             log::warn!("convert {}: music file: {e:?}", c.id);
         }
     }
@@ -827,4 +860,19 @@ async fn measure_loudness(
     }
     let measured = parse_loudnorm(&log).ok_or_else(|| AppError::with_detail("loudnessFailed", tail(&log, 10)))?;
     Ok(Some(format!("{base}:{measured}:linear=true")))
+}
+
+/// الملف الذي يُفحص بعد مشفّر العتاد: الناتج نفسه، أو أول جزء (بالاسم) في مجلد الأجزاء
+fn first_part(temp: &Path, folder: bool) -> Option<PathBuf> {
+    if !folder {
+        return Some(temp.to_path_buf());
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(temp)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    files.sort();
+    files.into_iter().next()
 }

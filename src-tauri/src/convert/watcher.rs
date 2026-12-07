@@ -11,6 +11,8 @@ pub(super) struct WatchHit {
     id: u64,
     path: String,
     preset: String,
+    /// مجلد ناتج المراقبة: البطاقة تحمله فإعادة المحاولة تكتب في المكان نفسه، لا في مجلد الحفظ العام
+    out_dir: String,
 }
 
 /// ملفات الوسائط في المجلد (المسار، الحجم). يُستدعى خارج خيوط tokio لأن المجلد قد يكون
@@ -149,12 +151,13 @@ pub fn spawn_watcher(app: AppHandle) {
                         seen.insert(path.clone(), (size, modified));
                         // التحويل يبدأ هنا في Rust، فلا يضيع الملف إن لم تكن الواجهة جاهزة (T-27)
                         let hw = app.state::<SettingsState>().0.lock_ok().convert_hw;
+                        let out_dir = dir.join(WATCH_OUT).to_string_lossy().into_owned();
                         let request = ConvertRequest {
                             inputs: vec![path.to_string_lossy().into_owned()],
                             preset: w.preset.clone(),
                             options: ConvertOptions {
                                 hw,
-                                out_dir: Some(dir.join(WATCH_OUT).to_string_lossy().into_owned()),
+                                out_dir: Some(out_dir.clone()),
                                 ..Default::default()
                             },
                         };
@@ -168,6 +171,7 @@ pub fn spawn_watcher(app: AppHandle) {
                             id,
                             path: path.to_string_lossy().into_owned(),
                             preset: w.preset.clone(),
+                            out_dir,
                         };
                         let _ = app.emit("watch-file", hit);
                         queued_any = true;

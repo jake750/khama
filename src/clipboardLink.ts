@@ -1,6 +1,6 @@
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef } from "react";
-import { extractUrls } from "./format";
+import { extractUrls, isPublicUrl } from "./format";
 
 /**
  * الرابط المنسوخ يُلصق وحده في حقل الرابط حين تُفتح خامة أو يرجع إليها المستخدم (والحقل فارغ)، مع «إزالة».
@@ -47,7 +47,11 @@ export function useClipboardLink(
     let alive = true;
     const check = async () => {
       if (!latest.current.isEmpty()) return;
-      const found = await clipboardLinks();
+      // روابط الإنترنت وحدها تُلصق تلقائيًا: رابط شبكة محلية في الحافظة (وضعته صفحة ويب ربما) لا يُطلب دون فعل
+      // من المستخدم، ويبقى لصقه باليد أو بزر اللصق كما هو
+      const found = extractUrls((await clipboardLinks()) ?? "")
+        .filter(isPublicUrl)
+        .join(" ");
       if (!alive || !found || !latest.current.isEmpty()) return;
       if (latest.current.accept && !latest.current.accept(found)) return;
       const link = takeAutoLink(found);

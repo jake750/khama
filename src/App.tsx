@@ -254,6 +254,15 @@ function withHistory(request: DownloadRequest, base: { title: string; meta: stri
   return { ...request, history: { title: base.title, meta: base.meta, thumbnail: base.thumbnail ?? null } };
 }
 
+/** نقرة مزدوجة على زر تصدير كانت تبدأ كل المقاطع مرتين: الطلب نفسه خلال ثانية ونصف يُتجاهل */
+function firstClick(recent: Map<string, number>, key: string): boolean {
+  const now = Date.now();
+  const at = recent.get(key);
+  if (at !== undefined && now - at < 1500) return false;
+  recent.set(key, now);
+  return true;
+}
+
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   // فشل قراءة الإعدادات عند الفتح: نعرض السبب بدل شاشة فارغة
@@ -440,6 +449,8 @@ export default function App() {
 
   /** ما يُفعل بملف تنزيل حين يكتمل (رقم التنزيل ← الدالة) */
   // الخطوة التالية بعد اكتمال عملية، برقم العملية التي اكتملت (قد يكون رقم «إعادة المحاولة» لا الأول)
+  /** طلبات بدأت للتو (تصدير، تقسيم، حذف الفراغات): انظر firstClick */
+  const recentStarts = useRef(new Map<string, number>());
   const afterDownload = useRef(new Map<number, (file: string, id: number) => void>());
 
   // نستمع لأحداث التقدّم القادمة من Rust.
@@ -482,11 +493,12 @@ export default function App() {
         onFinished(job, u);
       }
       // تصدير من تحليل رابط: ينتظر تنزيل المدى المطلوب، ثم يقص الملف المنزَّل
-      // بعد فشل تبقى الخطوة التالية محفوظة: «إعادة المحاولة» تنقلها إلى الرقم الجديد (القص والترجمة والتسمية)
+      // بعد فشل أو إلغاء تبقى الخطوة التالية محفوظة: «إعادة المحاولة» تنقلها إلى الرقم الجديد (القص والترجمة
+      // والتسمية). كانت تُحذف عند الإلغاء، فإعادة مهمة ملغاة تنزّل المدى الخام فقط
       const then = afterDownload.current.get(u.id);
-      if (then && (u.state === "done" || u.state === "canceled")) {
+      if (then && u.state === "done") {
         afterDownload.current.delete(u.id);
-        if (u.state === "done" && u.file) then(u.file, u.id);
+        if (u.file) then(u.file, u.id);
       }
       // البطاقة تُضاف قبل أن يبدأ Rust (newJobId)، فلا تحديث يسبقها (T-18)
       pending.push(u);
@@ -986,7 +998,8 @@ export default function App() {
       const p = presetById(hit.preset);
       addJob(hit.id, {
         type: "convert",
-        convert: { inputs: [hit.path], preset: hit.preset, options: defaultOptions() },
+        // مجلد الناتج مع البطاقة: إعادة المحاولة تكتب في _khama بجانب الملف كالمرة الأولى
+        convert: { inputs: [hit.path], preset: hit.preset, options: { ...defaultOptions(), outDir: hit.outDir ?? null } },
         title: baseName(hit.path),
         // اللغة من المرجع: تغييرها لا يعيد الاشتراك فيضيع ملف وصل بين الإلغاء والاشتراك (FE22)
         meta: p?.name[settingsRef.current?.language ?? "en"] ?? hit.preset,
@@ -1019,7 +1032,10 @@ export default function App() {
         setTab(order[Number(digit) - 1]);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         // Ctrl+Enter يبدأ التنزيل أو التحويل من أي مكان في الشاشة (R2-58)
-        const btn = document.querySelector<HTMLButtonElement>("main [data-primary]:not(:disabled)");
+        // اللوحة المغادرة تبقى في الصفحة لحظة (inert) وقبل الجديدة: زرها كان يُضغط بعد Ctrl+رقم مباشرة
+        const btn = [...document.querySelectorAll<HTMLButtonElement>("main [data-primary]:not(:disabled)")].find(
+          (b) => !b.closest("[inert]"),
+        );
         if (btn) {
           e.preventDefault();
           btn.click();
@@ -1269,7 +1285,7 @@ ${navigator.userAgent}`).catch(() => {})
 
   /** من نتائج الكشف: نقاط القطع = بداية المشهد، أو منتصف الفراغ الأسود/الصامت */
   const split = (j: Job) => {
-    if (!j.convert || !j.markers?.length) return;
+    if (!j.convert || !j.markers?.length || !firstClick(recentStarts.current, `split:${j.id}`)) return;
     const input = j.convert.inputs[0];
     // نعيد الترميز حتى يكون القطع دقيقًا بالإطار، لا عند أقرب إطار مفتاحي.
     // بنفس عائلة المصدر: ProRes يبقى ProRes وDNxHR يبقى DNxHR، لا H.264 بصمت (U-39)،
@@ -1311,7 +1327,7 @@ ${navigator.userAgent}`).catch(() => {})
   const removeFound = (j: Job) => {
     if (!j.convert) return;
     const cut = removalCuts(j);
-    if (!cut.length) return;
+    if (!cut.length || !firstClick(recentStarts.current, `remove:${j.id}`)) return;
     const input = j.convert.inputs[0];
     const preset = sameFamily(input);
     const label = j.convert.preset === "detect_silence" ? t.removeSilence : t.removeBlack;
@@ -1338,7 +1354,7 @@ ${navigator.userAgent}`).catch(() => {})
    * بجانب كل ناتج ترجمته بتوقيت يبدأ من صفره، ويُعاد حسابه بعد حذف الصمت.
    */
   const exportTopics = (j: Job, picked: Range[], o: ExportOptions) => {
-    if (!j.convert || !picked.length) return;
+    if (!j.convert || !picked.length || !firstClick(recentStarts.current, `export:${j.id}:${JSON.stringify([picked, o])}`)) return;
     // فيديو واحد أو تايم لاين: المقاطع المتداخلة مقطع واحد (ملف لكل مقطع يبقى كما اختير)
     const sections = o.join || o.as === "timeline" ? mergeRanges(picked) : picked;
     const input = j.convert.inputs[0];
@@ -1620,6 +1636,8 @@ ${navigator.userAgent}`).catch(() => {})
 
   // متوسط تقدّم العمليات الجارية، للخط الرفيع تحت الشريط العلوي
   const running = jobs.filter(isActive);
+  /** مجدولة تنتظر وقتها: الإغلاق يسأل عنها أيضًا (تحدث فقط وخامة مفتوحة) */
+  const scheduledN = jobs.filter((j) => j.state === "scheduled").length;
   const overall = running.length ? running.reduce((sum, j) => sum + (overallPercent(j) ?? 0), 0) / running.length : null;
 
   return (
@@ -1972,7 +1990,7 @@ ${navigator.userAgent}`).catch(() => {})
 
         <Presence show={closeAsk}>
           <Dialog
-            title={t.closeAskTitle}
+            title={running.length === 0 && scheduledN > 0 ? t.closeAskScheduledTitle : t.closeAskTitle}
             onClose={() => setCloseAsk(false)}
             actions={
               <>
@@ -1994,7 +2012,9 @@ ${navigator.userAgent}`).catch(() => {})
               </>
             }
           >
-            <p className="muted">{t.closeAskBody(running.length)}</p>
+            <p className="muted">
+              {running.length === 0 && scheduledN > 0 ? t.closeAskScheduled(scheduledN) : t.closeAskBody(running.length)}
+            </p>
           </Dialog>
         </Presence>
 

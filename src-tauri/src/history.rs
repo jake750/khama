@@ -176,9 +176,13 @@ fn scheduled_path(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(path(app)?.with_file_name("scheduled.json"))
 }
 
+/// تنزيلات مجدولة تنتظر وقتها (تعيش في الواجهة): إغلاق النافذة يسأل بدل أن يخرج فلا يحدث شيء ليلًا
+pub static HAS_SCHEDULED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[tauri::command]
 pub fn get_scheduled(app: AppHandle) -> Result<serde_json::Value, AppError> {
     let list: serde_json::Value = crate::persist::read_json(&scheduled_path(&app)?).or_default_logged("scheduled.json");
+    HAS_SCHEDULED.store(list.as_array().is_some_and(|a| !a.is_empty()), std::sync::atomic::Ordering::Relaxed);
     Ok(if list.is_array() {
         list
     } else {
@@ -188,6 +192,10 @@ pub fn get_scheduled(app: AppHandle) -> Result<serde_json::Value, AppError> {
 
 #[tauri::command]
 pub fn save_scheduled(app: AppHandle, items: serde_json::Value) -> Result<(), AppError> {
+    HAS_SCHEDULED.store(
+        items.as_array().is_some_and(|a| !a.is_empty()),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let json = serde_json::to_string(&items).expect("scheduled serialize");
     crate::persist::write_atomic(&scheduled_path(&app)?, json.as_bytes())?;
     Ok(())

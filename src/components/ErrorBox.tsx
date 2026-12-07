@@ -1,5 +1,6 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getVersion } from "@tauri-apps/api/app";
+import { homeDir } from "@tauri-apps/api/path";
 import { platform, version as osVersion } from "@tauri-apps/plugin-os";
 import { useState } from "react";
 import type { AppError } from "../api";
@@ -28,6 +29,14 @@ export function suggestedFix(e: AppError): ErrorFix | null {
  * رسالة خطأ مفهومة، وتحتها (مطويّة) التفاصيل التقنية الأصلية.
  * inline = سطر خفيف تحت الحقل بدل صندوق أحمر كبير.
  */
+/** التفاصيل تُلصق غالبًا في تقرير علني: مجلد المستخدم «~» (فيه اسمه)، ولا معاملات الروابط (توقيع، resourcekey) */
+export function scrub(detail: string, home: string): string {
+  let out = detail;
+  const h = home.replace(/[\\/]+$/, "");
+  if (h.length > 3) for (const v of [h, h.replace(/\\/g, "/")]) out = out.split(v).join("~");
+  return out.replace(/(https?:\/\/[^\s?#]+)\?[^\s]*/g, "$1?…");
+}
+
 export function ErrorBox(props: {
   error: AppError;
   compact?: boolean;
@@ -67,7 +76,7 @@ export function ErrorBox(props: {
         return navigator.userAgent;
       }
     })();
-    writeText(`Khama ${version} (${os})\nerror: ${error.code}\n${error.detail ?? ""}`)
+    writeText(`Khama ${version} (${os})\nerror: ${error.code}\n${scrub(error.detail ?? "", await homeDir().catch(() => ""))}`)
       .then(() => {
         setCopied(true);
         // «نُسخ» يعود زرًا بعد ثانيتين فيمكن النسخ مجددًا (R2-56)

@@ -333,6 +333,8 @@ const SubTrack = memo(function SubTrack(p: {
  */
 /** حقول الكتابة: فيها تبقى الحروف والمسافة والأسهم للكتابة. مربعات الاختيار ليست منها (المسافة فيها للتشغيل) */
 const TYPING = "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable='true']";
+/** نافذة أخرى مفتوحة (فوق الاستوديو أو داخله): الاستوديو نفسه نافذة، فكل ما سواه يعني أن المفاتيح ليست له */
+const modalAbove = () => [...document.querySelectorAll('[aria-modal="true"]')].some((m) => !m.classList.contains("studio"));
 
 export function ReelsStudio(props: StudioProps) {
   const { t } = useI18n();
@@ -567,7 +569,11 @@ export function ReelsStudio(props: StudioProps) {
     props.onEdge(sel.key, sel.base, edge, at);
     // الصورة عند الحد الذي يتحرك: يُرى أين يبدأ المقطع أو ينتهي
     const el = media.current;
-    if (el && el.readyState >= 1 && el.paused) el.currentTime = at;
+    // ورأس التشغيل معها: كان يبقى عند النقطة القديمة، فـI بعد السحب يعيد الحد إليها
+    if (el && el.readyState >= 1 && el.paused) {
+      el.currentTime = at;
+      setNow(at);
+    }
   };
   const edgeDown = (e: RPointerEvent<HTMLSpanElement>) => {
     e.stopPropagation();
@@ -594,10 +600,15 @@ export function ReelsStudio(props: StudioProps) {
 
   // ===== لوحة المفاتيح =====
   const onKey = (e: KeyboardEvent) => {
+    // نافذة فوق الاستوديو (سؤال الإغلاق مثلًا): مفاتيحها لها، لا تشغيل ولا تعديل للمقطع خلفها
+    if (modalAbove()) return;
     // Esc في حقل سطر يلغي مسودته (preventDefault هناك) ولا يغلق الاستوديو
     // وEsc مع وقفة مختارة يلغي اختيارها أولًا
     if (e.key === "Escape") {
       if (e.defaultPrevented) return;
+      // وفي حقل كتابة (اسم المقطع): يخرج من الحقل، وEsc ثانية تغلق
+      const field = (e.target as HTMLElement | null)?.closest?.(TYPING);
+      if (field instanceof HTMLElement) return field.blur();
       if (keys.current?.open) {
         keys.current.open = false;
         return keys.current.querySelector("summary")?.focus();
@@ -821,7 +832,7 @@ export function ReelsStudio(props: StudioProps) {
     // ومربعات الاختيار مثل الأزرار: المسافة تشغّل ولا تُلغي «ضمن التصدير» أو «أبقِ» بصمت
     const up = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.code === "Space" && !el?.closest?.(TYPING)) e.preventDefault();
+      if (e.code === "Space" && !el?.closest?.(TYPING) && !modalAbove()) e.preventDefault();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);

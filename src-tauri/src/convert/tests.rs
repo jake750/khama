@@ -146,12 +146,102 @@ fn cut_ranges_merge_and_offset() {
         ..Default::default()
     };
     assert_eq!(cut_ranges(&o), vec![(2.0, 3.0), (5.0, 7.0), (19.0, 20.0)]);
+    // بلا صورة: الحدود كما هي، والصوت نصف مفتوح من بداية القص
+    let c = snapped_cuts(&o, None);
     assert_eq!(
-        cut_expr(&o, false).unwrap(),
-        "not(between(t,0.000,1.000)+between(t,3.000,5.000)+between(t,17.000,18.000))"
+        audio_cut_expr(&c, 2.0).unwrap(),
+        "not(gte(t,0.0000)*lt(t,1.0000)+gte(t,3.0000)*lt(t,5.0000)+gte(t,17.0000)*lt(t,18.0000))"
     );
-    assert!(cut_expr(&o, true).unwrap().starts_with("not(between(t,2.000,3.000)"));
-    assert!(cut_expr(&ConvertOptions::default(), false).is_none());
+    assert!(audio_cut_expr(&snapped_cuts(&ConvertOptions::default(), None), 0.0).is_none());
+}
+
+#[test]
+fn cuts_snap_to_frames_so_sound_and_picture_drop_the_same() {
+    let o = ConvertOptions {
+        cut: vec![[3.0, 5.0], [1.479, 2.201]],
+        ..Default::default()
+    };
+    let c = snapped_cuts(&o, Some((25.0, 0.0)));
+    assert_eq!(c, vec![(1.48, 2.2), (3.0, 5.0)]);
+    // الحد قبل الإطار بنصف إطار: [3,5] يُسقط 50 إطارًا (2.00 ث) لا 51
+    assert_eq!(
+        video_cut_expr(&c, Some(25.0), 0.0).unwrap(),
+        "not(between(t,1.4600,2.1800)+between(t,2.9800,4.9800))"
+    );
+    let p = preset("edit_h264").unwrap();
+    let s = joined(&build_plan(&p, &o, &[video(1920, 1080)], &[], Path::new("o.mp4"), None).unwrap());
+    assert!(
+        s.contains("fps=30:start_time=0.000,select='not(between(t,1.4500,2.1833)+between(t,2.9833,4.9833))'"),
+        "{s}"
+    );
+    assert!(
+        s.contains("asetnsamples=n=256:p=0,aselect='not(gte(t,1.4667)*lt(t,2.2000)+gte(t,3.0000)*lt(t,5.0000))'"),
+        "{s}"
+    );
+}
+
+#[test]
+fn subtitles_trim_shifts_sound_and_picture_by_the_same_start() {
+    let p = preset("edit_h264").unwrap();
+    let o = ConvertOptions {
+        start: Some(0.3),
+        end: Some(8.0),
+        subtitles: Some("sub.srt".into()),
+        ..Default::default()
+    };
+    let s = joined(&build_plan(&p, &o, &[video(1920, 1080)], &[], Path::new("o.mp4"), None).unwrap());
+    // 0.3 على شبكة 30 إطارًا = 0.3 بالضبط: الطرح نفسه للاثنين، لا أول إطار وأول عينة كلٌّ على حدة
+    assert!(s.contains("setpts=PTS-0.3000/TB,fps=30:start_time=0"), "{s}");
+    assert!(s.contains("asetpts=PTS-0.3000/TB,aresample=async=1:first_pts=0"), "{s}");
+    assert!(!s.contains("STARTPTS"), "{s}");
+    assert!(s.contains(" -t 7.701 "), "{s}");
+}
+
+#[test]
+fn speed_drops_frames_inside_the_graph() {
+    let p = preset("edit_h264").unwrap();
+    let o = ConvertOptions {
+        speed: Some(1.5),
+        ..Default::default()
+    };
+    let s = joined(&build_plan(&p, &o, &[video(1920, 1080)], &[], Path::new("o.mp4"), None).unwrap());
+    assert!(s.contains("setpts=PTS/1.5000,fps=30"), "{s}");
+}
+
+#[test]
+fn vertical_crops_to_nine_sixteen_and_ts_seeks_early() {
+    let p = preset("vertical").unwrap();
+    let s = joined(&build_plan(&p, &ConvertOptions::default(), &[video(1920, 1080)], &[], Path::new("o.mp4"), None).unwrap());
+    assert!(s.contains("crop="), "{s}");
+    let chosen = ConvertOptions {
+        aspect: Some("1:1".into()),
+        ..Default::default()
+    };
+    assert!(preset_defaults(&p, &chosen).is_none());
+
+    // TS: البحث قبل البداية بـ 15 ث، والزيادة تُحذف بدقة الإطار
+    let o = ConvertOptions {
+        start: Some(30.0),
+        end: Some(40.0),
+        ..Default::default()
+    };
+    let lead = seek_lead(&o, "C:/v/phone.MTS").unwrap();
+    assert_eq!((lead.start, lead.cut.clone()), (Some(15.0), vec![[15.0, 30.0]]));
+    assert!(seek_lead(&o, "C:/v/phone.mp4").is_none());
+    let early = ConvertOptions {
+        start: Some(2.0),
+        ..o.clone()
+    };
+    assert_eq!(seek_lead(&early, "a.ts").unwrap().start, None);
+    let ts = MediaInfo {
+        path: "in.ts".into(),
+        ..video(1920, 1080)
+    };
+    let plan = build_plan(&preset("edit_h264").unwrap(), &o, &[ts], &[], Path::new("o.mp4"), None).unwrap();
+    let s = joined(&plan);
+    assert!(s.contains("-ss 15.000 -to 40.000 -i in.ts"), "{s}");
+    assert!(s.contains("between(t,-0.0167,14.9833)"), "{s}");
+    assert_eq!(plan.duration, 10.0);
 }
 
 #[test]
@@ -995,7 +1085,7 @@ fn clean_voice_replaces_audio_and_keeps_cut_times() {
     let s = joined(&build_plan(&p, &voiced, &src, &[], Path::new("o.mp4"), None).unwrap());
     assert!(s.contains("-ss 100.000 -to 130.000 -i in.mp4 -i stem.wav"), "{s}");
     assert!(
-        s.contains("[1:a:0]aresample=async=1:first_pts=0,aselect='not(between(t,10.000,12.000))'"),
+        s.contains("[1:a:0]aresample=async=1:first_pts=0,asetnsamples=n=256:p=0,aselect='not(gte(t,10.0000)*lt(t,12.0000))'"),
         "{s}"
     );
     assert!(s.contains("-map [aout]") && s.contains("-shortest"), "{s}");
