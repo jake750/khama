@@ -7,6 +7,17 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.67",
+    en: [
+      "The studio marks subtitle lines that go by faster than 20 characters per second, too fast for most viewers to read, and counts them above the list.",
+      "A long clip name no longer pushes the studio's side panel sideways.",
+    ],
+    ar: [
+      "الاستوديو يعلّم أسطر الترجمة التي تمر أسرع من 20 حرفًا في الثانية، وهي أسرع من قدرة أغلب المشاهدين على القراءة، ويعدّها فوق القائمة.",
+      "اسم المقطع الطويل لم يعد يزيح اللوحة الجانبية في الاستوديو.",
+    ],
+  },
+  {
     version: "0.3.66",
     en: [
       "Removing silences or parts of a video stays in sync however many cuts there are (each cut used to shift the sound a little).",
