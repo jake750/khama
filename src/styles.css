@@ -5411,8 +5411,10 @@ body.studio-open {
   justify-content: space-between;
   gap: var(--s-2);
 }
+/* minmax(0, 1fr): an auto column grows to the longest name, and the panel scrolls sideways */
 .st-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;
@@ -5833,6 +5835,18 @@ body.studio-open {
 .st-line-time:disabled {
   cursor: default;
   opacity: 0.5;
+}
+.st-cps {
+  grid-column: 2;
+  justify-self: start;
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--text);
+  font-size: var(--fs-meta);
+}
+.st-cps-sum {
+  color: var(--warn);
 }
 .input.st-line-text {
   max-width: none;

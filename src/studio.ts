@@ -241,6 +241,22 @@ export function editableWords(cues: Cue[] | undefined, words: Word[] | undefined
 export const lineText = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
 
 /**
+ * حد سرعة القراءة بالحروف في الثانية: 20 أعلى سرعة جرّبها Szarkowska وGerber-Morón (2018) وتابعها
+ * أغلب المشاهدين في تجربة تتبّع العين. فوقها يُنبَّه السطر ولا يُغيَّر.
+ */
+export const FAST_CPS = 20;
+
+/**
+ * سرعة قراءة السطر: الحروف مع المسافات (كما في أدلة الترجمة)، بلا تشكيل ولا تطويل لأنها لا تُقرأ حرفًا،
+ * على مدة ظهوره. سطر بلا مدة يُعدّ سريعًا جدًا.
+ */
+export function readingSpeed(c: Cue): number {
+  const chars = lineText(c.text).replace(/[ً-ٰٟـ]/g, "").length;
+  const secs = c.end - c.start;
+  return secs > 0 ? chars / secs : chars ? Infinity : 0;
+}
+
+/**
  * يضع نص سطر عدّله المستخدم مكان كلماته، فيبقى التعديل حين تتغيّر حدود الأسطر (عدد الكلمات أو المدة)
  * ويصل إلى ملف SRT. كلمات السطر: أقرب سلسلة كلمات نصها نص السطر القديم `old` وتتقاطع مع مداه [start, end]
  * على خط المصدر، وإلا ما يقع منتصفه في المدى (بعد تصحيح الكلمات بالصمت كما في التصدير). بعدد الكلمات

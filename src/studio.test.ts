@@ -6,6 +6,8 @@ import {
   cueAt,
   editLine,
   editableWords,
+  FAST_CPS,
+  readingSpeed,
   fittingKeys,
   lineSpans,
   movePauseEdge,
@@ -263,5 +265,20 @@ describe("editing one pause", () => {
         ],
       ),
     ).toEqual([1, 2]);
+  });
+});
+
+describe("readingSpeed", () => {
+  it("counts letters and spaces over the line's time", () => {
+    expect(readingSpeed({ start: 1, end: 2, text: "hello  world" })).toBe(11);
+  });
+  it("ignores tashkeel and tatweel, which are not read as letters", () => {
+    expect(readingSpeed({ start: 0, end: 1, text: "كَتَبَ" })).toBe(readingSpeed({ start: 0, end: 1, text: "كتب" }));
+    expect(readingSpeed({ start: 0, end: 1, text: "كـتـب" })).toBe(3);
+  });
+  it("treats a line with no time as too fast, and an empty one as zero", () => {
+    expect(readingSpeed({ start: 2, end: 2, text: "a" })).toBe(Infinity);
+    expect(readingSpeed({ start: 2, end: 2, text: "" })).toBe(0);
+    expect(readingSpeed({ start: 0, end: 1, text: "x".repeat(21) })).toBeGreaterThan(FAST_CPS);
   });
 });

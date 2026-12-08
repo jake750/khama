@@ -968,6 +968,10 @@ const en = {
     "Edit a line and press Enter (Esc cancels). The change goes into the SRT, and the words are spread over lines by the words-per-line limit. Double-click a line on the timeline to edit it.",
   studioLinePlay: "Play the line",
   studioLineLabel: (n: number) => `Line ${n}`,
+  studioCps: "chars/s",
+  studioFastLines: (n: number) => (n === 1 ? "1 line too fast to read" : `${n} lines too fast to read`),
+  studioFastHint: (max: number) =>
+    `Shown above ${max} characters per second, the fastest speed most viewers could follow in eye-tracking studies. Join it with the next line, shorten the text, or allow more words per line.`,
   studioLineEditHint: "Double-click to edit the text",
   studioTextUndoHint: "Undo the last change (Ctrl+Z)",
   studioTextReset: "Restore original text",
@@ -2062,6 +2066,15 @@ const ar: Dict = {
     "عدّل أي سطر واضغط Enter (وEsc يلغي). التعديل يدخل ملف SRT، وتتوزّع الكلمات على الأسطر بحد كلمات السطر. انقر مرتين على سطر في التايم لاين لتعدّله.",
   studioLinePlay: "شغّل السطر",
   studioLineLabel: (n: number) => `السطر ${n}`,
+  studioCps: "حرف/ث",
+  studioFastLines: (n: number) =>
+    n === 1
+      ? "سطر أسرع من القراءة"
+      : n === 2
+        ? "سطران أسرع من القراءة"
+        : `${arCount(n, { one: "سطر", two: "سطران", few: "# أسطر", many: "# سطرًا", other: "# سطر" })} أسرع من القراءة`,
+  studioFastHint: (max: number) =>
+    `يظهر فوق ${max} حرفًا في الثانية، أعلى سرعة تابعها أغلب المشاهدين في دراسات تتبّع العين. ادمجه مع السطر التالي، أو اختصر نصه، أو زِد كلمات السطر.`,
   studioLineEditHint: "انقر مرتين لتعديل النص",
   studioTextUndoHint: "يلغي آخر تعديل (Ctrl+Z)",
   studioTextReset: "أرجع النص الأصلي",

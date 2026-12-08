@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { formatTimecode } from "../format";
 import { useI18n } from "../i18n";
 import type { Cue, Range } from "../reels";
-import { lineText } from "../studio";
+import { FAST_CPS, lineText, readingSpeed } from "../studio";
 import { Icon } from "./Icon";
 
 /**
@@ -26,6 +26,8 @@ export const StudioLines = memo(function StudioLines(p: {
 }) {
   const { t } = useI18n();
   const list = useRef<HTMLOListElement>(null);
+  const cps = p.lines.map(readingSpeed);
+  const fast = cps.filter((v) => v > FAST_CPS).length;
   useEffect(() => {
     if (!p.focus) return;
     const el = list.current?.querySelectorAll<HTMLTextAreaElement>("textarea")[p.focus.i];
@@ -36,7 +38,15 @@ export const StudioLines = memo(function StudioLines(p: {
   return (
     <div className="st-lines">
       <div className="st-list-head">
-        <span className="faint">{t.studioLines(p.lines.length)}</span>
+        <span className="faint">
+          {t.studioLines(p.lines.length)}
+          {fast > 0 && (
+            <span className="st-cps-sum" title={t.studioFastHint(FAST_CPS)}>
+              {" · "}
+              {t.studioFastLines(fast)}
+            </span>
+          )}
+        </span>
         <div className="st-lines-actions">
           <button type="button" className="btn btn-sm btn-ghost" disabled={!p.canUndo} onClick={p.onUndo} title={t.studioTextUndoHint}>
             <Icon name="rotateCcw" size={14} /> {t.undo}
@@ -66,6 +76,11 @@ export const StudioLines = memo(function StudioLines(p: {
             </button>
             {/* سطر بلا مدى في الكلمات لا يُحفظ تعديله: للقراءة فقط بدل نص يُكتب ثم يعود كما كان بصمت */}
             <LineField text={c.text} label={t.studioLineLabel(i + 1)} readOnly={!p.spans[i]} onCommit={(v) => p.onEdit(i, v, c.text)} />
+            {cps[i] > FAST_CPS && (
+              <span className="st-cps" title={t.studioFastHint(FAST_CPS)}>
+                <span className="ltr-num">{Number.isFinite(cps[i]) ? Math.round(cps[i]) : "∞"}</span> {t.studioCps}
+              </span>
+            )}
           </li>
         ))}
       </ol>
