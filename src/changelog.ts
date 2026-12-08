@@ -7,6 +7,11 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.68",
+    en: ["Topic titles in the Reels list and in the studio show in full instead of stopping after a word or two."],
+    ar: ["عناوين المواضيع في قائمة الريلز وفي الاستوديو تظهر كاملة بدل أن تتوقف بعد كلمة أو اثنتين."],
+  },
+  {
     version: "0.3.67",
     en: [
       "The studio marks subtitle lines that go by faster than 20 characters per second, too fast for most viewers to read, and counts them above the list.",

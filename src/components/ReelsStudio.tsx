@@ -985,7 +985,7 @@ export function ReelsStudio(props: StudioProps) {
                 {sel.part != null && <span className="chip">{t.topicPart(sel.part + 1)}</span>}
               </div>
               <input
-                className="input"
+                className="input topic-title-input"
                 dir="auto"
                 value={props.titleOf(sel.topic)}
                 placeholder={t.markerTopic(sel.topic + 1)}
