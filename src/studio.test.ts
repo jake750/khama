@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { TopicRow } from "./components/JobCard";
-import { exportCues, timeline, type Cue, type TopicPlan, type Word } from "./reels";
+import { exportCues, keptLengthOf, timeline, type Cue, type TopicPlan, type Word } from "./reels";
+import { adjusted, edgeAt } from "./topics";
 import {
   clipStats,
   cueAt,
   editLine,
+  clipLines,
   editableWords,
+  edgeOrder,
   FAST_CPS,
+  pauseTooShort,
   readingSpeed,
   fittingKeys,
   lineSpans,
@@ -104,7 +108,7 @@ describe("ruler and zoom", () => {
     expect(rulerStep(1)).toBe(120);
     expect(rulerStep(10)).toBe(10);
     expect(rulerStep(100)).toBe(1);
-    expect(rulerStep(0.01)).toBe(3600);
+    expect(rulerStep(0.01)).toBe(14400); // 4 ساعات: بخطوة ساعة كانت العلامات على 36 بكسل
   });
   it("lists the ticks in a window", () => {
     expect(rulerTicks(3, 21, 5)).toEqual([5, 10, 15, 20]);
@@ -280,5 +284,129 @@ describe("readingSpeed", () => {
     expect(readingSpeed({ start: 2, end: 2, text: "a" })).toBe(Infinity);
     expect(readingSpeed({ start: 2, end: 2, text: "" })).toBe(0);
     expect(readingSpeed({ start: 0, end: 1, text: "x".repeat(21) })).toBeGreaterThan(FAST_CPS);
+  });
+});
+
+describe("pause edits that no longer fit their pause", () => {
+  const pads: [number, number] = [0.15, 0.15];
+  it("clamps a saved cut on both ends, as the export does", () => {
+    // الوقفة قصرت إلى 10–11: القص المحفوظ 10.5–11.8 يصير 10.5–11، وقص بعدها كله لا يحذف شيئًا
+    expect(pauseState([10, 11], { "10.000": [10.5, 11.8] }, pads)).toMatchObject({ kind: "custom", cut: [10.5, 11] });
+    const gone = pauseState([10, 11], { "10.000": [11.5, 12] }, pads);
+    expect(gone).toMatchObject({ kind: "kept", cut: null, removed: 0 });
+    expect(gone.removed).toBeGreaterThanOrEqual(0);
+  });
+  it("keeps a dragged edge inside the pause even when the cut is shorter than the minimum", () => {
+    const [a] = movePauseEdge([10, 12], [10, 10.03], 0, 9);
+    expect(a).toBeGreaterThanOrEqual(10);
+    const [, b] = movePauseEdge([10, 12], [11.98, 12], 1, 13);
+    expect(b).toBeLessThanOrEqual(12);
+  });
+  it("does not store Keep on a pause too short to lose anything", () => {
+    // 0.25 ث بهامشين 0.15: لا يُحذف منها شيء أصلًا
+    expect(withPause(null, [10, 10.25], null, pads)).toBeNull();
+    expect(pauseTooShort(pauseState([10, 10.25], null, pads))).toBe(true);
+    expect(pauseTooShort(pauseState([10, 12], null, pads))).toBe(false);
+  });
+});
+
+describe("reading speed of Quran text", () => {
+  it("does not count the small Quran marks or invisible direction marks", () => {
+    // رسم المصحف: «ٱلْكِتَٰبُ» بألف خنجرية تُسقط، وعلامتا الوقف وحدهما بين مسافتين
+    const plain = readingSpeed({ start: 0, end: 1, text: "ذلك ٱلكتب لا ريب فيه" });
+    expect(readingSpeed({ start: 0, end: 1, text: "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ" })).toBe(plain);
+    expect(plain).toBe(20);
+    expect(readingSpeed({ start: 0, end: 1, text: "\u200fسلام\u200c" })).toBe(4);
+  });
+  it("still counts Arabic digits", () => {
+    expect(readingSpeed({ start: 0, end: 1, text: "١٤٤٥" })).toBe(4);
+  });
+});
+
+describe("small parsing and layout cases", () => {
+  it("reads Persian digits in the words-per-line field", () => {
+    expect(parseLineWords("۴")).toBe(4);
+    expect(parseLineWords("۱۲")).toBe(12);
+  });
+  it("keeps ruler labels apart on a 10-hour stream in a narrow window", () => {
+    const pps = 200 / 36000;
+    expect(rulerStep(pps) * pps).toBeGreaterThanOrEqual(90);
+  });
+});
+
+describe("long lecture speed", () => {
+  // محاضرة 20 دقيقة مصطنعة: كلمة كل 0.3 ث تقريبًا، ووقفة بعد كل 6 كلمات، وجملة كل 12 كلمة
+  const words: Word[] = [];
+  const silences: [number, number][] = [];
+  const cues: Cue[] = [];
+  let t = 0;
+  let sentence: Word[] = [];
+  while (t < 1200) {
+    const d = 0.2 + ((words.length * 7919) % 30) / 100;
+    const w: Word = { w: `w${words.length % 97}`, start: t, end: t + d + 0.05 };
+    words.push(w);
+    sentence.push(w);
+    t += d;
+    if (words.length % 12 === 0) {
+      w.w += ".";
+      w.last = true;
+      cues.push({ start: sentence[0].start, end: w.end, text: sentence.map((x) => x.w).join(" ") });
+      sentence = [];
+    }
+    if (words.length % 6 === 0) {
+      silences.push([t, t + 0.7]);
+      t += 0.7;
+    }
+  }
+  const cuts = silences.map(([s, e]) => [s + 0.15, e - 0.15] as [number, number]);
+  it("builds a clip's lines from the words near it, with the same result", () => {
+    const ranges: [number, number][] = [
+      [0, 40],
+      [600.13, 659.9],
+      [1150, 1300],
+      [1250, 1300], // بعد آخر كلمة: لا أسطر، لا أسطر مقدّرة من الجمل
+    ];
+    for (const range of ranges)
+      for (const opt of [
+        { maxWords: 4, maxSecs: 0 },
+        { maxWords: null, maxSecs: null },
+      ])
+        for (const removed of [cuts, []]) {
+          expect(clipLines(cues, range, removed, opt, words, silences)).toEqual(exportCues(cues, [range], removed, opt, words, silences));
+          expect(clipLines(cues, range, removed, opt, [], silences)).toEqual(exportCues(cues, [range], removed, opt, [], silences));
+        }
+  }, 20_000);
+  it("gives the same clip stats with the file's kept-length index", () => {
+    const kept = keptLengthOf(cuts);
+    for (const range of [
+      [0, 40],
+      [634.5, 700],
+      [1190, 1200],
+    ] as [number, number][]) {
+      const a = clipStats(range, silences, cuts);
+      const b = clipStats(range, silences, cuts, kept);
+      expect(b.after).toBeCloseTo(a.after, 6);
+      expect(b.removed).toBeCloseTo(a.removed, 6);
+    }
+  });
+});
+
+describe("undoing an edge move", () => {
+  // كما يفعل TopicPanel: الفرق عن المدى المقترح، وكل وضع لحد عبر edgeAt
+  const base: [number, number] = [100, 160];
+  const restore = (d: [number, number], want: [number, number]) => {
+    const cur = adjusted(base, d);
+    for (const edge of edgeOrder(cur, want)) d = edgeAt(base, d, edge, want[edge]);
+    return adjusted(base, d);
+  };
+  it("puts both edges back even when the clip moved past its old place", () => {
+    const later = edgeAt(base, edgeAt(base, undefined, 1, 400), 0, 380); // 380–400
+    const back = restore(later, [100, 160]);
+    expect(back[0]).toBeCloseTo(100, 9);
+    expect(back[1]).toBeCloseTo(160, 9);
+    const earlier = edgeAt(base, edgeAt(base, undefined, 0, 10), 1, 20); // 10–20
+    const fwd = restore(earlier, [300, 330]);
+    expect(fwd[0]).toBeCloseTo(300, 9);
+    expect(fwd[1]).toBeCloseTo(330, 9);
   });
 });

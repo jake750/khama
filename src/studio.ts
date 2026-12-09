@@ -5,11 +5,13 @@ import type { TopicRow } from "./components/JobCard";
 import {
   AUTO_SECS,
   estimateWords,
+  exportCues,
   keptLength,
   silenceCuts,
   silenceKey,
   trimToSilences,
   type Cue,
+  type LineOptions,
   type Range,
   type SilenceEdits,
   type TopicKind,
@@ -69,16 +71,50 @@ export interface ClipStats {
   after: number;
 }
 
-export function clipStats([start, end]: Range, silences: Range[], cuts: Range[]): ClipStats {
+/**
+ * `kept` يحسب ما يبقى بعد الحذف: keptLengthOf(cuts) مرة للملف كله. بدونه تُنسخ الفترات وتُرتَّب في كل سؤال،
+ * وكان ذلك ~2 ms لكل مقطع في محاضرة ساعة، تتكرر لكل مقاطع القائمة مع كل حركة لحد مقطع
+ */
+export function clipStats(
+  [start, end]: Range,
+  silences: Range[],
+  cuts: Range[],
+  kept: (s: number, e: number) => number = (s, e) => keptLength(s, e, cuts),
+): ClipStats {
   const inside = silences.filter(([a, b]) => b > start && a < end);
   const silent = inside.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, end) - Math.max(a, start)), 0);
-  const after = keptLength(start, end, cuts);
+  const after = kept(start, end);
   const length = Math.max(0, end - start);
   return { start, end, length, pauses: inside.length, silent, removed: Math.max(0, length - after), after };
 }
 
-/** خطوة المسطرة: أصغر خطوة «مستديرة» تترك بين علامتين `minPx` بكسل على الأقل */
-const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+/** هامش ما يُؤخذ حول المقطع (ث): كلمة تبدأ قبله بقليل أو وقفة على حده تغيّر أول سطر فيه */
+const NEAR = 5;
+
+/**
+ * ما يقع قرب المدى من كلمات أو جمل أو وقفات (مرتبة أو لا): حساب أسطر مقطع واحد لا يحتاج غيره.
+ * exportCues على كلمات محاضرة ساعة كلها كان 10–40 ms مع كل حركة لحد المقطع، وعلى ما حوله ~1 ms، بالنتيجة نفسها
+ */
+export function nearRange<T extends { start: number; end: number }>(items: T[], [start, end]: Range, margin = NEAR): T[] {
+  return items.filter((x) => x.end > start - margin && x.start < end + margin);
+}
+export function silencesNear(silences: Range[], [start, end]: Range, margin = NEAR): Range[] {
+  return silences.filter(([s, e]) => e > start - margin && s < end + margin);
+}
+
+/**
+ * أسطر ترجمة مقطع واحد كما يصدّرها exportCues، من الكلمات والجمل والوقفات القريبة منه وحدها.
+ * بلا كلمة قربه وفي الملف كلمات: لا أسطر (كما في exportCues)، لا أسطر مقدّرة من الجمل
+ */
+export function clipLines(cues: Cue[], range: Range, cuts: Range[], opt: LineOptions, words: Word[] | undefined, silences: Range[]): Cue[] {
+  const near = words?.length ? nearRange(words, range) : words;
+  if (words?.length && !near?.length) return [];
+  return exportCues(nearRange(cues, range), [range], silencesNear(cuts, range), opt, near, silencesNear(silences, range));
+}
+
+/** خطوة المسطرة: أصغر خطوة «مستديرة» تترك بين علامتين `minPx` بكسل على الأقل.
+ * حتى 6 ساعات: بث من 10 ساعات في نافذة ضيقة كانت تتراكب أرقامه بخطوة ساعة */
+const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];
 export function rulerStep(pxPerSec: number, minPx = 90): number {
   return STEPS.find((s) => s * pxPerSec >= minPx) ?? STEPS[STEPS.length - 1];
 }
@@ -156,9 +192,13 @@ export function fittingKeys(plans: TopicPlan[]): Set<string> {
   return keys;
 }
 
-/** أقصى عدد كلمات في سطر الترجمة (يُكتب باليد): عدد صحيح من 1 إلى 30، وفارغ أو صفر = بلا حد */
+/**
+ * أقصى عدد كلمات في سطر الترجمة (يُكتب باليد): عدد صحيح من 1 إلى 30، وفارغ أو صفر = بلا حد.
+ * الأرقام العربية (٠–٩) والفارسية (۰–۹، من لوحة المفاتيح الفارسية والأردية) تُقرأ كالغربية
+ */
 export function parseLineWords(text: string): number | null {
-  const n = Math.round(Number(text.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))));
+  const western = text.replace(/[٠-٩۰-۹]/g, (d) => String((d.charCodeAt(0) - (d >= "۰" ? 0x06f0 : 0x0660)) % 10));
+  const n = Math.round(Number(western));
   return Number.isFinite(n) && n > 0 ? Math.min(30, n) : null;
 }
 
@@ -182,15 +222,28 @@ export interface PauseState {
   removed: number;
 }
 
+/**
+ * القص داخل الوقفة كما يقصّه التصدير (editedCuts): الطرفان داخلها، وما لا يزيد على 0.01 ث لا يُحذف.
+ * كان الطرف الأول يُحدّ من جهة واحدة، فقص محفوظ لوقفة قصرت (حد صمت آخر) يظهر بطول سالب ومقبضين خارجها
+ */
+function cutInside(raw: Range | null | undefined, [s, e]: Range): Range | null {
+  if (!raw) return null;
+  const a = Math.min(Math.max(raw[0], s), e);
+  const b = Math.min(Math.max(raw[1], s), e);
+  return b - a > 0.01 ? [a, b] : null;
+}
+
 export function pauseState(sil: Range, edits: SilenceEdits | null | undefined, [after, before]: [number, number]): PauseState {
   const key = silenceKey(sil);
   const auto = silenceCuts([sil], after, 0, Infinity, before)[0] ?? null;
   const edited = !!edits && key in edits;
-  const raw = edited ? edits![key] : auto;
-  const cut = raw ? ([Math.max(raw[0], sil[0]), Math.min(raw[1], sil[1])] as Range) : null;
+  const cut = cutInside(edited ? edits![key] : auto, sil);
   const kind = !edited ? "auto" : cut ? "custom" : "kept";
-  return { key, sil, cut, auto, kind, removed: cut ? Math.max(0, cut[1] - cut[0]) : 0 };
+  return { key, sil, cut, auto, kind, removed: cut ? cut[1] - cut[0] : 0 };
 }
+
+/** وقفة أقصر من الهامشين: لا يُحذف منها شيء أصلًا، فـ«أبقِها» لا تغيّر فيها شيئًا */
+export const pauseTooShort = (p: PauseState) => !p.auto && p.kind !== "custom";
 
 /** ثوانٍ بكسر واحد للعرض («1.6 ث») */
 export const tenths = (v: number) => Math.round(v * 10) / 10;
@@ -207,8 +260,10 @@ const MIN_PAUSE_CUT = 0.05;
 
 /** يحرّك حد ما يُحذف من وقفة (0 البداية، 1 النهاية) إلى t، داخل الوقفة وبطول أدنى */
 export function movePauseEdge(sil: Range, cut: Range, edge: 0 | 1, t: number): Range {
-  if (edge === 0) return [Math.min(Math.max(t, sil[0]), cut[1] - MIN_PAUSE_CUT), cut[1]];
-  return [cut[0], Math.max(Math.min(t, sil[1]), cut[0] + MIN_PAUSE_CUT)];
+  // والحد لا يخرج من الوقفة ولو كان القص أقصر من الحد الأدنى (قص محفوظ لوقفة قصرت)
+  const inside = (v: number) => Math.min(Math.max(v, sil[0]), sil[1]);
+  if (edge === 0) return [inside(Math.min(Math.max(t, sil[0]), cut[1] - MIN_PAUSE_CUT)), cut[1]];
+  return [cut[0], inside(Math.max(Math.min(t, sil[1]), cut[0] + MIN_PAUSE_CUT))];
 }
 
 /**
@@ -224,7 +279,8 @@ export function withPause(
   const key = silenceKey(sil);
   const next: SilenceEdits = { ...edits };
   const auto = pauseState(sil, null, pads).auto;
-  const same = cut && auto && Math.abs(cut[0] - auto[0]) < 1e-3 && Math.abs(cut[1] - auto[1]) < 1e-3;
+  // «أبقِها» لوقفة لا يُحذف منها شيء بالهامشين ليست تعديلًا: كانت تُحفظ وتُظهر «أرجع كل الوقفات» بلا فرق
+  const same = cut === null ? !auto : !!cut && !!auto && Math.abs(cut[0] - auto[0]) < 1e-3 && Math.abs(cut[1] - auto[1]) < 1e-3;
   if (cut === undefined || same) delete next[key];
   else next[key] = cut;
   return Object.keys(next).length ? next : null;
@@ -246,12 +302,17 @@ export const lineText = (text: string) => text.split(/\s+/).filter(Boolean).join
  */
 export const FAST_CPS = 20;
 
+// التشكيل والتطويل (كما كان)، وعلامات المصحف الصغيرة فوق الحروف وتحتها (ۖ ۗ ۚ…، كلها Mn)،
+// وعلامات الاتجاه والوصل غير المرئية (Cf): لا تُقرأ حرفًا، وكانت ترفع سرعة سطر فيه آية مشكولة فوق الحد
+const UNREAD = /[\p{Mn}\p{Cf}\u0640]/gu;
+
 /**
- * سرعة قراءة السطر: الحروف مع المسافات (كما في أدلة الترجمة)، بلا تشكيل ولا تطويل لأنها لا تُقرأ حرفًا،
+ * سرعة قراءة السطر: الحروف مع المسافات (كما في أدلة الترجمة)، بلا تشكيل ولا تطويل ولا علامات المصحف لأنها لا تُقرأ حرفًا،
  * على مدة ظهوره. سطر بلا مدة يُعدّ سريعًا جدًا.
  */
 export function readingSpeed(c: Cue): number {
-  const chars = lineText(c.text).replace(/[ً-ٰٟـ]/g, "").length;
+  // قبل جمع المسافات: علامة وقف وحدها بين مسافتين (ۛ) لا تترك مسافة زائدة
+  const chars = lineText(c.text.replace(UNREAD, "")).length;
   const secs = c.end - c.start;
   return secs > 0 ? chars / secs : chars ? Infinity : 0;
 }
@@ -306,3 +367,15 @@ export function editLine(words: Word[], silences: Range[], [start, end]: Range, 
   }
   return [...words.slice(0, first), ...fresh, ...words.slice(last + 1)];
 }
+
+// ======================= التراجع والإعادة =======================
+
+/** أقصى عدد خطوات في «تراجع» (ولكل خطوة نص نسخة من قائمة الكلمات): الأقدم يسقط أولًا */
+export const UNDO_MAX = 200;
+
+/**
+ * أي حد يوضع أولًا لإرجاع مقطع من `cur` إلى `want`: كل وضع لحد يبقي البداية قبل النهاية بنصف ثانية
+ * (قيد edgeAt)، فإرجاع مقطع إلى مكان بعيد بالبداية أولًا كان يقصّه عند النهاية القديمة.
+ * النهاية أولًا إن كانت تتأخر، وإلا البداية
+ */
+export const edgeOrder = (cur: Range, want: Range): [0 | 1, 0 | 1] => (want[1] >= cur[1] ? [1, 0] : [0, 1]);

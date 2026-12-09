@@ -73,6 +73,8 @@ export function applyTextDiff(base: Word[], diff: TextDiff | undefined): Word[] 
   const out: Word[] = [];
   let cursor = 0;
   for (const op of diff.ops) {
+    // خطوة تالفة (null مثلًا) كانت ترمي خطأ عند فك [من، إلى، كلمات]، فيتوقف إرجاع المهام كلها عند فتح التطبيق
+    if (!Array.isArray(op) || op.length !== 3 || !Number.isInteger(op[0]) || !Number.isInteger(op[1])) return undefined;
     const [from, to, words] = op;
     if (!(from >= cursor && to >= from && to <= base.length) || !Array.isArray(words)) return undefined;
     if (!words.every((w) => typeof w?.w === "string" && Number.isFinite(w.start) && Number.isFinite(w.end))) return undefined;
@@ -128,13 +130,35 @@ export function pausesFor(saved: SavedEdits, file: string, silences: Range[]): S
 /** نص الترجمة المعدَّل المحفوظ للملف، إن كانت كلمات التحليل هي نفسها */
 export const textFor = (saved: SavedEdits, file: string, base: Word[]) => applyTextDiff(base, saved[file]?.text);
 
+/**
+ * المخزن كما قُرئ، بلا ما ليس ملفًا محفوظًا: قيمة ليست كائنًا (null مثلًا) كانت ترمي خطأ في ترتيب الملفات
+ * بعد الخمسين، فيُلتقط ويسقط كل حفظ بعده بصمت
+ */
+export function cleanStore(v: unknown): SavedEdits {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: SavedEdits = {};
+  for (const [file, entry] of Object.entries(v as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const e = entry as SavedFile;
+    out[file] = { ...e, at: Number.isFinite(e.at) ? e.at : 0 };
+  }
+  return out;
+}
+
 function readStore(): SavedEdits {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) || "null");
-    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    return cleanStore(JSON.parse(localStorage.getItem(KEY) || "null"));
   } catch {
     return {};
   }
+}
+
+/** حين يمتلئ التخزين: تبقى أحدث الملفات حتى يتسع (ملف المستخدم الحالي أحدثها) */
+export function newestFiles(store: SavedEdits, n: number): SavedEdits {
+  const keep = Object.keys(store)
+    .sort((a, b) => store[b].at - store[a].at)
+    .slice(0, n);
+  return Object.fromEntries(keep.map((f) => [f, store[f]]));
 }
 
 export function readSavedEdits(): SavedEdits {
@@ -154,12 +178,23 @@ export function flushEdits() {
   if (!pending.size) return;
   const list = pending;
   pending = new Map();
+  let store: SavedEdits;
   try {
-    let store = readStore();
+    store = readStore();
     for (const [file, patch] of list) store = rememberEdits(store, file, patch);
-    localStorage.setItem(KEY, JSON.stringify(store));
   } catch {
-    /* التخزين معطّل أو ممتلئ: تبقى التعديلات حتى الإغلاق فقط */
+    return;
+  }
+  // التخزين ممتلئ (مفاتيح أخرى في التطبيق): تبقى أحدث الملفات بدل أن يضيع تعديل الملف الحالي كله
+  const total = Object.keys(store).length;
+  for (let n = total; ; n = Math.floor(n / 2)) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(n < total ? newestFiles(store, n) : store));
+      return;
+    } catch {
+      // معطّل أو ممتلئ: نجرّب بنصف الملفات، ثم نتوقف (تبقى التعديلات حتى الإغلاق فقط)
+      if (n === 0) return;
+    }
   }
 }
 
@@ -170,5 +205,7 @@ export function saveEdits(file: string, patch: Patch) {
 
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", flushEdits);
+  // إغلاق نافذة Tauri لا يضمن pagehide: تعديل قبل الإغلاق بأقل من نصف ثانية كان يضيع
+  window.addEventListener("beforeunload", flushEdits);
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flushEdits());
 }

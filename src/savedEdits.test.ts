@@ -1,5 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { applyTextDiff, pausesFor, rememberEdits, SAVED_MAX, textDiff, textFor, wordsPrint, type SavedEdits } from "./savedEdits";
+import {
+  applyTextDiff,
+  cleanStore,
+  newestFiles,
+  pausesFor,
+  rememberEdits,
+  SAVED_MAX,
+  textDiff,
+  textFor,
+  wordsPrint,
+  type SavedEdits,
+  type TextDiff,
+} from "./savedEdits";
 import { editLine } from "./studio";
 import type { Range, Word } from "./reels";
 
@@ -111,5 +123,35 @@ describe("saved text edits", () => {
     expect(applyTextDiff(words, { base, ops: [[5, 2, []]] })).toBeUndefined();
     expect(applyTextDiff(words, { base, ops: [[0, 1, [{ w: 3 } as unknown as Word]]] })).toBeUndefined();
     expect(applyTextDiff(words, { base, ops: [[0, 99, []]] })).toBeUndefined();
+  });
+});
+
+describe("damaged or full storage", () => {
+  test("entries that are not saved files are dropped on read, so later saves still work", () => {
+    const raw: Record<string, unknown> = { bad: null, list: [1, 2], old: { edits: { "1.250": null } } };
+    for (let i = 0; i < SAVED_MAX; i++) raw[`f${i}`] = { at: i + 1, edits: { "1.250": null } };
+    const clean = cleanStore(raw);
+    expect(clean.bad).toBeUndefined();
+    expect(clean.list).toBeUndefined();
+    expect(clean.old.at).toBe(0);
+    // كان ترتيب الملفات بعد الخمسين يرمي خطأ على null
+    const next = rememberEdits(clean, "new", { pauses: { "5.000": null } }, 1e9);
+    expect(Object.keys(next)).toHaveLength(SAVED_MAX);
+    expect(next.new).toBeDefined();
+    expect(next.old).toBeUndefined();
+    expect(cleanStore("x")).toEqual({});
+    expect(cleanStore([{}])).toEqual({});
+  });
+
+  test("a damaged step in a saved text edit is ignored instead of throwing", () => {
+    const base = wordsPrint(words);
+    for (const ops of [[null], [[0, 1]], [[0.5, 1, []]], ["abc"]] as unknown as TextDiff["ops"][])
+      expect(applyTextDiff(words, { base, ops })).toBeUndefined();
+  });
+
+  test("when storage is full the newest files are kept", () => {
+    const store = { a: { at: 1 }, b: { at: 3 }, c: { at: 2 } } as SavedEdits;
+    expect(Object.keys(newestFiles(store, 2)).sort()).toEqual(["b", "c"]);
+    expect(newestFiles(store, 0)).toEqual({});
   });
 });
