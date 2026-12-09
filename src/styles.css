@@ -1693,6 +1693,16 @@ img.file-thumb {
   border-radius: var(--r-sm);
   background: var(--surface-2);
 }
+/* يعطّل خيارات أسطر الترجمة معًا دون أن يغيّر الشبكة: الحقلان يبقيان خانتين فيها */
+.contents-fieldset {
+  display: contents;
+}
+.contents-fieldset:disabled .pick {
+  opacity: 0.55;
+}
+.topic-pick-hint {
+  margin-top: var(--s-3);
+}
 .levels-line {
   display: flex;
   align-items: center;

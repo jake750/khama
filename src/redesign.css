@@ -1999,12 +1999,38 @@ details.extras .schedule-row {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
+/* إلغاء وإعادة وفتح الاستوديو: في صف واحد بجانب النص، وتحته في النافذة الضيقة */
+.reels-project-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.reels-project-actions:empty {
+  display: none;
+}
+.reels-project.failed {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+.reels-project-hint {
+  font-size: var(--fs-meta);
+}
 @media (max-width: 560px) {
   .reels-project {
     flex-wrap: wrap;
   }
   .reels-project .reels-thumb {
     width: 80px;
+  }
+  /* النص يأخذ ما بجانب الصورة، والأزرار سطرًا تحتهما بالعرض كله */
+  .reels-project-text {
+    flex-basis: calc(100% - 80px - var(--s-4));
+  }
+  .reels-project-actions {
+    flex-basis: 100%;
+  }
+  .reels-project-actions .btn {
+    flex: 1;
   }
 }
 /* «مقاطع ريلز» في التنزيل: زر ثانٍ واضح بلون التمييز */

@@ -1,7 +1,7 @@
 import type { TimelineMarker, Topic } from "./api";
 import type { TopicRow } from "./components/JobCard";
 import { formatDuration, formatTimecode } from "./format";
-import { editedCuts, silenceCuts, type Range, type SilenceEdits, type TopicKind, type TopicPlan } from "./reels";
+import { editedCuts, keptLengthOf, silenceCuts, type Range, type SilenceEdits, type TopicKind, type TopicPlan } from "./reels";
 
 export { silenceCuts };
 
@@ -20,16 +20,18 @@ export function topicRows(
   padBefore = pad,
   cuts?: Range[],
 ): TopicRow[] {
+  // الطول بعد الحذف بالحساب نفسه الذي يصنّف به planTopic (فترات مدموجة): فترتان متداخلتان كانتا تُطرحان
+  // مرتين هنا، فيقول الصف «يصلح ريلًا» والنوع «لا يصلح» للموضوع نفسه
+  const kept = keptLengthOf(cuts ?? silenceCuts(silences, pad, 0, Infinity, padBefore));
   return topics.map((tp) => {
     const before = Math.max(0, tp.end - tp.start);
-    const inTopic = cuts
-      ? cuts.map(([s, e]) => [Math.max(s, tp.start), Math.min(e, tp.end)] as Range).filter(([s, e]) => e > s)
-      : silenceCuts(silences, pad, tp.start, tp.end, padBefore);
-    const removed = inTopic.reduce((sum, [s, e]) => sum + (e - s), 0);
-    const after = Math.max(0, before - removed);
+    const after = kept(tp.start, tp.end);
     return { ...tp, before, after, reel: after >= reel[0] && after <= reel[1] };
   });
 }
+
+/** خانة في نص يُلصق في جدول: Tab أو سطر جديد داخلها كان يزيح الأعمدة أو يقسم الموضوع على صفّين */
+const cell = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim();
 
 /** القائمة نصًا: سطر لكل موضوع، بأعمدة يفصلها Tab (تُلصق في جدول بيانات) */
 export function topicsText(rows: TopicRow[], reelLabel: string): string {
@@ -41,8 +43,8 @@ export function topicsText(rows: TopicRow[], reelLabel: string): string {
         formatDuration(r.before),
         formatDuration(r.after),
         r.reel ? reelLabel : "",
-        r.title,
-        r.text,
+        cell(r.title),
+        cell(r.text),
       ].join("\t"),
     )
     .join("\n");

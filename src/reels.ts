@@ -409,8 +409,17 @@ function srtTime(sec: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms % 1000, 3)}`;
 }
 
+/** نص السطر في SRT: السطر الفارغ ينهي الجملة عند كل برنامج، فنص فيه سطر فارغ (من تعديل يدوي) كان يقطع الملف */
+const srtText = (text: string) =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join("\n");
+
 export function toSrt(cues: Cue[]): string {
-  return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
+  return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${srtText(c.text)}\n`).join("\n");
 }
 
 // ======================= أنواع المواضيع =======================
@@ -528,3 +537,96 @@ export const REEL_MAX = [30, 45, 60, 90, 120, 180];
 export const maxAbove = (min: number, max: number) => (min >= max ? (REEL_MAX.find((x) => x > min) ?? min * 2) : max);
 /** اختير أطول ريل: الأقصر ينزل إن لم يعد أقصر منه */
 export const minBelow = (max: number, min: number) => (max <= min ? ([...REEL_MIN].reverse().find((x) => x < max) ?? 5) : min);
+
+// ======================= خيارات قسم الريلز ومدخله =======================
+
+/** خيارات «الوقفات والتوقيت» في قسم الريلز */
+export const SILENCE_DB = [-25, -30, -35, -40, -50, -60];
+export const SILENCE_MIN = [0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3];
+export const SILENCE_PAD = [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5];
+export const SILENCE_PAD_BEFORE = [0, 0.05, 0.1, 0.2, 0.3, 0.5];
+
+/** خيارات التقسيم، محفوظة بين التشغيلات */
+export interface ReelsOptions {
+  reelMin: number;
+  reelMax: number;
+  /** كلمات سطر الترجمة في الباقة: null = الجملة كاملة */
+  lineWords: number | null;
+  pack: boolean;
+  removeMusic: boolean;
+  alignSpeech: boolean;
+  silenceDb: number | null;
+  silenceMin: number;
+  silencePad: number;
+  silencePadBefore: number | null;
+}
+
+/**
+ * الخيارات المحفوظة بعد فحصها: كل قيمة من خياراتها أو الافتراضية. قيمة ليست في القائمة كانت تُعرض بلا خيار مختار،
+ * وأقصر ريل فوق الأطول (من نسخة قديمة أو تخزين معطوب) كان يجعل كل موضوع «لا يصلح» بلا سبب ظاهر
+ */
+export function cleanReelsOptions(raw: unknown, d: ReelsOptions): ReelsOptions {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const pick = <T>(v: unknown, list: readonly T[], def: T): T => (list.includes(v as T) ? (v as T) : def);
+  const bool = (v: unknown, def: boolean) => (typeof v === "boolean" ? v : def);
+  const words = o.lineWords;
+  const reelMin = pick(o.reelMin, REEL_MIN, d.reelMin);
+  return {
+    reelMin,
+    reelMax: maxAbove(reelMin, pick(o.reelMax, REEL_MAX, d.reelMax)),
+    lineWords:
+      words === null || (Number.isInteger(words) && (words as number) >= 1 && (words as number) <= 30)
+        ? (words as number | null)
+        : d.lineWords,
+    pack: bool(o.pack, d.pack),
+    removeMusic: bool(o.removeMusic, d.removeMusic),
+    alignSpeech: bool(o.alignSpeech, d.alignSpeech),
+    silenceDb: pick<number | null>(o.silenceDb, [null, ...SILENCE_DB], d.silenceDb),
+    silenceMin: pick(o.silenceMin, SILENCE_MIN, d.silenceMin),
+    silencePad: pick(o.silencePad, SILENCE_PAD, d.silencePad),
+    silencePadBefore: pick<number | null>(o.silencePadBefore, [null, ...SILENCE_PAD_BEFORE], d.silencePadBefore),
+  };
+}
+
+/**
+ * مسار ملف وسائط كُتب أو لُصق في حقل الرابط: «نسخ كمسار» في ويندوز (بين علامتي تنصيص)، وfile:///…
+ * (حروف عربية مرمَّزة %D9…)، ومسار ويندوز أو شبكة أو يونكس. ما ليس ملف وسائط = null
+ */
+export function localMediaPath(text: string, exts: readonly string[]): string | null {
+  const line = text.split(/\r?\n/).find((l) => l.trim()) ?? "";
+  let p = line.trim().replace(/^["'“”«]+|["'“”»]+$/g, "");
+  if (/^file:\/\//i.test(p)) {
+    try {
+      const u = new URL(p);
+      const path = decodeURIComponent(u.pathname);
+      p = u.hostname
+        ? `\\\\${u.hostname}${path.replace(/\//g, "\\")}`
+        : /^\/[A-Za-z]:\//.test(path)
+          ? path.slice(1).replace(/\//g, "\\")
+          : path;
+    } catch {
+      return null;
+    }
+  }
+  if (!/^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/]|\/)/.test(p)) return null;
+  const ext = p.split(/[\\/]/).pop()?.split(".");
+  return ext && ext.length > 1 && exts.includes(ext[ext.length - 1].toLowerCase()) ? p : null;
+}
+
+/**
+ * رابط فيديو داخل قائمة تشغيل (watch?v=…&list=…، أو من «الراديو» في YouTube Music): الفيديو وحده.
+ * القسم يقسّم فيديو واحدًا، وكان الرابط يُعامَل قائمةً كاملة فيُمنع البدء
+ */
+export function singleVideoUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|music\.)/, "");
+    const video =
+      host === "youtu.be" || (host === "youtube.com" && (u.searchParams.has("v") || /^\/(shorts|live)\/[\w-]/.test(u.pathname)));
+    if (!video || !u.searchParams.has("list")) return url;
+    for (const k of ["list", "index", "start_radio", "pp"]) u.searchParams.delete(k);
+    return u.toString();
+  } catch {
+    return url;
+  }
+}

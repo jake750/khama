@@ -1,11 +1,25 @@
 import { Announce } from "./Announce";
-import { maxAbove, minBelow, REEL_MAX, REEL_MIN } from "../reels";
+import {
+  cleanReelsOptions,
+  localMediaPath,
+  maxAbove,
+  minBelow,
+  REEL_MAX,
+  REEL_MIN,
+  SILENCE_DB,
+  SILENCE_MIN,
+  SILENCE_PAD,
+  SILENCE_PAD_BEFORE,
+  singleVideoUrl,
+  type ReelsOptions,
+} from "../reels";
 import { open } from "@tauri-apps/plugin-dialog";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef, useState } from "react";
 import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type Settings } from "../api";
 import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
-import { extractUrls, formatDuration, isHttpUrl } from "../format";
-import { useI18n } from "../i18n";
+import { extractUrls, formatDuration, formatEta, isHttpUrl } from "../format";
+import { errorText, useI18n } from "../i18n";
 import { MEDIA_EXTENSIONS } from "../mediaExt";
 import { memoView } from "../stable";
 import { REELS_PACK } from "../studio";
@@ -17,24 +31,10 @@ import { Pick } from "./Pick";
 import { Toggle } from "./Segmented";
 
 export type Range = [number, number];
+export type { ReelsOptions };
 
 /** ما يُحلَّل: رابط أو ملف، ومعه ما عُرف عنه */
 export type ReelsSource = { kind: "url"; url: string } | { kind: "file"; path: string };
-
-/** خيارات التقسيم، محفوظة بين التشغيلات */
-export interface ReelsOptions {
-  reelMin: number;
-  reelMax: number;
-  /** كلمات سطر الترجمة في الباقة: null = الجملة كاملة */
-  lineWords: number | null;
-  pack: boolean;
-  removeMusic: boolean;
-  alignSpeech: boolean;
-  silenceDb: number | null;
-  silenceMin: number;
-  silencePad: number;
-  silencePadBefore: number | null;
-}
 
 export const reelsDefaults = (): ReelsOptions => ({
   reelMin: 15,
@@ -52,11 +52,29 @@ export const reelsDefaults = (): ReelsOptions => ({
 const OPTS_KEY = "khama-reels-opts";
 function readOpts(): ReelsOptions {
   try {
-    return { ...reelsDefaults(), ...JSON.parse(localStorage.getItem(OPTS_KEY) || "{}") };
+    return cleanReelsOptions(JSON.parse(localStorage.getItem(OPTS_KEY) || "{}"), reelsDefaults());
   } catch {
     return reelsDefaults();
   }
 }
+
+type Preview =
+  | { status: "idle" }
+  | { status: "loading" }
+  /** قائمة تشغيل: التقسيم لفيديو واحد */
+  | { status: "playlist" }
+  | {
+      status: "ok";
+      title: string;
+      thumb?: string | null;
+      duration?: number | null;
+      site?: string | null;
+      /** بث مباشر: لا نهاية يُحلَّل حتى بلوغها */
+      live?: boolean;
+      /** ملف بلا مسار صوت: لا كلام يُقسَّم */
+      silent?: boolean;
+    }
+  | { status: "error"; error: AppError };
 
 /** ما يبقى عند الانتقال بين التبويبات */
 export interface ReelsSession {
@@ -64,6 +82,10 @@ export interface ReelsSession {
   file: string | null;
   range: Range | null;
   lastInject: number;
+  /** آخر معاينة نجحت ومفتاح مصدرها: الرجوع إلى التبويب لا يعيد قراءة الرابط ولا يومض «جارٍ القراءة» */
+  preview?: { key: string; value: Preview };
+  /** «الوقفات والتوقيت» مفتوحة */
+  advanced?: boolean;
 }
 
 export interface ReelsStart {
@@ -76,32 +98,47 @@ export interface ReelsStart {
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
-type Preview =
-  | { status: "idle" }
-  | { status: "loading" }
-  /** قائمة تشغيل: التقسيم لفيديو واحد */
-  | { status: "playlist" }
-  | { status: "ok"; title: string; thumb?: string | null; duration?: number | null; site?: string | null }
-  | { status: "error"; error: AppError };
+/** صورة الفيديو، أو مكانها فارغًا إن لم تُحمَّل (رابط صورة انتهى أو حُجب): بدل أيقونة صورة مكسورة */
+function Thumb({ src }: { src?: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  return src && broken !== src ? (
+    <img className="reels-thumb" src={src} alt="" decoding="async" onError={() => setBroken(src)} />
+  ) : (
+    <span className="reels-thumb" aria-hidden="true" />
+  );
+}
 
-/**
- * قسم الريلز: رابط أو ملف ← مواضيع تصلح ريلز ← الاستوديو ← باقة جاهزة بترجمة.
- * الرابط لا يُنزَّل كاملًا: يُقرأ صوته أو ترجمته فقط، وعند التصدير يُنزَّل مدى كل مقطع
- */
 /** آخر تحليل بدأ من هذه الشاشة كما يظهر فوقها: تقدّمه، ثم ما وُجد وزر الاستوديو */
 export interface ReelsProject {
   title: string;
   thumbnail?: string | null;
   active: boolean;
+  /** ينتظر دوره خلف عملية ثقيلة أخرى */
+  queued?: boolean;
   percent?: number;
+  /** الوقت الباقي (ث) إن عُرف */
+  eta?: number | null;
   failed: boolean;
+  /** سبب الفشل كما على البطاقة */
+  error?: AppError;
   topics: number;
   fit: number;
+  /** مدة الريل التي صُنّفت بها مواضيعه (ث) */
+  reel?: Range;
 }
 
+/**
+ * قسم الريلز: رابط أو ملف ← مواضيع تصلح ريلز ← الاستوديو ← باقة جاهزة بترجمة.
+ * الرابط لا يُنزَّل كاملًا: يُقرأ صوته أو ترجمته فقط، وعند التصدير يُنزَّل مدى كل مقطع
+ */
 export const ReelsView = memoView(function ReelsView(props: {
   project?: ReelsProject | null;
   onOpenStudio?: () => void;
+  /** إلغاء التحليل الجاري وإعادته بعد فشله، من لوحة المشروع نفسها */
+  onCancelProject?: () => void;
+  onRetryProject?: () => void;
+  /** يعيد تصنيف مواضيع المشروع المنتهي بمدة ريل أخرى (حساب في الواجهة، بلا تحليل جديد) */
+  onProjectReel?: (reel: Range) => void;
   settings: Settings;
   session: ReelsSession;
   inject: { source: string; title?: string; thumbnail?: string | null; range?: Range | null; n: number } | null;
@@ -115,7 +152,6 @@ export const ReelsView = memoView(function ReelsView(props: {
   const [opts, setOpts] = useState<ReelsOptions>(readOpts);
   const [preview, setPreview] = useState<Preview>({ status: "idle" });
   const [autoPasted, setAutoPasted] = useState<string | null>(null);
-  const [started, setStarted] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -137,6 +173,14 @@ export const ReelsView = memoView(function ReelsView(props: {
       return next;
     });
 
+  /** مصدر جديد في الحقل: ما عُرف عن السابق وخطؤه لا يبقيان معه */
+  const fresh = () => {
+    setRange(null);
+    setAutoPasted(null);
+    setError(null);
+    known.current = null;
+  };
+
   // من زر «مقاطع ريلز» في التنزيل، أو ملف أُفلت هنا
   useEffect(() => {
     const inj = props.inject;
@@ -144,7 +188,6 @@ export const ReelsView = memoView(function ReelsView(props: {
     session.lastInject = inj.n;
     known.current = { title: inj.title, thumbnail: inj.thumbnail };
     setRange(inj.range ?? null);
-    setStarted(null);
     setAutoPasted(null);
     setError(null);
     if (isHttpUrl(inj.source)) {
@@ -166,50 +209,72 @@ export const ReelsView = memoView(function ReelsView(props: {
     (link) => {
       // رابط واحد: التقسيم لملف واحد في كل مرة
       const one = link.split(" ")[0];
+      fresh();
       setText(one);
       setAutoPasted(one);
-      setStarted(null);
     },
   );
 
-  const url = file ? null : (extractUrls(text)[0] ?? null);
+  // مسار ملف لُصق في حقل الرابط («نسخ كمسار» في ويندوز، أو file:///) يُقسَّم كملف اختير
+  const typedPath = file ? null : localMediaPath(text, MEDIA_EXTENSIONS);
+  const path = file ?? typedPath;
+  const links = path ? [] : extractUrls(text);
+  // فيديو داخل قائمة تشغيل: الفيديو وحده (القسم لفيديو واحد)
+  const url = links[0] ? singleVideoUrl(links[0]) : null;
+  const sourceKey = path ? `file:${path}` : url ? `url:${url}` : "";
   // معاينة ما سيُقسَّم: عنوان الرابط وصورته ومدته، أو مدة الملف
   useEffect(() => {
     let alive = true;
-    if (file) {
-      setPreview({ status: "loading" });
-      api
-        .analyzeFile(file)
-        .then((m: MediaInfo) => alive && setPreview({ status: "ok", title: m.name, thumb: m.thumbnail, duration: m.duration }))
-        .catch((e) => alive && setPreview({ status: "error", error: asAppError(e) }));
-      return () => {
-        alive = false;
-      };
-    }
-    if (!url) {
+    const keep = (p: Preview) => {
+      if (!alive) return;
+      setPreview(p);
+      if (p.status === "ok" || p.status === "playlist") session.preview = { key: sourceKey, value: p };
+    };
+    if (!sourceKey) {
       setPreview({ status: "idle" });
       return;
     }
+    // رجوع إلى التبويب والمصدر نفسه: المعاينة المحفوظة بدل قراءة جديدة
+    if (session.preview?.key === sourceKey) {
+      setPreview(session.preview.value);
+      return;
+    }
     setPreview({ status: "loading" });
-    const timer = setTimeout(() => {
-      api
-        .probe(url, { replace: true })
-        .then((p: ProbeInfo) => {
-          if (!alive) return;
-          if (p.entries?.length) setPreview({ status: "playlist" });
-          else setPreview({ status: "ok", title: p.title, thumb: p.thumbnail, duration: p.duration, site: p.site });
-        })
-        .catch((e) => alive && setPreview({ status: "error", error: asAppError(e) }));
-    }, 400);
+    const read = () =>
+      path
+        ? api
+            .analyzeFile(path)
+            .then((m: MediaInfo) =>
+              keep({ status: "ok", title: m.name, thumb: m.thumbnail, duration: m.duration, silent: !m.audio.length }),
+            )
+        : api.probe(url!, { replace: true }).then((p: ProbeInfo) => {
+            if (p.entries?.length) keep({ status: "playlist" });
+            else keep({ status: "ok", title: p.title, thumb: p.thumbnail, duration: p.duration, site: p.site, live: p.isLive });
+          });
+    // ملف اختير يُقرأ فورًا، وما يُكتب في الحقل بعد توقف قصير (لا قراءة لكل حرف)
+    const timer = setTimeout(() => read().catch((e) => alive && setPreview({ status: "error", error: asAppError(e) })), file ? 0 : 400);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [url, file]);
+    // المفتاح يكفي: path وurl منه
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceKey, session]);
 
-  const source: ReelsSource | null = file ? { kind: "file", path: file } : url ? { kind: "url", url } : null;
+  const source: ReelsSource | null = path ? { kind: "file", path } : url ? { kind: "url", url } : null;
   const playlist = preview.status === "playlist";
-  const canStart = !!source && !starting && !playlist;
+  const ok = preview.status === "ok" ? preview : null;
+  // ما يمنع البدء: بث لم ينتهِ، أو ملف بلا صوت (التحليل يفشل بعد انتظار)
+  const blocked = playlist || !!ok?.live || !!ok?.silent;
+  const canStart = !!source && !starting && !blocked;
+  // أقصر من أقصر ريل: كل موضوع سيُعلَّم «لا يصلح». تنبيه لا منع (المدة المقروءة قد لا تكون دقيقة)
+  // مدى يغطي الفيديو كله («مقاطع ريلز» والقص مفتوح بلا تغيير): الفيديو كله، لا «من 0:00 إلى آخره فقط»
+  const span = range && ok?.duration && range[0] <= 0.5 && range[1] >= ok.duration - 0.5 ? null : range;
+  const length = span ? span[1] - span[0] : ok?.duration;
+  const tooShort = !!length && !ok?.live && length < opts.reelMin;
+  const trimmed = text.trim();
+  // نص ليس رابطًا ولا مسار ملف: يُقال ذلك بدل زر معطّل بلا سبب. بداية رابط تُكتب الآن ليست خطأ بعد
+  const notLink = !!trimmed && !source && !/^(h(t(t(p(s?(:\/{0,2})?)?)?)?)?|w(w(w\.?)?)?)$/i.test(trimmed);
 
   // يعود التركيز إلى حقل الرابط بعد «مسح» أو «ابدأ»: الحقل لا يُرسم وشريحة الملف ظاهرة، فيُركَّز بعد الرسم
   const focusInput = useRef(false);
@@ -221,56 +286,79 @@ export const ReelsView = memoView(function ReelsView(props: {
   /** ما بدأ أو مُسح لا يعود من الحافظة عند الرجوع إلى النافذة (ولو لصقه المستخدم بنفسه) */
   const markSeen = () => {
     // ما لصقته خامة مسجَّل كاملًا (قد يكون في الحافظة أكثر من رابط): استبداله بالأول يعيد لصقه
-    if (url && url !== autoPasted) takeAutoLink(url);
+    if (links[0] && links[0] !== autoPasted) takeAutoLink(links[0]);
   };
 
   const clear = () => {
     markSeen();
     setText("");
     setFile(null);
-    setRange(null);
-    setAutoPasted(null);
-    setError(null);
-    known.current = null;
+    fresh();
     focusInput.current = true;
   };
   async function paste() {
     const found = await clipboardLinks();
-    if (found) {
-      setFile(null);
-      setText(found.split(" ")[0]);
-      setRange(null);
-      // عنوان الرابط السابق وصورته لا يُسمّى بهما مصدر جديد
-      known.current = null;
+    let next = found?.split(" ")[0] ?? null;
+    if (!next) {
+      // بلا رابط: نص الحافظة كما هو (مسار ملف منسوخ يُقبل، ونص آخر يقال إنه ليس رابطًا) بدل لا شيء
+      try {
+        next = (await readText()).trim();
+      } catch {
+        setError({ code: "clipboard" });
+        return;
+      }
     }
+    if (!next) return;
+    takeText(next);
   }
+  /** نص لُصق أو أُفلت في الحقل: مسار ملف يصير شريحة الملف (كما لو اختير)، وغيره يبقى نصًا */
+  function takeText(next: string) {
+    const p = localMediaPath(next, MEDIA_EXTENSIONS);
+    setFile(p);
+    setText(p ? "" : next);
+    fresh();
+  }
+  const pasteRef = useRef(paste);
+  pasteRef.current = paste;
+  // Ctrl+V في أي مكان من التبويب (خارج حقول الكتابة) يلصق في حقل الرابط، كما في التنزيل
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      // خلف نافذة حوار أو الاستوديو لا يُستبدل ما في الحقل
+      if (document.querySelector('[aria-modal="true"]') || document.body.classList.contains("studio-open")) return;
+      // e.code: مع لوحة المفاتيح العربية يكون الحرف «ر» لا «v»
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyV") {
+        e.preventDefault();
+        void pasteRef.current();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   async function chooseFile() {
     const p = await open({ multiple: false, filters: [{ name: t.reelsFileFilter, extensions: MEDIA_EXTENSIONS }] }).catch(() => null);
     if (typeof p === "string") {
       setFile(p);
       setText("");
-      setRange(null);
-      setAutoPasted(null);
-      setStarted(null);
-      known.current = null;
+      fresh();
     }
   }
   async function start() {
-    if (!source || starting) return;
+    if (!source || !canStart) return;
     setStarting(true);
     setError(null);
-    const title = preview.status === "ok" ? preview.title : (known.current?.title ?? (file ? baseName(file) : (url ?? "")));
-    const thumbnail = preview.status === "ok" ? preview.thumb : known.current?.thumbnail;
+    const title = ok ? ok.title : (known.current?.title ?? (path ? baseName(path) : (url ?? "")));
+    const thumbnail = ok ? ok.thumb : known.current?.thumbnail;
     try {
-      await props.onStart({ source, title, thumbnail, range, opts });
+      await props.onStart({ source, title, thumbnail, range: span, opts });
       markSeen();
+      // الجلسة مباشرة لا عبر الأثر: من ترك التبويب أثناء «جارٍ البدء» كان يجد الرابط في الحقل بعد أن بدأ تحليله
+      Object.assign(session, { text: "", file: null, range: null });
       focusInput.current = true;
-      setStarted(title);
       setText("");
       setFile(null);
-      setRange(null);
-      setAutoPasted(null);
-      known.current = null;
+      fresh();
     } catch (e) {
       setError(asAppError(e));
     } finally {
@@ -287,58 +375,103 @@ export const ReelsView = memoView(function ReelsView(props: {
 
   const project = props.project;
   const pct = project?.percent;
-  // ما يُقرأ لقارئ الشاشة: الحالة حين تتغيّر لا كل نسبة (منطقة حيّة ثابتة، فيُعلن تبدّل نصّها)
-  const projectStatus = !project
+  const projectLine = !project
     ? ""
-    : project.active
-      ? t.reelsProjectRunning
-      : project.failed
-        ? t.reelsProjectFailed
-        : project.topics
-          ? t.studioSummary(project.topics, project.fit)
-          : t.reelsProjectNone;
+    : project.queued
+      ? t.reelsProjectQueued
+      : project.active
+        ? t.reelsProjectRunning
+        : project.failed
+          ? project.error
+            ? errorText(t, project.error)
+            : t.reelsProjectFailed
+          : project.topics
+            ? t.studioSummary(project.topics, project.fit)
+            : t.reelsProjectNone;
+  // ما يُقرأ لقارئ الشاشة: الحالة حين تتغيّر لا كل نسبة (منطقة حيّة ثابتة، فيُعلن تبدّل نصّها)
+  const noFit = !!project && !project.active && !project.failed && project.topics > 0 && project.fit === 0;
+  // مدة الريل المختارة بالأسفل غير التي صُنّف بها المشروع: تُطبَّق عليه بنقرة. كانت تنفع التحليل التالي وحده،
+  // وتلميح «لا مقطع يصلح» كان يطلب تحليلًا جديدًا لما يُحسب في لحظة
+  const otherReel =
+    !!project?.reel &&
+    !project.active &&
+    !project.failed &&
+    project.topics > 0 &&
+    (project.reel[0] !== opts.reelMin || project.reel[1] !== opts.reelMax);
+  const projectStatus = project ? `${project.title}: ${projectLine}${noFit ? ` ${t.reelsProjectNoFit}` : ""}` : "";
+  const fieldNote = preview.status === "error" ? "reels-field-note" : undefined;
   return (
     <>
       <span className="sr-only" role="status">
         {projectStatus}
       </span>
       {project && (
-        <div className={`card reels-project${project.active ? " active" : ""}`}>
-          {project.thumbnail ? <img className="reels-thumb" src={project.thumbnail} alt="" /> : <span className="reels-thumb" />}
+        <div className={`card reels-project${project.active ? " active" : ""}${project.failed ? " failed" : ""}`}>
+          <Thumb src={project.thumbnail} />
           <div className="reels-project-text">
-            <b dir="auto">{project.title}</b>
+            <b dir="auto" title={project.title}>
+              {project.title}
+            </b>
             {project.active ? (
               <>
-                <span className="faint">{t.reelsProjectRunning}</span>
+                <span className="faint">
+                  {projectLine}
+                  {!project.queued && project.eta != null && project.eta > 0 && ` · ${formatEta(t, project.eta)}`}
+                </span>
                 <div
-                  className={`progress${pct == null ? " indeterminate" : ""}`}
+                  // في الانتظار: شريط ساكن فارغ، لا حركة توحي بعمل لم يبدأ
+                  className={`progress${pct == null && !project.queued ? " indeterminate" : ""}`}
                   role="progressbar"
                   aria-label={project.title}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-valuenow={pct == null ? undefined : Math.round(pct)}
+                  aria-valuenow={pct == null || project.queued ? undefined : Math.round(pct)}
                 >
-                  <div style={{ width: `${pct ?? 0}%` }} />
+                  <div style={{ width: `${project.queued ? 0 : (pct ?? 0)}%` }} />
                 </div>
               </>
             ) : project.failed ? (
-              <span className="danger-text">{t.reelsProjectFailed}</span>
-            ) : project.topics ? (
-              <span className="faint">{t.studioSummary(project.topics, project.fit)}</span>
+              <span className="danger-text" dir="auto">
+                {projectLine}
+              </span>
             ) : (
-              <span className="faint">{t.reelsProjectNone}</span>
+              <>
+                <span className="faint">{projectLine}</span>
+                {noFit && <span className="faint reels-project-hint">{t.reelsProjectNoFit}</span>}
+              </>
             )}
           </div>
-          {project.active && pct != null && (
-            <span className="spec reels-project-pct" aria-hidden="true">
+          {project.active && !project.queued && pct != null && (
+            <span className="spec reels-project-pct ltr" aria-hidden="true">
               {pct.toFixed(1)}%
             </span>
           )}
-          {!project.active && project.topics > 0 && props.onOpenStudio && (
-            <button className="btn btn-primary" onClick={props.onOpenStudio}>
-              <Icon name="film" size={16} /> {t.studioOpen}
-            </button>
-          )}
+          <div className="reels-project-actions">
+            {project.active && props.onCancelProject && (
+              <button className="btn btn-sm btn-ghost" onClick={props.onCancelProject}>
+                <Icon name="x" size={16} /> {t.cancel}
+              </button>
+            )}
+            {project.failed && props.onRetryProject && (
+              <button className="btn btn-primary" onClick={props.onRetryProject}>
+                <Icon name="retry" size={16} /> {t.tryAgain}
+              </button>
+            )}
+            {otherReel && props.onProjectReel && (
+              <button
+                className="btn btn-sm"
+                title={t.reelsProjectApplyHint}
+                onClick={() => props.onProjectReel!([opts.reelMin, opts.reelMax])}
+              >
+                <Icon name="retry" size={16} /> {t.reelsProjectApply(opts.reelMin, opts.reelMax)}
+              </button>
+            )}
+            {!project.active && !project.failed && project.topics > 0 && props.onOpenStudio && (
+              <button className="btn btn-primary" onClick={props.onOpenStudio}>
+                <Icon name="film" size={16} /> {t.studioOpen}
+              </button>
+            )}
+          </div>
         </div>
       )}
       <div className="card reels-card">
@@ -353,12 +486,12 @@ export const ReelsView = memoView(function ReelsView(props: {
               <span className="reels-file-name" dir="auto" title={file}>
                 {baseName(file)}
               </span>
-              <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsClear}>
+              <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsFileClear(baseName(file))}>
                 <Icon name="x" size={20} />
               </button>
             </div>
           ) : (
-            <div className={`url-field ${preview.status === "error" ? "has-error" : ""}`}>
+            <div className={`url-field ${preview.status === "error" || notLink ? "has-error" : ""}`}>
               <Icon name="link" size={20} />
               <input
                 ref={input}
@@ -368,16 +501,20 @@ export const ReelsView = memoView(function ReelsView(props: {
                 spellCheck={false}
                 autoComplete="off"
                 inputMode="url"
-                aria-label={t.reelsPlaceholder}
+                aria-label={t.urlAria}
+                aria-invalid={preview.status === "error" || notLink || undefined}
+                aria-describedby={notLink ? "reels-not-link" : fieldNote}
                 onChange={(e) => {
-                  setText(e.target.value);
-                  setRange(null);
-                  setStarted(null);
-                  setAutoPasted(null);
-                  known.current = null;
+                  const how = (e.nativeEvent as InputEvent).inputType;
+                  if (how === "insertFromPaste" || how === "insertFromDrop") takeText(e.target.value);
+                  else {
+                    setText(e.target.value);
+                    fresh();
+                  }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && canStart) void start();
+                  // Enter بعد اكتمال المعاينة (كما في التنزيل): البدء أثناء القراءة كان يسمّي المشروع بالرابط نفسه
+                  if (e.key === "Enter" && canStart && preview.status !== "loading") void start();
                   else if (e.key === "Escape" && text) {
                     e.preventDefault();
                     clear();
@@ -385,9 +522,15 @@ export const ReelsView = memoView(function ReelsView(props: {
                 }}
               />
               {text ? (
-                <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsClear}>
-                  <Icon name="x" size={20} />
-                </button>
+                <>
+                  <button className="url-action" onClick={clear} title={t.reelsClear} aria-label={t.reelsClear}>
+                    <Icon name="x" size={20} />
+                  </button>
+                  {/* لاستبدال الرابط بلصقة واحدة، بلا مسح أولًا (كما في التنزيل) */}
+                  <button className="url-action" onClick={paste} title={t.pasteReplace} aria-label={t.pasteReplace}>
+                    <Icon name="paste" size={20} />
+                  </button>
+                </>
               ) : (
                 <button className="url-action paste" onClick={paste} title={t.pasteTooltip}>
                   <Icon name="paste" size={20} /> <span>{t.paste}</span>
@@ -402,7 +545,7 @@ export const ReelsView = memoView(function ReelsView(props: {
             </button>
             <span className="faint reels-drop">{t.reelsDrop}</span>
           </div>
-          {autoPasted && autoPasted === text.trim() && (
+          {autoPasted && autoPasted === trimmed && (
             <div className="url-note clip-note">
               <Icon name="paste" size={16} /> <span className="grow">{t.pastedFromClipboard}</span>
               <button className="btn btn-sm btn-ghost" onClick={clear}>
@@ -410,35 +553,39 @@ export const ReelsView = memoView(function ReelsView(props: {
               </button>
             </div>
           )}
-          {started && !source && !project && (
-            <div className="url-note">
-              <Icon name="check" size={16} /> <span className="grow">{t.reelsStarted(started)}</span>
+          {notLink && (
+            <div className="url-note" id="reels-not-link">
+              <Icon name="info" size={16} /> <span className="grow">{t.reelsNotLink}</span>
             </div>
           )}
-          <Announce
-            text={
-              autoPasted && autoPasted === text.trim() ? t.pastedFromClipboard : started && !source && !project && t.reelsStarted(started)
-            }
-          />
+          {links.length > 1 && (
+            <div className="url-note">
+              <Icon name="info" size={16} /> <span className="grow">{t.reelsFirstLink}</span>
+            </div>
+          )}
+          <Announce text={autoPasted && autoPasted === trimmed && t.pastedFromClipboard} />
         </div>
 
         {preview.status === "loading" && (
-          <div className="reels-preview loading" aria-busy="true">
-            <span className="reels-thumb" />
+          <div className="reels-preview loading" role="status" aria-busy="true">
+            <span className="reels-thumb" aria-hidden="true" />
             <span className="faint">{t.reelsReading}</span>
           </div>
         )}
-        {preview.status === "ok" && (
+        {ok && (
           <div className="reels-preview">
-            {preview.thumb ? <img className="reels-thumb" src={preview.thumb} alt="" /> : <span className="reels-thumb" />}
+            <Thumb src={ok.thumb} />
             <div className="reels-preview-text">
-              <b dir="auto">{preview.title}</b>
+              <b dir="auto" title={ok.title}>
+                {ok.title}
+              </b>
               <span className="faint">
-                {[preview.site, preview.duration ? formatDuration(preview.duration) : null].filter(Boolean).join(" · ")}
-                {range && ` · ${t.reelsRange(formatDuration(range[0]), formatDuration(range[1]))}`}
+                {[ok.site, ok.duration ? formatDuration(ok.duration) : null].filter(Boolean).join(" · ")}
+                {/* بلا موقع ولا مدة: المدى وحده بلا « · » قبله */}
+                {span && `${ok.site || ok.duration ? " · " : ""}${t.reelsRange(formatDuration(span[0]), formatDuration(span[1]))}`}
               </span>
             </div>
-            {range && (
+            {span && (
               <button className="btn btn-sm btn-ghost" onClick={() => setRange(null)}>
                 {t.reelsWhole}
               </button>
@@ -450,7 +597,26 @@ export const ReelsView = memoView(function ReelsView(props: {
             <Icon name="alert" size={16} /> <span>{t.reelsPlaylist}</span>
           </div>
         )}
-        {preview.status === "error" && <ErrorBox error={preview.error} inline />}
+        {ok?.live && (
+          <div className="alert warn" role="alert">
+            <Icon name="alert" size={16} /> <span>{t.reelsLive}</span>
+          </div>
+        )}
+        {ok?.silent && (
+          <div className="alert warn" role="alert">
+            <Icon name="alert" size={16} /> <span>{t.reelsNoAudio}</span>
+          </div>
+        )}
+        {tooShort && length != null && (
+          <div className="alert warn" role="status">
+            <Icon name="alert" size={16} /> <span>{t.reelsTooShort(formatDuration(length), opts.reelMin)}</span>
+          </div>
+        )}
+        {preview.status === "error" && (
+          <div id="reels-field-note">
+            <ErrorBox error={preview.error} inline />
+          </div>
+        )}
         {error && <ErrorBox error={error} inline />}
 
         <div className="reels-options">
@@ -485,7 +651,13 @@ export const ReelsView = memoView(function ReelsView(props: {
               </>
             )}
           </div>
-          <details className="extras reels-advanced">
+          <details
+            className="extras reels-advanced"
+            open={session.advanced}
+            onToggle={(e) => {
+              session.advanced = (e.currentTarget as HTMLDetailsElement).open;
+            }}
+          >
             <summary>
               <Icon name="settings" size={16} /> <span className="summary-label">{t.reelsAdvanced}</span>
               <Icon name="chevron" size={16} />
@@ -496,31 +668,25 @@ export const ReelsView = memoView(function ReelsView(props: {
                   label={t.silenceLevel}
                   value={opts.silenceDb}
                   onChange={(v) => set({ silenceDb: v })}
-                  options={[
-                    { value: null, label: t.silenceAuto },
-                    ...[-25, -30, -35, -40, -50, -60].map((v) => ({ value: v, label: `\u200E\u2212${-v} dB` })),
-                  ]}
+                  options={[{ value: null, label: t.silenceAuto }, ...SILENCE_DB.map((v) => ({ value: v, label: `‎−${-v} dB` }))]}
                 />
                 <Pick
                   label={t.silenceMin}
                   value={opts.silenceMin}
                   onChange={(v) => set({ silenceMin: v })}
-                  options={[0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3].map((v) => ({ value: v, label: t.secs(v) }))}
+                  options={SILENCE_MIN.map((v) => ({ value: v, label: t.secs(v) }))}
                 />
                 <Pick<number | null>
                   label={t.silencePadBefore}
                   value={opts.silencePadBefore}
                   onChange={(v) => set({ silencePadBefore: v })}
-                  options={[
-                    { value: null, label: t.sameAsAfter },
-                    ...[0, 0.05, 0.1, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) })),
-                  ]}
+                  options={[{ value: null, label: t.sameAsAfter }, ...SILENCE_PAD_BEFORE.map((v) => ({ value: v, label: t.secs(v) }))]}
                 />
                 <Pick
                   label={t.silencePad}
                   value={opts.silencePad}
                   onChange={(v) => set({ silencePad: v })}
-                  options={[0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: t.secs(v) }))}
+                  options={SILENCE_PAD.map((v) => ({ value: v, label: t.secs(v) }))}
                 />
               </div>
               <Hint className="mt-2" icon="wave" text={t.silenceHint} />
@@ -542,8 +708,9 @@ export const ReelsView = memoView(function ReelsView(props: {
           <button
             className="btn btn-primary btn-lg"
             data-primary
-            disabled={!source || playlist}
-            aria-disabled={starting}
+            disabled={!source || blocked}
+            aria-disabled={starting || undefined}
+            aria-busy={starting || undefined}
             onClick={() => void start()}
           >
             <Icon name="scissors" /> {starting ? t.reelsStarting : t.reelsStart}
@@ -553,7 +720,8 @@ export const ReelsView = memoView(function ReelsView(props: {
         <ol className="reels-steps" aria-label={t.reelsHow}>
           {steps.map((s, i) => (
             <li key={s.title}>
-              <span className="reels-step-icon">
+              {/* الرقم للعين: القائمة المرقّمة يقرأ قارئ الشاشة رقمها، فكان يُقرأ مرتين */}
+              <span className="reels-step-icon" aria-hidden="true">
                 <Icon name={s.icon} size={18} />
                 <span className="reels-step-n">{i + 1}</span>
               </span>

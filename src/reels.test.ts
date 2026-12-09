@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTO_SECS,
+  cleanReelsOptions,
   editedCuts,
+  localMediaPath,
+  singleVideoUrl,
   silenceKey,
   exportCues,
   fileStem,
@@ -374,5 +377,62 @@ describe("mergeRanges", () => {
       [130, 150],
     ]);
     expect(input[1]).toEqual([0, 61]);
+  });
+});
+
+describe("Reels tab input (RV)", () => {
+  const d = {
+    reelMin: 15,
+    reelMax: 90,
+    lineWords: 4,
+    pack: false,
+    removeMusic: false,
+    alignSpeech: false,
+    silenceDb: null,
+    silenceMin: 0.6,
+    silencePad: 0.15,
+    silencePadBefore: null,
+  };
+  it("keeps saved options that are valid and drops the rest", () => {
+    expect(cleanReelsOptions({ ...d, reelMin: 30, silenceDb: -40, pack: true, lineWords: null }, d)).toEqual({
+      ...d,
+      reelMin: 30,
+      silenceDb: -40,
+      pack: true,
+      lineWords: null,
+    });
+    const bad = { reelMin: 25, reelMax: "60", lineWords: 0, pack: "yes", silenceDb: -45, silenceMin: -1, silencePad: NaN };
+    expect(cleanReelsOptions(bad, d)).toEqual(d);
+    for (const raw of [null, 5, "x", [1, 2]]) expect(cleanReelsOptions(raw, d)).toEqual(d);
+  });
+  it("never leaves the shortest Reel at or above the longest", () => {
+    const o = cleanReelsOptions({ reelMin: 60, reelMax: 30 }, d);
+    expect(o.reelMax).toBeGreaterThan(o.reelMin);
+  });
+  it("reads a pasted file path: Copy as path, file URLs with Arabic, UNC and Unix", () => {
+    const exts = ["mp4", "wav", "mkv"];
+    expect(localMediaPath('"C:\\Users\\me\\Videos\\يقين\\clip1.mp4"', exts)).toBe("C:\\Users\\me\\Videos\\يقين\\clip1.mp4");
+    expect(localMediaPath("file:///C:/Users/me/%D9%8A%D9%82%D9%8A%D9%86/a%20b.MP4", exts)).toBe("C:\\Users\\me\\يقين\\a b.MP4");
+    expect(localMediaPath("file://nas/share/talk.mkv", exts)).toBe("\\\\nas\\share\\talk.mkv");
+    expect(localMediaPath("\\\\nas\\share\\talk.wav", exts)).toBe("\\\\nas\\share\\talk.wav");
+    expect(localMediaPath("/home/me/talk.mp4\n/home/me/other.mp4", exts)).toBe("/home/me/talk.mp4");
+    expect(localMediaPath("C:\\notes.txt", exts)).toBeNull();
+    expect(localMediaPath("https://youtu.be/abc", exts)).toBeNull();
+    expect(localMediaPath("clip1.mp4", exts)).toBeNull();
+    expect(localMediaPath("", exts)).toBeNull();
+  });
+  it("takes the video out of a playlist link, and leaves other links alone", () => {
+    expect(singleVideoUrl("https://www.youtube.com/watch?v=abc&list=PL1&index=3")).toBe("https://www.youtube.com/watch?v=abc");
+    expect(singleVideoUrl("https://youtu.be/abc?list=PL1&t=30")).toBe("https://youtu.be/abc?t=30");
+    expect(singleVideoUrl("https://music.youtube.com/watch?v=abc&list=RDAMVMabc&start_radio=1")).toBe(
+      "https://music.youtube.com/watch?v=abc",
+    );
+    expect(singleVideoUrl("https://www.youtube.com/playlist?list=PL1")).toBe("https://www.youtube.com/playlist?list=PL1");
+    expect(singleVideoUrl("https://vimeo.com/1?list=2")).toBe("https://vimeo.com/1?list=2");
+    expect(singleVideoUrl("not a url")).toBe("not a url");
+  });
+  it("keeps every SRT entry in one block when the text has blank lines", () => {
+    const srt = toSrt([cue(0, 1, "one\r\n\r\n two "), cue(1, 2, "three")]);
+    expect(srt).toBe("1\n00:00:00,000 --> 00:00:01,000\none\ntwo\n\n2\n00:00:01,000 --> 00:00:02,000\nthree\n");
   });
 });

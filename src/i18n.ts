@@ -826,7 +826,6 @@ const en = {
   reelsFileNote: "One video at a time. To split several files, use Convert → Analyze and extract.",
   reelsStart: "Find the clips",
   reelsStarting: "Starting…",
-  reelsStarted: (title: string) => `Started: \u2068${title}\u2069. Follow it in the list below.`,
   reelsHow: "How it works",
   reelsStep1: "A link or a file",
   reelsStep1Text: "Any site Khama downloads from, or a video on your computer.",
@@ -836,6 +835,22 @@ const en = {
   reelsStep3Text: "Move the edges, keep or cut pauses, fix the subtitle text.",
   reelsStep4: "Reels package",
   reelsStep4Text: "Every clip on its own, without silences, with an SRT in sync.",
+  // مراجعة قسم الريلز (RV)
+  reelsNotLink: "That isn't a video link. Paste a link from a site, or the path of a video on your computer.",
+  reelsFirstLink: "Only the first link is split: one video at a time.",
+  reelsLive: "This is a live stream. Split it into Reels once it has ended.",
+  reelsTooShort: (len: string, min: number) =>
+    `This video is ${len} long, shorter than the shortest Reel (${min} s), so no topic would fit. Choose a shorter Reel below.`,
+  reelsProjectQueued: "Waiting for its turn: another analysis or conversion is running.",
+  reelsProjectNoFit:
+    "No clip fits this Reel length. Choose another length below and apply it here, or open the studio to pick clips by hand.",
+  reelsProjectApply: (min: number, max: number) => `Apply ${min}–${max} s to this video`,
+  reelsProjectApplyHint: "Sorts its topics again with the Reel length chosen below. No new analysis is needed.",
+  reelsDropMany: (n: number) => `Only the first of the ${n} files is split: one video at a time.`,
+  reelsFileClear: (name: string) => `Remove ⁨${name}⁩`,
+  reelsNoAudio: "This file has no sound, so there's no speech to split into topics.",
+  topicsPickHint: "Tick topics or parts to export them here, or open the studio to see them on a timeline.",
+  topicTextCopied: "Copied",
   convertJobsEmpty: "Conversions will show up here.",
   stQueued: "Waiting in queue",
   stQueuedAt: (n: number, of: number) => `Waiting in queue (${n} of ${of})`,
@@ -920,12 +935,12 @@ const en = {
   chapterName: (n: number) => `Part ${n}`,
   timesCopied: "Copied as a two-column table: paste it into a spreadsheet or your notes.",
   chaptersCopied: "Copied. Paste it into the YouTube description and rename the parts.",
-  topicsFound: (n: number) => (n === 1 ? "Found 1 topic" : `Found ${n} topics`),
+  topicsFound: (n: number) => (n === 0 ? "No topics found" : n === 1 ? "Found 1 topic" : `Found ${n} topics`),
   topicsFrom: { subtitles: "from the subtitle file", captions: "from the site's captions", speech: "from the speech" } as Record<
     string,
     string
   >,
-  topicsReels: (n: number) => (n === 1 ? "1 fits a Reel" : `${n} fit a Reel`),
+  topicsReels: (n: number) => (n === 0 ? "no clip fits a Reel" : n === 1 ? "1 clip fits a Reel" : `${n} clips fit a Reel`),
   topicReel: "Reel",
   topicReelHint: (min: number, max: number) => `Between ${min} and ${max} s once the silences are removed`,
   topicLength: (before: string, after: string) => `${before} → ${after} without silences`,
@@ -1018,7 +1033,7 @@ const en = {
   removeMusic: "Remove music",
   removeMusicHint:
     "Takes the music out of each clip's audio and keeps the voices (the Voc_FT model, about 140 MB with its runtime, downloaded once). Takes about as long as the clip on this computer.",
-  reelsPack: (n: number) => (n === 1 ? "Reels package: 1 clip" : `Reels package: ${n} clips`),
+  reelsPack: (n: number) => (n === 0 ? "Reels package" : n === 1 ? "Reels package: 1 clip" : `Reels package: ${n} clips`),
   reelsPackHint:
     "One click: every clip that fits a Reel, each in its own file, without silences, re-encoded at a constant frame rate for editing, with its subtitles (SRT) timed to the clip after the cuts.",
   reelsPackNone: "No clip fits a Reel. Analyze again with another Reel length, or pick clips by hand.",
@@ -1923,7 +1938,6 @@ const ar: Dict = {
   reelsFileNote: "فيديو واحد في كل مرة. لتقسيم عدة ملفات: التحويل ← التحليل والاستخراج.",
   reelsStart: "استخرج المقاطع",
   reelsStarting: "جارٍ البدء…",
-  reelsStarted: (title: string) => `بدأ: \u2068${title}\u2069. تابعه في القائمة بالأسفل.`,
   reelsHow: "كيف يعمل",
   reelsStep1: "رابط أو ملف",
   reelsStep1Text: "من أي موقع تنزّل منه خامة، أو فيديو على جهازك.",
@@ -1933,6 +1947,21 @@ const ar: Dict = {
   reelsStep3Text: "حرّك الحدود، أبقِ الوقفات أو احذفها، وصحّح نص الترجمة.",
   reelsStep4: "باقة الريلز",
   reelsStep4Text: "كل مقطع وحده، بدون صمت، مع SRT متزامن.",
+  // مراجعة قسم الريلز (RV)
+  reelsNotLink: "هذا ليس رابط فيديو. الصق رابطًا من موقع، أو مسار فيديو على جهازك.",
+  reelsFirstLink: "يُقسَّم الرابط الأول وحده: فيديو واحد في كل مرة.",
+  reelsLive: "هذا بث مباشر. قسّمه إلى ريلز بعد أن ينتهي.",
+  reelsTooShort: (len: string, min: number) =>
+    `طول هذا الفيديو ${len}، أقصر من أقصر ريل (${min} ث)، فلن يصلح منه موضوع. اختر ريلًا أقصر بالأسفل.`,
+  reelsProjectQueued: "ينتظر دوره: تحليل أو تحويل آخر يعمل الآن.",
+  reelsProjectNoFit: "لا مقطع يصلح بهذه المدة. اختر مدة أخرى بالأسفل وطبّقها هنا، أو افتح الاستوديو لتختار المقاطع بنفسك.",
+  reelsProjectApply: (min: number, max: number) => `طبّق ${min}–${max} ث على هذا الفيديو`,
+  reelsProjectApplyHint: "يعيد فرز مواضيعه بمدة الريل المختارة بالأسفل، دون تحليل جديد.",
+  reelsDropMany: (n: number) => `يُقسَّم أول ملف من ${n} وحده: فيديو واحد في كل مرة.`,
+  reelsFileClear: (name: string) => `أزل ⁨${name}⁩`,
+  reelsNoAudio: "هذا الملف بدون صوت، فلا كلام يُقسَّم إلى مواضيع.",
+  topicsPickHint: "حدّد مواضيع أو أجزاء لتصدّرها من هنا، أو افتح الاستوديو لتراها على تايم لاين.",
+  topicTextCopied: "نُسخ",
   convertJobsEmpty: "ستظهر التحويلات هنا.",
   stQueued: "في الانتظار",
   stQueuedAt: (n, of) => `في الانتظار (${n} من ${of})`,
@@ -2015,9 +2044,12 @@ const ar: Dict = {
   timesCopied: "نُسخت جدولًا بعمودين: الصقه في جدول بيانات أو في ملاحظاتك.",
   chaptersCopied: "نُسخت. الصقها في وصف فيديو يوتيوب وغيّر أسماء الأجزاء.",
   topicsFound: (n: number) =>
-    `وُجد ${arCount(n, { one: "موضوع واحد", two: "موضوعان", few: "# مواضيع", many: "# موضوعًا", other: "# موضوع" })}`,
+    n === 0
+      ? "لم تُوجد مواضيع"
+      : `وُجد ${arCount(n, { one: "موضوع واحد", two: "موضوعان", few: "# مواضيع", many: "# موضوعًا", other: "# موضوع" })}`,
   topicsFrom: { subtitles: "من ملف الترجمة", captions: "من ترجمة الموقع", speech: "من تفريغ الكلام" },
-  topicsReels: (n: number) => (n === 1 ? "واحد يصلح ريلًا" : n === 2 ? "اثنان يصلحان ريلًا" : `${n} تصلح ريلًا`),
+  topicsReels: (n: number) =>
+    n === 0 ? "لا مقطع يصلح ريلًا" : n === 1 ? "مقطع واحد يصلح ريلًا" : n === 2 ? "مقطعان يصلحان ريلًا" : `${arCount(n, arClips)} تصلح ريلًا`,
   topicReel: "ريل",
   topicReelHint: (min, max) => `بين ${min} و${max} ث بعد حذف الصمت`,
   topicLength: (before, after) => `${before} ← ${after} بدون صمت`,
@@ -2125,7 +2157,8 @@ const ar: Dict = {
   removeMusic: "إزالة الموسيقى",
   removeMusicHint:
     "يُخرج الموسيقى من صوت كل مقطع ويُبقي الأصوات (نموذج Voc_FT ومحرّكه، نحو ‏140 MB تُنزَّل مرة واحدة). يأخذ على هذا الجهاز نحو طول المقطع.",
-  reelsPack: (n: number) => (n === 1 ? "باقة الريلز: مقطع واحد" : n === 2 ? "باقة الريلز: مقطعان" : `باقة الريلز: ${arCount(n, arClips)}`),
+  reelsPack: (n: number) =>
+    n === 0 ? "باقة الريلز" : n === 1 ? "باقة الريلز: مقطع واحد" : n === 2 ? "باقة الريلز: مقطعان" : `باقة الريلز: ${arCount(n, arClips)}`,
   reelsPackHint:
     "بنقرة واحدة: كل مقطع يصلح ريلًا في ملف مستقل، بدون صمت، بمعدل إطارات ثابت جاهز للمونتاج، ومعه ترجمته (SRT) متزامنة مع المقطع بعد القص.",
   reelsPackNone: "لا مقطع يصلح ريلًا. حلّل من جديد بمدة ريل أخرى، أو اختر المقاطع بنفسك.",

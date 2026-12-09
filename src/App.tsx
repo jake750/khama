@@ -978,6 +978,9 @@ export default function App() {
             const first = paths.find(isMedia);
             if (tabNowRef.current === "reels" && first) {
               setReelsInject({ source: first, n: Date.now() });
+              // عدة ملفات على قسم يقسّم واحدًا: يقال أيها أُخذ بدل أن تختفي البقية بصمت
+              const media = paths.filter(isMedia).length;
+              if (media > 1) toast(tRef.current.reelsDropMany(media));
               return;
             }
             addFiles(paths);
@@ -1145,10 +1148,14 @@ export default function App() {
             title: reelsJob.title,
             thumbnail: reelsJob.thumbnail,
             active: isActive(reelsJob),
+            queued: reelsJob.state === "queued",
             percent: overallPercent(reelsJob),
+            eta: reelsJob.eta,
             failed: reelsJob.state === "error",
+            error: reelsJob.error,
             topics: reelsJob.topics?.length ?? 0,
             fit: reelsJob.topics ? fittingKeys(topicsView(reelsJob)?.plans ?? []).size : 0,
+            reel: topicsView(reelsJob)?.range,
           }
         : null,
     [reelsJob],
@@ -1575,8 +1582,16 @@ ${navigator.userAgent}`).catch(() => {})
       j.title,
       presetById("topics")?.name[lang] ?? "topics",
     )
-      // التحليل في قسم الريلز: هناك الاستوديو والباقة (والهاتف بلا ريلز: يبقى في التحويل)
-      .then(() => setTab(isMobile ? "convert" : "reels"))
+      // التحليل في قسم الريلز: هناك الاستوديو والباقة (والهاتف بلا ريلز: يبقى في التحويل).
+      // ويصير مشروع الشاشة كما لو بدأ منها: تقدّمه فوقها، ويُفتح الاستوديو حين ينتهي، وصورة الفيديو معه
+      .then((id) => {
+        if (!isMobile) {
+          reelsProjectRef.current = id;
+          setReelsProjectId(id);
+        }
+        if (j.thumbnail) setJobs((prev) => prev.map((x) => (x.id === id && !x.thumbnail ? { ...x, thumbnail: j.thumbnail } : x)));
+        setTab(isMobile ? "convert" : "reels");
+      })
       .catch(logError("findTopics"));
   };
 
@@ -1746,6 +1761,21 @@ ${navigator.userAgent}`).catch(() => {})
                     <ReelsView
                       project={reelsProject}
                       onOpenStudio={reelsProjectId != null ? () => openStudioFor(reelsProjectId) : undefined}
+                      onCancelProject={reelsJob && isActive(reelsJob) ? () => cancel(reelsJob) : undefined}
+                      onRetryProject={reelsJob?.state === "error" ? () => retry(reelsJob) : undefined}
+                      onProjectReel={
+                        reelsJob?.state === "done" && reelsJob.topics?.length
+                          ? ([reelMin, reelMax]) =>
+                              // المواضيع تُصنَّف من خيارات المهمة (topicsView): تغييرها يعيد الفرز والأجزاء والباقة والاستوديو
+                              setJobs((prev) =>
+                                prev.map((j) =>
+                                  j.id === reelsJob.id && j.convert
+                                    ? { ...j, convert: { ...j.convert, options: { ...j.convert.options, reelMin, reelMax } } }
+                                    : j,
+                                ),
+                              )
+                          : undefined
+                      }
                       settings={settings}
                       session={reelsSession}
                       inject={reelsInject}

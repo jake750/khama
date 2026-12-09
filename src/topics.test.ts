@@ -124,3 +124,21 @@ describe("تحليل المواضيع", () => {
     expect(removedSilences(undefined)).toEqual([]);
   });
 });
+
+describe("قائمة المواضيع (RV)", () => {
+  it("يحسب الطول بعد الحذف كما يصنّف التقسيم، ولو تداخلت فترات الحذف", () => {
+    // فترتان متداخلتان (5 ث فعلية): كانتا تُطرحان 8 ث فيصير الموضوع أقصر من الريل
+    const rows = topicRows([{ start: 0, end: 20, title: "", text: "" }], [], 0, [15, 90], 0, [
+      [2, 6],
+      [3, 7],
+    ]);
+    expect(rows[0].after).toBeCloseTo(15);
+    expect(rows[0].reel).toBe(true);
+  });
+  it("لا يكسر أعمدة الجدول بـ Tab أو سطر جديد داخل العنوان والنص", () => {
+    const rows = topicRows([{ start: 0, end: 40, title: "a\tb", text: "line 1\r\nline 2" }], [], 0, [15, 90]);
+    const line = topicsText(rows, "Reel");
+    expect(line.split("\n")).toHaveLength(1);
+    expect(line.split("\t").slice(5)).toEqual(["a b", "line 1 line 2"]);
+  });
+});

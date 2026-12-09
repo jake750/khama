@@ -1,3 +1,4 @@
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef, useState } from "react";
 import type { Cue, SilenceLevels, TimelineMarker, Word } from "../api";
 import { formatDuration, formatTimecode } from "../format";
@@ -142,11 +143,23 @@ export function TopicPanel(props: {
       if (!next.delete(i)) next.add(i);
       return next;
     });
-  const fullText = (r: { start: number; end: number }) =>
+  /** كلام المدى كله من الترجمة: بالحدود الآن لا المقترحة (بعد تحريك الحدّين كان يُعرض ويُنسخ كلام المدى الأول) */
+  const fullText = ([start, end]: Range) =>
     (props.cues ?? [])
-      .filter((c) => c.start >= r.start - 0.05 && c.start < r.end)
+      .filter((c) => c.start >= start - 0.05 && c.start < end)
       .map((c) => c.text)
       .join(" ");
+  // «انسخ النص» بلا أي أثر كان لا يُعرف أنسخ أم لا: يصير «نُسخ» لحظة
+  const [copied, setCopied] = useState<number | null>(null);
+  useEffect(() => {
+    if (copied == null) return;
+    const id = window.setTimeout(() => setCopied(null), 1600);
+    return () => window.clearTimeout(id);
+  }, [copied]);
+  const copyText = (i: number, text: string) =>
+    writeText(text)
+      .then(() => setCopied(i))
+      .catch(() => {});
   const init = props.clipEdits;
   const [picked, setPicked] = useState<Set<string>>(() => new Set(init?.picked));
   const [o, setO] = useState<ExportOptions>(() => init?.o ?? exportDefaults());
@@ -199,6 +212,8 @@ export function TopicPanel(props: {
   const nudge = (key: string, base: Range) => (edge: 0 | 1, by: number) =>
     setShift((cur) => ({ ...cur, [key]: nudged(base, cur[key], edge, by, edgeMax()) }));
   const titleOf = (i: number) => titles[i] ?? props.rows[i]?.title ?? "";
+  /** اسم الموضوع لقارئ الشاشة: عنوانه، أو «الموضوع n» إن كان بلا عنوان (كان مربع الاختيار يُسمّى بالأوقات وحدها) */
+  const nameOf = (i: number) => titleOf(i).trim() || t.markerTopic(i + 1);
   const clips = selectedClips(props.rows, props.plans, picked, at, titleOf, t.topicPart);
   const sections = clips.map((c) => c.range);
   const names = clips.map((c) => c.name);
@@ -285,7 +300,7 @@ export function TopicPanel(props: {
           >
             <Icon name="layers" size={14} /> {t.reelsPack(packClips.length)}
           </button>
-          <button className="btn btn-sm" onClick={pickFitting}>
+          <button className="btn btn-sm" disabled={!fitting.size} title={fitting.size ? undefined : t.reelsPackNone} onClick={pickFitting}>
             <Icon name="check" size={14} /> {t.selectReels}
           </button>
           {picked.size > 0 && (
@@ -310,7 +325,7 @@ export function TopicPanel(props: {
                     className="topic-check"
                     checked={picked.has(`${i}`)}
                     onChange={() => toggle(`${i}`)}
-                    aria-label={`${formatTimecode(rng[0])}–${formatTimecode(rng[1])} ${titleOf(i)}`}
+                    aria-label={`${nameOf(i)} · ${formatTimecode(rng[0])}–${formatTimecode(rng[1])}`}
                   />
                 )}
                 {playButton(`${i}`, rng)}
@@ -334,7 +349,7 @@ export function TopicPanel(props: {
                   dir="auto"
                   value={titleOf(i)}
                   placeholder={t.markerTopic(i + 1)}
-                  aria-label={t.topicTitleLabel}
+                  aria-label={`${t.topicTitleLabel} · ${t.markerTopic(i + 1)}`}
                   title={t.topicTitleHint}
                   onChange={(e) => setTitles((cur) => ({ ...cur, [i]: e.target.value }))}
                 />
@@ -346,7 +361,7 @@ export function TopicPanel(props: {
                 )
               )}
               <div className="faint topic-text" dir="auto">
-                {open.has(i) ? fullText(r) : r.text}
+                {open.has(i) ? fullText(rng) : r.text}
               </div>
               {/* الملخص أول 160 حرفًا فقط: النص كاملًا من الترجمة نفسها، ليعرف ما في الموضوع قبل تصديره */}
               {(props.cues?.length ?? 0) > 0 && r.text.endsWith("…") && (
@@ -355,8 +370,8 @@ export function TopicPanel(props: {
                     <Icon name="captions" size={16} /> {open.has(i) ? t.topicTextLess : t.topicTextAll}
                   </button>
                   {open.has(i) && (
-                    <button className="btn btn-sm btn-ghost" onClick={() => navigator.clipboard?.writeText(fullText(r)).catch(() => {})}>
-                      <Icon name="copy" size={16} /> {t.topicTextCopy}
+                    <button className="btn btn-sm btn-ghost" onClick={() => copyText(i, fullText(rng))}>
+                      <Icon name={copied === i ? "check" : "copy"} size={16} /> {copied === i ? t.topicTextCopied : t.topicTextCopy}
                     </button>
                   )}
                 </div>
@@ -375,7 +390,7 @@ export function TopicPanel(props: {
                               type="checkbox"
                               checked={picked.has(key)}
                               onChange={() => toggle(key)}
-                              aria-label={`${titleOf(i)} · ${t.topicPart(k + 1)}`}
+                              aria-label={`${nameOf(i)} · ${t.topicPart(k + 1)}`}
                             />
                           )}
                           <span>{t.topicPart(k + 1)}</span>
@@ -393,6 +408,7 @@ export function TopicPanel(props: {
         })}
       </ol>
 
+      {props.onExport && sections.length === 0 && props.rows.length > 0 && <div className="faint topic-pick-hint">{t.topicsPickHint}</div>}
       {props.onExport && sections.length > 0 && (
         <div className="topic-export">
           <div className="pick-grid">
@@ -406,7 +422,8 @@ export function TopicPanel(props: {
               ]}
             />
             {props.hasCues && (
-              <>
+              // بلا ترجمة لا أسطر: «ثوانٍ لكل سطر» كانت تبقى فعّالة وحدها بجانب عدد الكلمات المعطّل
+              <fieldset className="contents-fieldset" disabled={!o.subs}>
                 <LineWords value={o.maxWords} disabled={!o.subs} onChange={(maxWords) => setO({ ...o, maxWords })} />
                 <Pick<number | null>
                   label={t.lineSecs}
@@ -415,7 +432,7 @@ export function TopicPanel(props: {
                   title={t.lineSecsHint}
                   options={[{ value: AUTO_SECS, label: t.lineSecsAuto }, ...[2, 3, 3.5, 5].map((v) => ({ value: v, label: t.secs(v) }))]}
                 />
-              </>
+              </fieldset>
             )}
           </div>
           <div className="topic-toggles">

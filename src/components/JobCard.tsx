@@ -4,6 +4,7 @@ import type { Range, SilenceEdits, TopicPlan } from "../reels";
 import { LevelsLine, TopicPanel, type ClipEdits, type ExportOptions } from "./TopicPanel";
 import { SceneExport, SilenceView } from "./SilenceView";
 import { removedSilences, silencePads } from "../topics";
+import { fittingKeys } from "../studio";
 import { formatDuration, formatEta, formatSpeed, formatTimecode } from "../format";
 import { errorText, numLocale, useI18n, type Dict } from "../i18n";
 import { ErrorBox, type ErrorFix } from "./ErrorBox";
@@ -354,7 +355,8 @@ export function JobCard(props: {
             plans={props.topicPlans ?? []}
             summary={[
               j.transcript ? t.topicsFrom[j.transcript] : "",
-              props.reelRange ? t.topicsReels(props.topicRows.filter((r) => r.reel).length) : "",
+              // ما يصلح مقاطعَ (المواضيع وأجزاؤها) كلوحة المشروع والباقة: كان يعدّ المواضيع الكاملة وحدها فيختلف الرقمان
+              props.reelRange ? t.topicsReels(fittingKeys(props.topicPlans ?? []).size) : "",
             ]
               .filter(Boolean)
               .join(" · ")}
