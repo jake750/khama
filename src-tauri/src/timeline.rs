@@ -41,6 +41,8 @@ const STANDARD: &[(u64, bool)] = &[
     (50, false),
     (60, true),
     (60, false),
+    // 119.88 (تصوير بطيء بكاميرات NTSC): كان يُعدّ 120 فتنزاح نقاط القطع 3.6 ث كل ساعة
+    (120, true),
     (120, false),
 ];
 
@@ -58,7 +60,7 @@ impl Rate {
             fps: nominal(tb, ntsc),
             tb,
             ntsc,
-            df: df && ntsc && tb % 30 == 0,
+            df: df && ntsc && matches!(tb, 30 | 60),
         }
     }
 
@@ -273,20 +275,64 @@ pub fn source_to_timeline(x: f64, clips: &[Clip], end: bool) -> Option<f64> {
     }
 }
 
-/// وقت على ناتج الواجهة (القطع موصولة بأطوالها قبل التقريب، كما يحسب exportCues) ← ثوانٍ على التايم لاين
-pub fn output_to_timeline(t: f64, pieces: &[[f64; 2]], clips: &[Clip], rate: Rate, end: bool) -> Option<f64> {
-    let mut at = 0.0;
-    let last = pieces.iter().rposition(|[a, b]| b > a)?;
-    for (i, &[a, b]) in pieces.iter().enumerate() {
-        let len = (b - a).max(0.0);
-        let inside = if end { t > at && t <= at + len } else { t >= at && t < at + len };
-        if inside || i == last {
-            let src = a + (t - at).clamp(0.0, len);
-            return source_to_timeline(src * rate.fps, clips, end).map(|f| f / rate.fps);
+/// القطع كما يراها ناتج الواجهة (موصولة بأطوالها قبل التقريب، كما يحسب exportCues) وكما وُضعت على
+/// التايم لاين، لنقل أوقات الناتج إليه
+pub struct OutputMap {
+    /// نهاية كل قطعة على الناتج (ث)، تراكمية
+    ends: Vec<f64>,
+    /// لكل قطعة: بدايتها في المصدر (ث)، وإطارا بدايتها ونهايتها في المصدر بعد التقريب، وموضعها على التايم لاين
+    pieces: Vec<(f64, u64, u64, u64)>,
+    fps: f64,
+    /// طول التايم لاين بالإطارات (= `total` للقطع)
+    total: u64,
+}
+
+impl OutputMap {
+    /// بالتقريب نفسه الذي يضع به `layout` القطع: كل قطعة باقية تأتي بعد ما قبلها مباشرة على التايم لاين،
+    /// متلاصقة أو لا، فموضعها مجموع أطوال ما قبلها. قطعة تكرّر جزءًا من المصدر (أو تتقاطع مع أخرى) كانت
+    /// تُبحث بوقت مصدرها فتقع ترجمتها على أول نسخة منه
+    pub fn new(pieces: &[[f64; 2]], rate: Rate, max: u64) -> Self {
+        let (mut ends, mut out) = (Vec::with_capacity(pieces.len()), Vec::with_capacity(pieces.len()));
+        let (mut t, mut at) = (0.0, 0);
+        for &[a, b] in pieces {
+            t += (b - a).max(0.0);
+            ends.push(t);
+            let (i, o) = (rate.frames(a).min(max), rate.frames(b).min(max));
+            let o = o.max(i);
+            out.push((a, i, o, at));
+            at += o - i;
         }
-        at += len;
+        OutputMap {
+            ends,
+            pieces: out,
+            fps: rate.fps,
+            total: at,
+        }
     }
-    None
+
+    /// وقت على الناتج ← إطار على التايم لاين (بكسوره). على الحد بين قطعتين: البداية من التالية، والنهاية من
+    /// السابقة. بحث ثنائي: محاضرة ساعات بآلاف القطع وآلاف الأسطر كانت تمرّ على القطع كلها لكل سطر
+    pub fn to_timeline(&self, t: f64, end: bool) -> Option<f64> {
+        if t.is_nan() {
+            return None;
+        }
+        let last = self
+            .pieces
+            .iter()
+            .rposition(|p| p.2 > p.1)
+            .or_else(|| (!self.pieces.is_empty()).then_some(self.pieces.len() - 1))?;
+        let k = if end {
+            self.ends.partition_point(|e| *e < t)
+        } else {
+            self.ends.partition_point(|e| *e <= t)
+        };
+        let k = k.min(last);
+        let (a, i, o, at) = self.pieces[k];
+        let before = if k == 0 { 0.0 } else { self.ends[k - 1] };
+        let len = self.ends[k] - before;
+        let src = (a + (t - before).clamp(0.0, len)) * self.fps;
+        Some(at as f64 + (src - i as f64).clamp(0.0, (o - i) as f64))
+    }
 }
 
 // ======================= XML (Final Cut Pro 7، xmeml 4) =======================
@@ -595,11 +641,18 @@ pub fn edl_markers(marks: &[Mark], r: Rate, title: &str) -> String {
     out
 }
 
+/// حقل نصي في الجدول. اسم يبدأ بـ = أو + أو - أو @ يقرؤه Excel وGoogle Sheets معادلةً تُنفَّذ عند
+/// فتح الملف (عنوان الموضوع من ترجمة فيديو من الإنترنت قد يكون «=HYPERLINK(…)»): تسبقه ' فيبقى نصًا
 fn csv_field(s: &str) -> String {
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
     if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
-        s.to_string()
+        s
     }
 }
 
@@ -672,30 +725,34 @@ pub struct TimelineRequest {
     pub markers_only: bool,
 }
 
-/// الترجمة على التايم لاين: كل سطر يُنقل إلى مواضع القطع بعد تقريبها إلى الإطارات
-pub fn timeline_cues(cues: &[TimelineCue], pieces: &[[f64; 2]], clips: &[Clip], rate: Rate) -> Vec<crate::srt::Cue> {
-    let end_max = rate.secs(total(clips));
-    let mut out: Vec<crate::srt::Cue> = cues
+/// الترجمة على التايم لاين: كل سطر يُنقل إلى مواضع القطع بعد تقريبها إلى الإطارات، وحدّاه على إطارين
+/// (برامج المونتاج تقرّب SRT إلى الإطارات حين تستورده، فكان سطران متلاصقان يتداخلان أو يفصل بينهما إطار)
+pub fn timeline_cues(cues: &[TimelineCue], map: &OutputMap) -> Vec<crate::srt::Cue> {
+    let mut frames: Vec<(u64, u64, &str)> = cues
         .iter()
         .filter_map(|c| {
-            let start = output_to_timeline(c.start, pieces, clips, rate, false)?;
-            let end = output_to_timeline(c.end, pieces, clips, rate, true)?.min(end_max);
-            (end - start >= 0.02 && !c.text.trim().is_empty()).then(|| crate::srt::Cue {
-                start: (start * 1000.0).round() / 1000.0,
-                end: (end * 1000.0).round() / 1000.0,
-                text: c.text.trim().to_string(),
-            })
+            let start = map.to_timeline(c.start, false)?.round() as u64;
+            let end = (map.to_timeline(c.end, true)?.round() as u64).min(map.total);
+            (end > start && !c.text.trim().is_empty()).then_some((start, end, c.text.trim()))
         })
         .collect();
-    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    frames.sort_by_key(|f| f.0);
     // لا يتداخل سطران بعد التقريب
-    for i in 1..out.len() {
-        if out[i].start < out[i - 1].end {
-            out[i - 1].end = out[i].start;
+    for i in 1..frames.len() {
+        if frames[i].0 < frames[i - 1].1 {
+            frames[i - 1].1 = frames[i].0;
         }
     }
-    out.retain(|c| c.end > c.start);
-    out
+    let ms = |f: u64| (f as f64 / map.fps * 1000.0).round() / 1000.0;
+    frames
+        .into_iter()
+        .filter(|f| f.1 > f.0)
+        .map(|(s, e, text)| crate::srt::Cue {
+            start: ms(s),
+            end: ms(e),
+            text: text.to_string(),
+        })
+        .collect()
 }
 
 /// اسم ملف آمن: بلا فواصل مسار ولا رموز يمنعها Windows، وبطول معقول
@@ -755,7 +812,7 @@ pub fn render(req: &TimelineRequest, m: &Media) -> Result<Vec<(&'static str, Str
             files.push((" markers.edl", edl_markers(&marks, m.rate, &req.name)));
         }
     }
-    let cues = timeline_cues(&req.cues, pieces, &clips, m.rate);
+    let cues = timeline_cues(&req.cues, &OutputMap::new(pieces, m.rate, m.frames));
     if !cues.is_empty() {
         files.push((".srt", crate::srt::write(&cues)));
     }
@@ -905,6 +962,20 @@ mod tests {
         // معدل غريب يبقى كما هو مقرّبًا
         assert_eq!((Rate::new(15.0, false).tb, Rate::new(15.0, false).ntsc), (15, false));
         assert_eq!(Rate::new(f64::NAN, false).tb, 30);
+        // 119.88 و120 مختلفان: ساعة على الخطأ تنزاح 431 إطارًا
+        let hfr = Rate::new(120000.0 / 1001.0, true);
+        assert_eq!((hfr.tb, hfr.ntsc, hfr.df), (120, true, false), "لا drop-frame إلا لـ 29.97 و59.94");
+        assert_eq!(hfr.frames(3600.0), 431_568);
+        assert_eq!(Rate::new(120.0, false).ntsc, false);
+    }
+
+    #[test]
+    fn csv_fields_never_run_as_formulas() {
+        assert_eq!(csv_field("=HYPERLINK(\"x\")"), "\"'=HYPERLINK(\"\"x\"\")\"");
+        assert_eq!(csv_field("+1"), "'+1");
+        assert_eq!(csv_field("-كلام"), "'-كلام");
+        assert_eq!(csv_field("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(csv_field("الصبر - والشكر"), "الصبر - والشكر");
     }
 
     #[test]
@@ -989,17 +1060,60 @@ mod tests {
             end: 99.0 * 1.01 + 0.8,
             text: "آخر سطر".into(),
         };
-        let out = timeline_cues(&[cue], &pieces, &clips, r);
+        let out = timeline_cues(&[cue], &OutputMap::new(&pieces, r, 100_000));
         assert_eq!(out.len(), 1);
         assert!((out[0].start - 99.2).abs() < 0.001, "{}", out[0].start);
         assert!((out[0].end - 99.8).abs() < 0.001, "{}", out[0].end);
+    }
+
+    /// 3000 قطعة بأطوال لا تساوي عددًا صحيحًا من الإطارات على 29.97: كل سطر يبدأ مع قطعته على الناتج
+    /// يقع على إطار بداية مقطعها في XML بالضبط، حتى آخر قطعة (لا انزياح يتراكم)
+    #[test]
+    fn many_ntsc_cuts_keep_subtitles_on_their_clips() {
+        let r = Rate::new(30000.0 / 1001.0, false);
+        let pieces: Vec<[f64; 2]> = (0..3000)
+            .map(|i| [i as f64 * 1.37 + 0.011, i as f64 * 1.37 + 0.7 + (i % 7) as f64 * 0.05])
+            .collect();
+        let clips = layout_with(&pieces, r, u64::MAX, false);
+        assert_eq!(clips.len(), 3000);
+        let map = OutputMap::new(&pieces, r, u64::MAX);
+        let mut at = 0.0;
+        let mut cues = Vec::new();
+        for [a, b] in &pieces {
+            cues.push(TimelineCue {
+                start: at,
+                end: at + (b - a),
+                text: "سطر".into(),
+            });
+            at += b - a;
+        }
+        let out = timeline_cues(&cues, &map);
+        assert_eq!(out.len(), 3000);
+        for (c, clip) in out.iter().zip(&clips) {
+            assert_eq!(r.frames(c.start), clip.at, "{c:?}");
+            assert_eq!(r.frames(c.end), clip.at + clip.len(), "{c:?}");
+        }
+        assert_eq!(r.frames(out[2999].end), total(&clips));
+    }
+
+    /// قطعة تكرّر جزءًا من المصدر: ترجمتها على نسختها هي، لا على أول نسخة
+    #[test]
+    fn repeated_source_ranges_keep_their_own_subtitles() {
+        let r = Rate::new(25.0, false);
+        let pieces = [[0.0, 2.0], [5.0, 6.0], [0.0, 2.0]];
+        let cue = TimelineCue {
+            start: 3.4,
+            end: 4.0,
+            text: "ثانية".into(),
+        };
+        let out = timeline_cues(&[cue], &OutputMap::new(&pieces, r, 10_000));
+        assert_eq!((out[0].start, out[0].end), (3.4, 4.0));
     }
 
     #[test]
     fn overlapping_cues_are_trimmed() {
         let r = Rate::new(25.0, false);
         let pieces = [[0.0, 10.0]];
-        let clips = layout(&pieces, r, 1000);
         let cues = [
             TimelineCue {
                 start: 1.0,
@@ -1022,10 +1136,11 @@ mod tests {
                 text: " ".into(),
             },
         ];
-        let out = timeline_cues(&cues, &pieces, &clips, r);
+        let out = timeline_cues(&cues, &OutputMap::new(&pieces, r, 1000));
+        // 2.5 ث = الإطار 62.5 على 25: يُقرَّب إلى 63 (2.52 ث) كما يقرّبه برنامج المونتاج
         assert_eq!(
             out.iter().map(|c| (c.start, c.end)).collect::<Vec<_>>(),
-            vec![(1.0, 2.5), (2.5, 4.0), (9.0, 10.0)]
+            vec![(1.0, 2.52), (2.52, 4.0), (9.0, 10.0)]
         );
     }
 
@@ -1141,7 +1256,8 @@ mod tests {
         };
         let files = render(&req, &m).unwrap();
         assert_eq!(files.iter().map(|f| f.0).collect::<Vec<_>>(), vec![".xml", ".edl", ".srt"]);
-        assert!(files[2].1.contains("00:00:00,500 --> 00:00:01,500\nسطر"));
+        // الترجمة على حدود الإطارات كالمقاطع: 0.5 ث = 12.5 إطارًا عند 25 ← الإطار 13
+        assert!(files[2].1.contains("00:00:00,520 --> 00:00:01,520\nسطر"), "{:?}", files[2].1);
         // بلا قطع = الملف كله، وقطع كلها خارج الملف = خطأ واضح
         let whole = TimelineRequest {
             pieces: vec![],
