@@ -50,8 +50,12 @@ pub(super) async fn run_ffmpeg(
     state: &'static str,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<String>, AppError> {
+    // رسم فلاتر طويل (مئات الفترات المحذوفة) في ملف بمجلد العمل (graph_to_file)
+    static GRAPHS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = format!("graph-{}.txt", GRAPHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let args = graph_to_file(args, cwd, &name)?;
     let mut cmd = tools::command(&tools.ffmpeg);
-    cmd.args(args).current_dir(cwd);
+    cmd.args(&args).current_dir(cwd);
     let mut last = Instant::now() - Duration::from_secs(1);
     let mut speed: Option<f64> = None;
     let outcome = run_streaming(cmd, cancel, |line| {

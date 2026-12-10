@@ -37,6 +37,7 @@ fn video(w: u32, h: u32) -> MediaInfo {
             bit_depth: 8,
             hdr: false,
             interlaced: false,
+            start: 0.0,
         }),
         audio: vec![AudioInfo {
             codec: "aac".into(),
@@ -1085,7 +1086,9 @@ fn clean_voice_replaces_audio_and_keeps_cut_times() {
     let s = joined(&build_plan(&p, &voiced, &src, &[], Path::new("o.mp4"), None).unwrap());
     assert!(s.contains("-ss 100.000 -to 130.000 -i in.mp4 -i stem.wav"), "{s}");
     assert!(
-        s.contains("[1:a:0]aresample=async=1:first_pts=0,asetnsamples=n=256:p=0,aselect='not(gte(t,10.0000)*lt(t,12.0000))'"),
+        s.contains(
+            "[1:a:0]aresample=48000,aresample=async=1:first_pts=0,asetnsamples=n=256:p=0,aselect='not(gte(t,10.0000)*lt(t,12.0000))'"
+        ),
         "{s}"
     );
     assert!(s.contains("-map [aout]") && s.contains("-shortest"), "{s}");
@@ -1138,7 +1141,8 @@ fn ts_lead_spares_the_replacement_audio_and_odd_rates_stay() {
         .unwrap(),
     );
     assert!(s.contains("-to 12.000 -i in.ts -i voice.wav"), "{s}");
-    assert!(!s.contains("[1:a:0]aresample"), "{s}");
+    // بمعدل عينات المصدر فقط، بلا حذف فترة البحث المبكر
+    assert!(s.contains("[1:a:0]aresample=48000[aout]"), "{s}");
     // بلا نهاية: لا حد للمدة (مدة حاوية TS قد تكون أقصر من الحقيقة)
     let open = ConvertOptions {
         start: Some(20.0),

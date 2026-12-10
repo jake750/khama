@@ -37,6 +37,7 @@ Failed job cards show the same fix button (cookies, update yt-dlp) as the main e
 | `fileCorrupt` | The file is damaged or incomplete (maybe it was still being copied). Copy it again, or try another copy. | — |
 | `hwEncoder` | The graphics card encoder failed. Turn off the graphics card option and try again. | — |
 | `noStreams` | This file has no video or audio that this format can use. | — |
+| `nothingLeft` | The removed parts cover the whole clip, so nothing is left to export. Keep some of it and try again. | — |
 | `oddSize` | This format needs an even width and height. Pick a size from the list instead of the original. | — |
 | `encodeFailed` | The conversion failed. Check the technical details, and try turning off the graphics card option. | — |
 | `loudnessFailed` | Couldn't measure the audio loudness. Turn loudness off and try again, or check the file plays with sound. | — |

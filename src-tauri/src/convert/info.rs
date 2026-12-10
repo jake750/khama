@@ -17,6 +17,11 @@ pub struct VideoInfo {
     pub bit_depth: u32,
     pub hdr: bool,
     pub interlaced: bool,
+    /// وقت أول إطار من بداية الملف (ث، بعد طرح start_time الحاوية): شبكة الإطارات التي تُقص عليها
+    /// المقاطع، فتبدأ الصورة والصوت من اللحظة نفسها. داخلي (لا يصل للواجهة)
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub start: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +107,10 @@ pub fn parse_probe(path: &Path, size: u64, j: &Value) -> MediaInfo {
                     bit_depth,
                     hdr: matches!(transfer, "smpte2084" | "arib-std-b67"),
                     interlaced: !matches!(field, "progressive" | "unknown" | ""),
+                    start: {
+                        let t = |v: &Value| v.as_str().and_then(num).filter(|t| t.is_finite());
+                        (t(&s["start_time"]).unwrap_or(0.0) - t(&j["format"]["start_time"]).unwrap_or(0.0)).max(0.0)
+                    },
                 });
             }
             Some("audio") => audio.push(AudioInfo {

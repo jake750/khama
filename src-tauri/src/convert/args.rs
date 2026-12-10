@@ -464,8 +464,10 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
     let grid = cut_rate(o, v);
     let st = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
     let voff = if keep_ts { 0.0 } else { st };
-    let cuts = snapped_cuts(o, grid.map(|r| (rate_value(r), voff)));
-    if let Some(e) = video_cut_expr(&cuts, grid.map(rate_value), voff) {
+    // الشبكة تبدأ من بداية المقطع في الحالين: مع ‎-copyts‎ كانت من صفر الملف بينما fps:start_time يبدأ
+    // الإطارات من البداية، فبداية لا تقع على مضاعف الإطار تضع حدود الحذف على الإطارات نفسها
+    let cuts = snapped_cuts(o, grid.as_deref().map(|r| (rate_value(r), st)));
+    if let Some(e) = video_cut_expr(&cuts, grid.as_deref().map(rate_value), voff) {
         // N/FRAME_RATE يفترض إطارات متساوية المسافة بالمعدل الاسمي (r_frame_rate، 60 أو 90 في
         // تسجيلات الهاتف بينما المتوسط ~30): بلا توحيد المعدل قبله يخرج الفيديو أقصر من الصوت
         // ويفقدان التزامن. نوحّده أولًا (المعدل المطلوب، أو أقرب معدل قياسي للمتوسط)
@@ -476,7 +478,7 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
         } else {
             0.0
         };
-        if let Some(r) = grid {
+        if let Some(r) = &grid {
             f.push(format!("fps={r}:start_time={from:.3}"));
         }
         f.push(format!("select='{e}',setpts=N/FRAME_RATE/TB"));
@@ -499,7 +501,7 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
         let out_rate = if cuts.is_empty() {
             rate.map(str::to_string).or_else(|| own_rate(v))
         } else {
-            grid.map(str::to_string)
+            grid.clone()
         };
         if let Some(r) = out_rate.filter(|_| sp > 1.0) {
             f.push(format!("fps={r}"));
@@ -508,9 +510,45 @@ pub(super) fn video_filters(p: &Preset, o: &ConvertOptions, v: &VideoInfo, keep_
     f
 }
 
-/// معدل الصورة على شبكته تُحذف الفترات: المطلوب، أو أقرب معدل قياسي لمعدل المصدر
-pub(super) fn cut_rate(o: &ConvertOptions, v: &VideoInfo) -> Option<&'static str> {
-    o.fps.as_deref().and_then(fps_expr).or_else(|| v.fps.map(standard_fps))
+/// معدل الصورة على شبكته تُحذف الفترات: المطلوب، أو معدل المصدر كما هو، وأقرب معدل قياسي لملف VFR فقط.
+/// كان أقرب معدل قياسي دائمًا: تسجيل شاشة بـ 15 إطارًا يخرج بعد حذف الصمت 23.976 بإطارات مكرّرة،
+/// ومقطع 120 إطارًا (تصوير بطيء) يخرج 60 فيفقد نصف إطاراته
+pub(super) fn cut_rate(o: &ConvertOptions, v: &VideoInfo) -> Option<String> {
+    o.fps.as_deref().and_then(fps_expr).map(str::to_string).or_else(|| own_rate(v))
+}
+
+/// شبكة إطارات المصدر: (معدله، ووقت أول إطار من بداية الملف)، لصيغة فيديو تكتب بمعدل المصدر الثابت.
+/// None لملف VFR (تُعاد صورته إلى معدل قياسي أصلًا) أو لمعدل اختاره المستخدم
+pub(super) fn frame_grid(p: &Preset, o: &ConvertOptions, v: &VideoInfo) -> Option<(f64, f64)> {
+    if p.kind != PKind::Video || v.vfr || o.fps.is_some() {
+        return None;
+    }
+    let r = own_rate(v).map(|r| rate_value(&r)).filter(|r| *r > 0.0)?;
+    Some((r, v.start.max(0.0)))
+}
+
+/// بداية المقطع على أول إطار من المصدر عندها أو بعدها، ونهايته بعدد صحيح من الإطارات بعدها.
+/// بداية بين إطارين (بداية موضوع في منتصف إطار) كانت تُرقّم الإطارات من صفر الصوت فيتأخر كل إطار
+/// عن صوته حتى نصف إطار (20ms في 25 إطارًا، مقيسة). وبلا بداية مع الحذف: أول نقطة على الشبكة بعد صفر
+/// الملف (TS يبدأ أول إطار فيه في منتصف الشبكة)، فيُحذف من الصوت أقل من إطار في أوله.
+/// البداية لا تتقدم على المطلوب: الصوت البديل (إزالة الموسيقى) فُصل منها، فيُحذف منه ما قبل الإطار
+pub(super) fn on_frames(o: &ConvertOptions, (r, v0): (f64, f64)) -> Option<ConvertOptions> {
+    // ‎-ss‎ يُكتب بثلاث خانات: مقرّبًا لأعلى كان يتجاوز الإطار فيبدأ من الذي بعده
+    let floor_ms = |t: f64| (t * 1000.0 + 1e-6).floor() / 1000.0;
+    let next = |t: f64| v0 + ((t - v0) * r - 1e-6).ceil() / r;
+    let asked = o.start.filter(|s| s.is_finite() && *s > 0.0);
+    let exact = match asked {
+        Some(s) => next(s),
+        None if !cut_ranges(o).is_empty() => next(0.0),
+        None => return None,
+    };
+    let start = (exact > 0.0005).then(|| floor_ms(exact));
+    let from = start.map_or(0.0, |_| exact);
+    let end = o.end.filter(|e| e.is_finite()).map(|e| {
+        let n = ((e - from) * r).round();
+        if n >= 1.0 { from + n / r } else { e }
+    });
+    Some(ConvertOptions { start, end, ..o.clone() })
 }
 
 /// معدل المصدر كما هو (29.97 = 30000/1001)، وأقرب معدل قياسي لملف VFR فقط
@@ -535,10 +573,12 @@ pub(super) fn keep_ts_shift(o: &ConvertOptions, v: &VideoInfo) -> f64 {
     let r = if cut_ranges(o).is_empty() {
         o.fps.as_deref().and_then(fps_expr).map(str::to_string).or_else(|| own_rate(v))
     } else {
-        cut_rate(o, v).map(str::to_string)
+        cut_rate(o, v)
     };
     match r.as_deref().map(rate_value).filter(|r| *r > 0.0) {
-        Some(r) => (st * r).round() / r,
+        // على إطارات المصدر نفسها (من أول إطار)، لا على شبكة تبدأ من صفر الملف: في TS يقع أول إطار
+        // في منتصف تلك الشبكة، فكان الطرح يقع بين إطارين
+        Some(r) => v.start + ((st - v.start) * r).round() / r,
         None => st,
     }
 }
@@ -572,6 +612,26 @@ pub(super) fn timecode_filter() -> String {
     format!(
         "drawtext={font}:text='%{{pts\\:hms}}':x=(w-tw)/2:y=h*0.04:fontsize=h*0.045:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=10"
     )
+}
+
+/// أطول رسم فلاتر يُكتب في سطر الأوامر نفسه
+pub(super) const INLINE_GRAPH_MAX: usize = 16_000;
+
+/// رسم فلاتر طويل يُكتب في ملف داخل `dir` ويُقرأ بـ ‎-/filter_complex‎: Windows يرفض سطر أوامر فوق
+/// 32767 حرفًا، وكل فترة محذوفة تضيف نحو 66 حرفًا (للصورة والصوت)، فحذف الصمت من محاضرة طويلة (500 فترة
+/// فأكثر) كان يفشل قبل أن يبدأ FFmpeg. على الهاتف يبقى في السطر (حد Linux أكبر بكثير، وFFmpeg هناك أقدم)
+pub(super) fn graph_to_file(args: &[String], dir: &Path, name: &str) -> std::io::Result<Vec<String>> {
+    let Some(i) = args.iter().position(|a| a == "-filter_complex") else {
+        return Ok(args.to_vec());
+    };
+    if cfg!(mobile) || args.get(i + 1).is_none_or(|g| g.len() <= INLINE_GRAPH_MAX) {
+        return Ok(args.to_vec());
+    }
+    std::fs::write(dir.join(name), &args[i + 1])?;
+    let mut out = args.to_vec();
+    out[i] = "-/filter_complex".into();
+    out[i + 1] = name.into();
+    Ok(out)
 }
 
 /// صيغة البكسل التي يحتاجها المشفّر في آخر السلسلة (حتى لا يختار FFmpeg شيئًا غريبًا)
@@ -662,8 +722,13 @@ pub fn build_plan_tracks(
     let o = adjusted.as_ref().unwrap_or(o);
     // بداية القص كما طلبها المستخدم: الصوت البديل يبدأ عندها، لا عند بداية البحث المبكر
     let user_start = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
+    // البداية والنهاية على إطارات المصدر (on_frames)
+    let grid = first.video.as_ref().filter(|_| !merging).and_then(|v| frame_grid(p, o, v));
+    let framed = grid.and_then(|g| on_frames(o, g));
+    let o = framed.as_ref().unwrap_or(o);
+    let clip_start = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
     let lead = (!merging && matches!(p.kind, PKind::Video | PKind::Audio) && !o.no_lead)
-        .then(|| seek_lead(o, &first.path))
+        .then(|| seek_lead_on(o, &first.path, grid.map(|g| g.0)))
         .flatten();
     let o = lead.as_ref().unwrap_or(o);
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
@@ -812,14 +877,14 @@ pub fn build_plan_tracks(
     let mut alabels: Vec<String> = Vec::new();
     // الحذف على شبكة إطارات الصورة إن كان في الناتج صورة، فيحذف الصوت المدة نفسها بالضبط
     let pic = first.video.as_ref().filter(|_| p.kind == PKind::Video);
-    let voff = if keep_ts { 0.0 } else { start.unwrap_or(0.0) };
-    let cuts = snapped_cuts(o, pic.and_then(|v| cut_rate(o, v)).map(|r| (rate_value(r), voff)));
+    // الشبكة من بداية المقطع كما في الصورة (video_filters)
+    let cuts = snapped_cuts(o, pic.and_then(|v| cut_rate(o, v)).map(|r| (rate_value(&r), start.unwrap_or(0.0))));
     let shift = keep_ts.then(|| pic.map(|v| keep_ts_shift(o, v)).unwrap_or(start.unwrap_or(0.0)));
     if wants_audio && keeps_all_audio(p, o, infos) {
         // كل مسار بفلاتره (القص والسرعة وتوحيد الصوت) وبعدد قنواته كما هو
         for i in 0..tracks {
             let out = format!("aout{i}");
-            graph.push(audio_graph(o, &cuts, &format!("[0:a:{i}]"), shift, ln(i), opus, &out, None));
+            graph.push(audio_graph(o, &cuts, &format!("[0:a:{i}]"), shift, ln(i), opus, &out, None, None));
             alabels.push(out);
         }
     } else {
@@ -853,15 +918,26 @@ pub fn build_plan_tracks(
             // الصوت البديل (ملف المستخدم، أو الصوت وحده بعد إزالة الموسيقى) يبدأ عند بداية القص المطلوبة:
             // فترة البحث المبكر في TS ليست فيه، فتُحذف منه فترات المستخدم فقط ومن بدايته هو
             let (acuts, aoff) = if replace_idx.is_some() {
-                let c: Vec<(f64, f64)> = cuts
+                let mut c: Vec<(f64, f64)> = cuts
                     .iter()
                     .filter(|(_, e)| *e > user_start)
                     .map(|(s, e)| (s.max(user_start), *e))
                     .collect();
-                (c, user_start)
+                // البداية انتقلت إلى أول إطار (on_frames): ما قبله من الصوت البديل يُحذف معه
+                if clip_start > user_start + 1e-4 {
+                    c.push((user_start, clip_start));
+                }
+                (merge_ranges(c), user_start)
             } else {
                 (cuts.clone(), 0.0)
             };
+            // الصوت البديل بمعدل عينات الملف نفسه: صوت «إزالة الموسيقى» يخرج من النموذج 44.1kHz، فكان
+            // مقطع الريل بلا موسيقى 44.1kHz وبجانبه مقاطع الباقة الأخرى 48kHz
+            let rate = first
+                .audio
+                .first()
+                .map(|a| a.sample_rate)
+                .filter(|r| replace_idx.is_some() && p.kind == PKind::Video && *r >= 8000);
             graph.push(audio_graph(
                 o,
                 &acuts,
@@ -871,6 +947,7 @@ pub fn build_plan_tracks(
                 opus,
                 "aout",
                 (replace_idx.is_some()).then_some(aoff),
+                rate,
             ));
             alabels.push("aout".to_string());
         }
@@ -910,6 +987,10 @@ pub fn build_plan_tracks(
     // وفي TS تمتد الصورة بعد ‎-to‎. المدة المطلوبة حدٌّ للناتج، محسوبة بحدود الحذف على الإطارات
     let (lo, hi) = (start.unwrap_or(0.0), end.unwrap_or(total));
     let kept = hi - lo - cuts.iter().map(|(s, e)| e.min(hi) - s.max(lo)).filter(|d| *d > 0.0).sum::<f64>();
+    // الحذف يغطي المقطع كله: خطأ واضح بدل «Output file is empty» من FFmpeg بعد بدء الترميز
+    if !merging && !o.cut.is_empty() && hi > lo && kept < 0.02 && matches!(p.kind, PKind::Video | PKind::Audio) {
+        return Err(AppError::new("nothingLeft"));
+    }
     let cap = kept / speed;
     // مع نهاية فقط: بلاها تُحسب من مدة الحاوية، وهي في TS ملصوق أو VOB أقصر من الحقيقة فيُقطع الناتج
     if !merging && end.is_some() && cap > 0.0 && matches!(p.kind, PKind::Video | PKind::Audio) {
@@ -934,21 +1015,38 @@ pub(super) fn preset_defaults(p: &Preset, o: &ConvertOptions) -> Option<ConvertO
 /// حاويات بلا فهرس (TS وMTS من الهاتف والكاميرا، MPEG-PS): ‎-ss‎ على المدخل يقع على أول إطار مفتاحي
 /// بعد الوقت المطلوب، فقص من الثانية 2 في ملف إطاره المفتاحي كل 10 ث كان يبدأ صورته من 8.65 (مجمّدة
 /// أو أقصر من الصوت). نبحث قبله بـ 15 ث ونحذف الزيادة بدقة الإطار، كأي فترة محذوفة
+#[cfg(test)]
 pub(super) fn seek_lead(o: &ConvertOptions, path: &str) -> Option<ConvertOptions> {
+    seek_lead_on(o, path, None)
+}
+
+/// حاويات بلا فهرس: ‎-ss‎ على المدخل فيها يقع على أول إطار مفتاحي بعد الوقت (seek_lead)
+pub(crate) fn needs_lead(path: &str) -> bool {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .unwrap_or_default();
+    matches!(ext.as_str(), "ts" | "mts" | "m2ts" | "m2t" | "mpg" | "mpeg" | "vob")
+}
+
+/// seek_lead، ونقطة البحث على شبكة إطارات المصدر إن عُرف معدله (rate): الزيادة عدد صحيح من الإطارات،
+/// وبداية قبل 15 ث تبحث إلى أول نقطة على الشبكة بعد صفر الملف بدل صفر الملف نفسه (كانت الشبكة من الصفر
+/// وأول إطار في TS يقع في منتصفها، فيتأخر كل إطار عن صوته نصف إطار)
+pub(super) fn seek_lead_on(o: &ConvertOptions, path: &str, rate: Option<f64>) -> Option<ConvertOptions> {
     const LEAD: f64 = 15.0;
     let st = o.start.filter(|v| *v > 0.0)?;
-    if o.end.is_some_and(|e| e <= st) {
+    if o.end.is_some_and(|e| e <= st) || !needs_lead(path) || !o.split_at.is_empty() {
         return None;
     }
-    let ext = Path::new(path).extension()?.to_str()?.to_lowercase();
-    if !matches!(ext.as_str(), "ts" | "mts" | "m2ts" | "m2t" | "mpg" | "mpeg" | "vob") || !o.split_at.is_empty() {
-        return None;
-    }
-    let from = (st - LEAD).max(0.0);
+    let from = match rate.filter(|r| *r > 0.0) {
+        Some(r) => st - (st * r + 1e-6).floor().min((LEAD * r).round()) / r,
+        None => (st - LEAD).max(0.0),
+    };
     let mut cut = o.cut.clone();
     cut.push([from, st]);
     Some(ConvertOptions {
-        start: (from > 0.0).then_some(from),
+        start: (from > 0.0005).then_some(from),
         cut,
         ..o.clone()
     })
@@ -980,15 +1078,45 @@ pub(super) fn cut_ranges(o: &ConvertOptions) -> Vec<(f64, f64)> {
 /// فترات الحذف بثواني المصدر، وحدودها على إطارات الصورة (grid = المعدل بعد fps، والإطار k عند
 /// off + k/المعدل). بلا ذلك كان كل حذف يُسقط من الصورة إطارًا زائدًا تقريبًا (حد لا يقع على إطار،
 /// وbetween يشمل الطرفين) بينما يحذف الصوت المدة كما هي: فرق يتراكم (~35ms مع كل حذف، 0.35 ث بعد عشرة)
+/// كل حد كان يُقرّب إلى أقرب إطار وحده، فيتراكم فرق المحذوف: بعد 15 حذفًا في مقطع حقيقي خرج أطول بـ 139ms،
+/// وبعد 20 تأخرت الصورة عن أوقات الترجمة (التي تحسبها الواجهة من الحدود كما هي) 132ms. الآن بداية الحذف
+/// على أقرب إطار، ونهايته بحيث يبقى مجموع المحذوف على الشبكة قريبًا من المطلوب بأقل من نصف إطار
 pub(super) fn snapped_cuts(o: &ConvertOptions, grid: Option<(f64, f64)>) -> Vec<(f64, f64)> {
     let r = cut_ranges(o);
-    match grid {
-        Some((rate, off)) if rate > 0.0 => {
-            let snap = |t: f64| ((t - off) * rate).round() / rate + off;
-            r.into_iter().map(|(s, e)| (snap(s), snap(e))).filter(|(s, e)| e > s).collect()
+    let Some((rate, off)) = grid.filter(|(rate, _)| *rate > 0.0) else {
+        return r;
+    };
+    let frame = |t: f64| (t - off) * rate;
+    let (mut asked, mut taken) = (0.0f64, 0.0f64);
+    let mut out = Vec::new();
+    for (i, &(s, e)) in r.iter().enumerate() {
+        asked += frame(e) - frame(s);
+        let a = frame(s).round();
+        let mut b = a + (asked - taken).round();
+        // لا يدخل الإطار الأول من الحذف التالي
+        if let Some(&(next, _)) = r.get(i + 1) {
+            b = b.min(frame(next).round());
         }
-        _ => r,
+        if b > a {
+            taken += b - a;
+            out.push((a / rate + off, b / rate + off));
+        }
     }
+    out
+}
+
+/// فترات مرتبة بلا تداخل
+pub(super) fn merge_ranges(mut r: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    r.retain(|(s, e)| s.is_finite() && e.is_finite() && e > s);
+    r.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (s, e) in r {
+        match out.last_mut() {
+            Some(last) if s <= last.1 => last.1 = last.1.max(e),
+            _ => out.push((s, e)),
+        }
+    }
+    out
 }
 
 /// شرط select للصورة: الإطارات بين حدين على الشبكة تُحذف. الحد قبل الإطار بنصف إطار، فلا يقع
@@ -1150,8 +1278,12 @@ fn audio_graph(
     opus: bool,
     out: &str,
     origin: Option<f64>,
+    rate: Option<u32>,
 ) -> String {
     let mut af: Vec<String> = Vec::new();
+    if let Some(r) = rate {
+        af.push(format!("aresample={r}"));
+    }
     let st = origin.unwrap_or_else(|| o.start.filter(|v| *v > 0.0).unwrap_or(0.0));
     if let Some(sh) = shift {
         // بداية القص نفسها التي تُطرح من الصورة، لا أول عينة: كانا يُصفَّران كلٌّ على حدة فيفترقان
@@ -1181,4 +1313,108 @@ fn audio_graph(
         af.push("anull".into());
     }
     format!("{src}{}[{out}]", af.join(","))
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    fn opts(start: Option<f64>, end: Option<f64>, cut: Vec<[f64; 2]>) -> ConvertOptions {
+        ConvertOptions {
+            start,
+            end,
+            cut,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn cuts_keep_the_removed_total_within_half_a_frame() {
+        // 30 فترة حدودها بين الإطارات: التقريب المستقل كان يجمع خطأ يصل إلى عشرات الإطارات
+        let cut: Vec<[f64; 2]> = (0..30).map(|i| [3.0 + i as f64 * 1.37, 3.0 + i as f64 * 1.37 + 0.513]).collect();
+        let o = opts(None, None, cut);
+        let (r, off) = (25.0, 0.64);
+        let asked: f64 = cut_ranges(&o).iter().map(|(s, e)| e - s).sum();
+        let got = snapped_cuts(&o, Some((r, off)));
+        let mut removed = 0.0;
+        let mut last = f64::MIN;
+        for (s, e) in &got {
+            for t in [s, e] {
+                let f = (t - off) * r;
+                assert!((f - f.round()).abs() < 1e-6, "{t} off the grid");
+            }
+            assert!(*s >= last, "overlap");
+            last = *e;
+            removed += e - s;
+            // المحذوف حتى هنا قريب من المطلوب حتى هنا
+        }
+        assert!((removed - asked).abs() <= 0.5 / r + 1e-9, "{removed} vs {asked}");
+    }
+
+    #[test]
+    fn clip_starts_on_the_next_source_frame() {
+        // أول إطار عند 0.64، 25 إطارًا: 2.1 بين إطارين ← 2.12، والنهاية بعدد صحيح من الإطارات
+        let o = on_frames(&opts(Some(2.1), Some(44.9), vec![[5.0, 6.0]]), (25.0, 0.64)).unwrap();
+        assert_eq!(o.start, Some(2.12));
+        assert!((o.end.unwrap() - 44.92).abs() < 1e-9, "{:?}", o.end);
+        // 29.97: ‎-ss‎ مقطوع لأسفل إلى الملّي ثانية فلا يتجاوز الإطار
+        let o = on_frames(&opts(Some(1.0), None, vec![]), (30000.0 / 1001.0, 0.0)).unwrap();
+        assert_eq!(o.start, Some(1.001));
+        // بلا بداية مع حذف: أول نقطة على الشبكة بعد صفر الملف (أول إطار TS عند 0.53)
+        let o = on_frames(&opts(None, None, vec![[5.0, 6.0]]), (25.0, 0.53)).unwrap();
+        assert_eq!(o.start, Some(0.01));
+        assert!(on_frames(&opts(None, None, vec![]), (25.0, 0.53)).is_none());
+    }
+
+    #[test]
+    fn lead_is_whole_frames_and_lands_on_the_grid_near_zero() {
+        let o = opts(Some(30.0), Some(40.0), vec![]);
+        let l = seek_lead_on(&o, "a.ts", Some(25.0)).unwrap();
+        assert_eq!((l.start, l.cut.clone()), (Some(15.0), vec![[15.0, 30.0]]));
+        let l = seek_lead_on(&opts(Some(2.1), None, vec![]), "a.mts", Some(25.0)).unwrap();
+        assert!((l.start.unwrap() - 0.02).abs() < 1e-9, "{:?}", l.start);
+        assert!(seek_lead_on(&o, "a.mp4", Some(25.0)).is_none());
+    }
+
+    #[test]
+    fn own_rate_survives_cuts() {
+        let v = |fps: f64, vfr: bool| VideoInfo {
+            codec: "h264".into(),
+            profile: None,
+            width: 1280,
+            height: 720,
+            fps: Some(fps),
+            vfr,
+            pix_fmt: "yuv420p".into(),
+            bit_depth: 8,
+            hdr: false,
+            interlaced: false,
+            start: 0.0,
+        };
+        let o = ConvertOptions::default();
+        assert_eq!(cut_rate(&o, &v(15.0, false)).map(|r| rate_value(&r)), Some(15.0));
+        assert_eq!(cut_rate(&o, &v(120.0, false)).map(|r| rate_value(&r)), Some(120.0));
+        assert_eq!(cut_rate(&o, &v(28.7, true)).as_deref(), Some(standard_fps(28.7)));
+    }
+
+    #[test]
+    fn long_graph_goes_to_a_file() {
+        let dir = std::env::temp_dir().join(format!("khama-graph-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let short: Vec<String> = ["-i", "a.mp4", "-filter_complex", "[0:v]null[v]", "o.mp4"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(graph_to_file(&short, &dir, "g.txt").unwrap(), short);
+        let long_graph = "x".repeat(INLINE_GRAPH_MAX + 1);
+        let long: Vec<String> = vec!["-filter_complex".into(), long_graph.clone(), "o.mp4".into()];
+        let out = graph_to_file(&long, &dir, "g.txt").unwrap();
+        assert_eq!(out, vec!["-/filter_complex".to_string(), "g.txt".into(), "o.mp4".into()]);
+        assert_eq!(std::fs::read_to_string(dir.join("g.txt")).unwrap(), long_graph);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merged_ranges_do_not_overlap() {
+        assert_eq!(merge_ranges(vec![(3.0, 4.0), (1.0, 2.0), (1.5, 3.0), (5.0, 5.0)]), vec![(1.0, 4.0)]);
+    }
 }

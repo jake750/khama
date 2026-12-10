@@ -108,6 +108,7 @@ pub(super) async fn check_media(tools: &Tools, file: &Path) -> Result<MediaCheck
                     bit_depth: if pix.contains("10") { 10 } else { 8 },
                     hdr,
                     interlaced: false,
+                    start: 0.0,
                 });
             }
             Some("audio") => audio_ok = codec == "aac" || codec == "mp3",

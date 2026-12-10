@@ -695,6 +695,7 @@ fn media_check(codec: &str, video_ok: bool, audio_ok: bool) -> MediaCheck {
             bit_depth: 8,
             hdr: false,
             interlaced: false,
+            start: 0.0,
         }),
     }
 }

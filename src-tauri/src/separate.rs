@@ -783,17 +783,12 @@ pub fn separate_stems(
         .map(|i| (std::f32::consts::FRAC_PI_2 * (i as f32 + 0.5) / overlap as f32).sin().powi(2))
         .collect();
 
-    // فك الصوت: ستيريو 44.1kHz أرقام عشرية
+    // فك الصوت: ستيريو 44.1kHz أرقام عشرية، من قبل البداية بهامش النموذج وإلى ما بعد النهاية به (decode_args)
+    let start = start.filter(|s| s.is_finite() && *s > 0.0);
+    let end = end.filter(|e| e.is_finite() && *e > start.unwrap_or(0.0));
+    let (pre, args) = decode_args(input, start, end, margin);
     let mut dec = std::process::Command::new(ffmpeg);
-    dec.args(["-v", "error", "-nostdin"]);
-    if let Some(s) = start {
-        dec.args(["-ss", &format!("{s:.3}")]);
-    }
-    if let Some(e) = end {
-        dec.args(["-to", &format!("{e:.3}")]);
-    }
-    dec.arg("-i").arg(input);
-    dec.args(["-map", "0:a:0", "-ac", "2", "-ar", &SR.to_string(), "-f", "f32le", "-"]);
+    dec.args(&args);
     dec.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     no_window(&mut dec);
     let mut dec = dec.spawn()?;
@@ -813,9 +808,12 @@ pub fn separate_stems(
     let result = (|| -> Result<bool, AppError> {
         let mut src = dec.stdout.take().expect("piped");
         let mut sinks: Vec<(bool, std::process::ChildStdin)> = encs.iter_mut().map(|(m, c)| (*m, c.stdin.take().expect("piped"))).collect();
-        // نبدأ بصمت بطول الهامش، كما في طريقة MDX الأصلية
-        let mut left: Vec<f32> = vec![0.0; margin];
-        let mut right: Vec<f32> = vec![0.0; margin];
+        // نبدأ بصمت بطول الهامش، كما في طريقة MDX الأصلية، إلا ما قُرئ قبل البداية سياقًا (pre)
+        let mut left: Vec<f32> = vec![0.0; margin - pre];
+        let mut right: Vec<f32> = vec![0.0; margin - pre];
+        // عينات الناتج: المدى نفسه، فالسياق بعد النهاية يُقرأ ولا يُكتب
+        let want = end.map(|e| ((e - start.unwrap_or(0.0)) * SR as f64).round() as u64);
+        let target = |read: u64| read.saturating_sub(pre as u64).min(want.unwrap_or(u64::MAX));
         let mut eof = false;
         let mut read_total: u64 = 0;
         let mut written: u64 = 0;
@@ -859,8 +857,12 @@ pub fn separate_stems(
             if cancel.load(Ordering::Relaxed) {
                 return Ok(false);
             }
-            let remaining = read_total.saturating_sub(written);
+            let remaining = target(read_total).saturating_sub(written);
             if remaining == 0 {
+                // ما بعد النهاية: يُقرأ إلى آخره فيخرج ffmpeg بنجاح لا بأنبوب مغلق
+                if !eof {
+                    std::io::copy(&mut src, &mut std::io::sink())?;
+                }
                 break;
             }
             left.resize(left.len().max(chunk), 0.0);
@@ -933,9 +935,13 @@ pub fn separate_stems(
             // القطعة التالية تبدأ بعد step عينة (مع الهامش من السياق قبلها)
             left.drain(..step.min(left.len()));
             right.drain(..step.min(right.len()));
-            if eof && written >= read_total {
+            if eof && written >= target(read_total) {
                 break;
             }
+        }
+        // لا صوت في المدى (البداية بعد آخر الصوت): كان يُكتب WAV فارغ فيخرج المقطع بلا صوت أو يفشل بعد الترميز
+        if written == 0 {
+            return Err(AppError::with_detail("noAudioStream", "no audio between start and end"));
         }
         drop(sinks);
         Ok(true)
@@ -981,6 +987,38 @@ pub fn separate_stems(
             }
         }
     }
+}
+
+/// أمر فك الصوت للفصل، و`pre` = عدد العينات المقروءة قبل البداية. النموذج يرى `margin` عينة سياقًا على كل
+/// طرف من القطعة، وكان طرفا المقطع يريان صمتًا (أصفارًا) بدل الكلام الذي قبلهما وبعده، فيخرج أول المقطع
+/// وآخره بأثر الحافة. الآن يُقرأ هامش قبل البداية (بقدر ما يوجد) وبعد النهاية، ولا يُكتب منهما شيء.
+/// والبداية بست خانات: ثلاث كانت تزيح صفر الصوت حتى نصف ملّي ثانية عن بداية الصورة.
+/// TS وMPEG-PS: ‎-ss‎ على المدخل يقع حيث يجد إطارًا مفتاحيًا للصورة، فيُبحث قبله بخمس ثوانٍ ويُقص
+/// الباقي بعد الفك بدقة العينة (كان صوت مقطع TS يبدأ 10ms قبل صورته، مقيسة)
+pub(crate) fn decode_args(input: &Path, start: Option<f64>, end: Option<f64>, margin: usize) -> (usize, Vec<std::ffi::OsString>) {
+    let sr = SR as f64;
+    let ctx = margin as f64 / sr;
+    let st = start.unwrap_or(0.0).max(0.0);
+    let pre = (st.min(ctx) * sr).floor() as usize;
+    let from = st - pre as f64 / sr;
+    let lead = if crate::convert::needs_lead(&input.to_string_lossy()) {
+        from.min(5.0)
+    } else {
+        0.0
+    };
+    let mut a: Vec<std::ffi::OsString> = ["-v", "error", "-nostdin"].map(Into::into).to_vec();
+    if from - lead > 1e-6 {
+        a.extend(["-ss".into(), format!("{:.6}", from - lead).into()]);
+    }
+    if let Some(e) = end {
+        a.extend(["-to".into(), format!("{:.6}", e + ctx).into()]);
+    }
+    a.extend(["-i".into(), input.as_os_str().to_owned()]);
+    if lead > 1e-6 {
+        a.extend(["-ss".into(), format!("{lead:.6}").into()]);
+    }
+    a.extend(["-map", "0:a:0", "-ac", "2", "-ar", "44100", "-f", "f32le", "-"].map(Into::into));
+    (pre, a)
 }
 
 /// يقرأ stderr في خيط حتى ينتهي، ويحتفظ بآخر 32 KB فقط
@@ -1214,6 +1252,28 @@ pub async fn separate_wav(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn decode_reads_context_around_the_range() {
+        let args = |p: &str, s, e| {
+            let (pre, a) = decode_args(Path::new(p), s, e, 44100);
+            (
+                pre,
+                a.iter().map(|x| x.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" "),
+            )
+        };
+        // ثانية سياق قبل البداية وبعد النهاية، والبداية بست خانات
+        let (pre, a) = args("a.mp4", Some(10.0), Some(20.0));
+        assert_eq!(pre, 44100);
+        assert!(a.contains("-ss 9.000000 -to 21.000000 -i a.mp4 -map"), "{a}");
+        // قرب أول الملف: السياق بقدر ما يوجد
+        let (pre, a) = args("a.mp4", Some(0.25), None);
+        assert_eq!(pre, 11025);
+        assert!(!a.contains("-ss"), "{a}");
+        // TS: البحث قبل نقطة البدء والقص بعد الفك
+        let (_, a) = args("a.ts", Some(30.0), Some(40.0));
+        assert!(a.contains("-ss 24.000000 -to 41.000000 -i a.ts -ss 5.000000 -map"), "{a}");
+    }
+
     use super::*;
 
     #[test]
