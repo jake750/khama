@@ -2,7 +2,7 @@ import { memo } from "react";
 import { formatTimecode } from "../format";
 import { useI18n } from "../i18n";
 import type { Range, SilenceEdits } from "../reels";
-import { pauseState, tenths } from "../studio";
+import { pauseState, pauseTooShort, tenths } from "../studio";
 import { Icon } from "./Icon";
 
 /**
@@ -36,11 +36,15 @@ export const StudioPauses = memo(function StudioPauses(p: {
       <ol className="st-lines-list st-pauses" aria-label={t.studioPauses}>
         {p.list.map((i) => {
           const st = pauseState(p.silences[i], p.edits, p.pads);
+          // وقفة أقصر من الهامشين لا يُحذف منها شيء: «تبقى كلها» لا «يُحذف 0 ث»، و«أبقِها» لا عمل لها
+          const short = pauseTooShort(st);
+          const kept = st.kind === "kept" || short;
           return (
-            <li key={st.key} className={`${st.kind}${i === p.selected ? " now" : ""}`}>
+            <li key={st.key} className={`${kept ? "kept" : st.kind}${i === p.selected ? " now" : ""}`}>
               <button
                 type="button"
                 className="st-line-time"
+                aria-current={i === p.selected || undefined}
                 onClick={() => p.onPlay(i)}
                 title={t.studioPausePlay}
                 aria-label={`${t.studioPausePlay} ${formatTimecode(st.sil[0])}`}
@@ -53,14 +57,15 @@ export const StudioPauses = memo(function StudioPauses(p: {
                   <b className="ltr-num">{t.secs(tenths(st.sil[1] - st.sil[0]))}</b>
                   <span className="faint">
                     {" · "}
-                    {st.kind === "kept" ? t.studioPauseKept : t.studioPauseCut(t.secs(tenths(st.removed)))}
+                    {kept ? t.studioPauseKept : t.studioPauseCut(t.secs(tenths(st.removed)))}
                     {st.kind === "custom" && ` · ${t.studioPauseCustom}`}
                   </span>
                 </span>
-                <label className="st-check" title={t.studioPauseKeepHint}>
+                <label className="st-check" title={short ? t.studioPauseShort : t.studioPauseKeepHint}>
                   <input
                     type="checkbox"
-                    checked={st.kind === "kept"}
+                    checked={kept}
+                    disabled={short}
                     onChange={() => p.onKeep(i)}
                     aria-label={`${t.studioPauseKeep} ${formatTimecode(st.sil[0])}`}
                   />{" "}

@@ -6,8 +6,8 @@ import { FAST_CPS, lineText, readingSpeed } from "../studio";
 import { Icon } from "./Icon";
 
 /**
- * نص ترجمة المقطع المختار سطرًا سطرًا، يُعدَّل باليد: Enter أو ترك الحقل يحفظ، وEsc يتراجع.
- * الوقت بجانب كل سطر يشغّله (من أول المقطع بعد حذف الصمت، كما في ملف SRT)
+ * نص ترجمة المقطع المختار سطرًا سطرًا، يُعدَّل باليد: Enter يحفظ وينتقل إلى السطر التالي، وترك الحقل يحفظ،
+ * وEsc يتراجع. الوقت بجانب كل سطر يشغّله (من أول المقطع بعد حذف الصمت، كما في ملف SRT)
  */
 export const StudioLines = memo(function StudioLines(p: {
   /** الأسطر كما تُصدَّر (توقيتها من أول المقطع)، ومدى كل منها على خط المصدر */
@@ -15,6 +15,8 @@ export const StudioLines = memo(function StudioLines(p: {
   spans: (Range | null)[];
   /** السطر الظاهر الآن على الفيديو، أو -1 */
   current: number;
+  /** أثناء التشغيل: السطر الظاهر يبقى في النظر داخل القائمة */
+  follow?: boolean;
   /** طلب تركيز سطر (نقر مزدوج على التايم لاين): n يتغيّر مع كل طلب */
   focus: { i: number; n: number } | null;
   edited: boolean;
@@ -35,6 +37,28 @@ export const StudioLines = memo(function StudioLines(p: {
     el.scrollIntoView({ block: "nearest" });
     el.focus();
   }, [p.focus]);
+  // بعد Enter أو Esc: الحقل يُبنى من جديد إن تغيّر سطره، فيُركَّز بموضعه بعد الرسم (لا يسقط التركيز إلى الصفحة).
+  // Enter على السطر الأخير وEsc يبقيان عند زر وقت السطر؛ زر معطّل (سطر بلا مدى) يُرجع إلى الحقل نفسه
+  const focusAfter = (i: number, next: boolean) =>
+    requestAnimationFrame(() => {
+      const rows = list.current?.children;
+      if (!rows?.length) return;
+      const field = next && i + 1 < rows.length;
+      const row = rows[Math.min(field ? i + 1 : i, rows.length - 1)];
+      const btn = row.querySelector<HTMLButtonElement>(".st-line-time");
+      (field || !btn || btn.disabled ? row.querySelector("textarea") : btn)?.focus();
+    });
+  // السطر الظاهر أثناء التشغيل يبقى في النظر (في القائمة وحدها، لا يحرّك الصفحة)، ما لم يكن المستخدم يكتب فيها
+  const { current, follow } = p;
+  useEffect(() => {
+    const box = list.current?.closest<HTMLElement>(".st-side");
+    const row = list.current?.children[current] as HTMLElement | undefined;
+    if (!follow || !box || !row || list.current?.contains(document.activeElement)) return;
+    if (box.scrollHeight <= box.clientHeight) return;
+    const b = box.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - box.clientHeight / 3;
+  }, [current, follow]);
   return (
     <div className="st-lines">
       <div className="st-list-head">
@@ -75,7 +99,13 @@ export const StudioLines = memo(function StudioLines(p: {
               <span className="ltr-num">{formatTimecode(c.start)}</span>
             </button>
             {/* سطر بلا مدى في الكلمات لا يُحفظ تعديله: للقراءة فقط بدل نص يُكتب ثم يعود كما كان بصمت */}
-            <LineField text={c.text} label={t.studioLineLabel(i + 1)} readOnly={!p.spans[i]} onCommit={(v) => p.onEdit(i, v, c.text)} />
+            <LineField
+              text={c.text}
+              label={t.studioLineLabel(i + 1)}
+              readOnly={!p.spans[i]}
+              onCommit={(v) => p.onEdit(i, v, c.text)}
+              onDone={(next) => focusAfter(i, next)}
+            />
             {cps[i] > FAST_CPS && (
               <span className="st-cps" title={t.studioFastHint(FAST_CPS)}>
                 <span className="ltr-num">{Number.isFinite(cps[i]) ? Math.round(cps[i]) : "∞"}</span> {t.studioCps}
@@ -89,7 +119,14 @@ export const StudioLines = memo(function StudioLines(p: {
 });
 
 /** حقل سطر واحد: المسودة محلية حتى الحفظ، فلا يُعاد توزيع الأسطر مع كل حرف */
-function LineField(props: { text: string; label: string; readOnly?: boolean; onCommit: (text: string) => void }) {
+function LineField(props: {
+  text: string;
+  label: string;
+  readOnly?: boolean;
+  onCommit: (text: string) => void;
+  /** خرج بلوحة المفاتيح: Enter (next = إلى السطر التالي) أو Esc (يبقى عند السطر) */
+  onDone: (next: boolean) => void;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancel = useRef(false);
   return (
@@ -105,20 +142,24 @@ function LineField(props: { text: string; label: string; readOnly?: boolean; onC
         cancel.current = false;
         setDraft(props.text);
       }}
-      onChange={(e) => setDraft(e.target.value)}
+      // السطر لا يحمل فاصل أسطر إلى SRT (الكلمات تُوزَّع بحد السطر): لصق نص من عدة أسطر يصير مسافات
+      onChange={(e) => setDraft(e.target.value.replace(/\r?\n/g, " "))}
       onBlur={(e) => {
         const v = e.currentTarget.value;
         setDraft(null);
         if (!cancel.current && lineText(v) !== lineText(props.text)) props.onCommit(v);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+        // Shift+Enter كان يضع فاصل أسطر في الحقل يسقط عند الحفظ: Enter بأي شكل يحفظ
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
           e.preventDefault();
+          props.onDone(true);
           e.currentTarget.blur();
         } else if (e.key === "Escape") {
-          // Esc هنا يلغي المسودة ولا يغلق الاستوديو
+          // Esc هنا يلغي المسودة ولا يغلق الاستوديو، والتركيز يبقى عند السطر لا على الصفحة
           e.preventDefault();
           cancel.current = true;
+          props.onDone(false);
           e.currentTarget.blur();
         }
       }}

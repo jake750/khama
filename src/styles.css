@@ -5220,7 +5220,13 @@ body.studio-open {
      تُفتح خلف الاستوديو ويذهب إليها التركيز وهي لا تُرى */
   z-index: 25;
   display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
   grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "top top"
+    "stage side"
+    "tl tl"
+    "ex ex";
   gap: var(--s-3);
   padding: var(--s-3) var(--s-4);
   background: var(--bg);
@@ -5238,6 +5244,7 @@ body.studio-open {
   --kind: var(--danger);
 }
 .st-top {
+  grid-area: top;
   display: flex;
   align-items: center;
   gap: var(--s-2);
@@ -5253,7 +5260,11 @@ body.studio-open {
   text-overflow: ellipsis;
 }
 .st-top > .faint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .st-keys {
   position: relative;
@@ -5291,13 +5302,8 @@ body.studio-open {
   list-style: none;
   line-height: 1.5;
 }
-.st-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
-  gap: var(--s-3);
-  min-height: 0;
-}
 .st-stage {
+  grid-area: stage;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   gap: var(--s-2);
@@ -5309,6 +5315,18 @@ body.studio-open {
   overflow: hidden;
   border-radius: var(--r-md);
   background: #000;
+  container-type: size;
+}
+.st-frame {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+/* بنسبة الفيديو داخل المساحة: عمودي في مساحة عريضة يصير عمودًا في الوسط والسطر عليه */
+.st-frame.fitted {
+  inline-size: min(100cqw, 100cqh * var(--ar));
+  block-size: min(100cqh, 100cqw / var(--ar));
+  margin: auto;
 }
 .st-video video {
   display: block;
@@ -5345,7 +5363,8 @@ body.studio-open {
   border-radius: 6px;
   background: rgb(0 0 0 / 0.6);
   color: #fff;
-  font-size: clamp(16px, 3.4vh, 34px);
+  /* بحجم الصورة لا النافذة: كان بارتفاع النافذة فيغطي نصف فيديو عمودي صغير */
+  font-size: clamp(12px, min(6cqh, 8cqw), 34px);
   font-weight: var(--fw-bold);
   line-height: 1.55;
   text-shadow: 0 2px 4px rgb(0 0 0 / 0.6);
@@ -5369,6 +5388,7 @@ body.studio-open {
   cursor: pointer;
 }
 .st-side {
+  grid-area: side;
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
@@ -5405,9 +5425,9 @@ body.studio-open {
   display: flex;
   align-items: center;
   gap: 4px;
-  white-space: nowrap;
   color: var(--text-dim);
   font-size: var(--fs-meta);
+  line-height: 1.3;
 }
 .st-stats dd {
   margin: 0;
@@ -5415,6 +5435,9 @@ body.studio-open {
 }
 .st-stats .cut dd {
   color: var(--danger);
+}
+.st-stats .cut.off dd {
+  color: var(--text-dim);
 }
 .st-stats .ok dd {
   color: var(--ok);
@@ -5489,6 +5512,7 @@ body.studio-open {
 
 /* ---- التايم لاين ---- */
 .st-timeline {
+  grid-area: tl;
   display: grid;
   gap: var(--s-1);
   padding: var(--s-2);
@@ -5520,6 +5544,11 @@ body.studio-open {
 }
 .st-sw.cut {
   background: color-mix(in srgb, var(--danger) 65%, transparent);
+}
+/* ما لا يُطبَّق الآن («بدون صمت» أو الترجمة مطفأة) يبقى ظاهرًا باهتًا */
+.st-legend .off,
+.st-subs.off .st-sub {
+  opacity: 0.45;
 }
 .st-sw.kept {
   background: color-mix(in srgb, var(--ok) 55%, transparent);
@@ -5560,6 +5589,7 @@ body.studio-open {
 }
 .st-ruler {
   position: relative;
+  overflow: hidden;
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
   cursor: ew-resize;
@@ -5640,6 +5670,9 @@ body.studio-open {
   fill: var(--danger);
   opacity: 0.5;
 }
+.st-audio.off .st-cut {
+  opacity: 0.18;
+}
 .st-sil.kept {
   fill: var(--ok);
   opacity: 0.3;
@@ -5719,6 +5752,11 @@ body.studio-open {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* سطر أسرع من أن يُقرأ: حدّ بلون التنبيه كما في قائمة الأسطر */
+.st-sub.fast {
+  border-color: var(--warn);
+  box-shadow: inset 0 -2px 0 var(--warn);
+}
 /* المقطع المختار: شريط عبر كل المسارات، وحدّاه يُسحبان */
 .st-band {
   position: absolute;
@@ -5780,6 +5818,7 @@ body.studio-open {
 
 /* ---- التصدير ---- */
 .st-export {
+  grid-area: ex;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -5887,23 +5926,17 @@ body.studio-open {
 @media (max-width: 900px) {
   /* الصفوف بطول محتواها والنافذة تُمرَّر: بـ auto كانت تنضغط لارتفاع النافذة (min-height: 0) فيتراكب التايم لاين والقائمة */
   .studio {
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
+    grid-template-areas: none;
     grid-auto-rows: max-content;
     overflow: auto;
     padding: var(--s-2);
   }
-  /* عمود واحد: الفيديو ثم التايم لاين تحته مباشرة، ثم المقطع المختار والقائمة، ثم التصدير */
-  .st-main {
-    display: contents;
-  }
-  .st-timeline {
-    order: 1;
-  }
-  .st-side {
-    order: 2;
-  }
-  .st-export {
-    order: 3;
+  /* عمود واحد بترتيب الشجرة: الفيديو ثم التايم لاين تحته مباشرة، ثم المقطع المختار والقائمة، ثم التصدير.
+     كان بـ order فيختلف ترتيب Tab عمّا على الشاشة */
+  .studio > * {
+    grid-area: auto;
   }
   .st-stage {
     grid-template-rows: max-content max-content;
@@ -5915,6 +5948,15 @@ body.studio-open {
     overflow: visible;
   }
   .st-keys > summary > span {
+    display: none;
+  }
+}
+/* شاشة الهاتف: عمود الأسماء بالأيقونات وحدها، فيبقى للمسارات عرضها */
+@media (max-width: 600px) {
+  .st-tl {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .st-labels > div > span {
     display: none;
   }
 }
