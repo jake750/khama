@@ -23,6 +23,8 @@ pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 500;
 /// ما يُقرأ من أول الملف وآخره للبصمة
 const SAMPLE: u64 = 1024 * 1024;
+/// ملف كتابة مؤقت أقدم من هذا بقايا كتابة لم تكتمل لا كتابة جارية
+const STALE_TMP: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// بصمة الملف: الحجم، ووقت التعديل، وSHA-256 لأول ميغابايت وآخره
 pub fn fingerprint(path: &Path) -> std::io::Result<String> {
@@ -139,17 +141,25 @@ impl Cache {
         }
     }
 
-    /// الأحدث استعمالًا يبقى ما دام المجموع تحت الحدّين، والباقي يُحذف
+    /// الأحدث استعمالًا يبقى ما دام المجموع تحت الحدّين، والباقي يُحذف.
+    /// وكتابة لم تكتمل (أُغلق التطبيق بين الكتابة والتسمية) تترك «.json.tmp» لا يعدّه الحدّان ولا
+    /// كان يُحذف أبدًا: ما مرّ عليه وقت يكفي لأي كتابة جارية يُحذف
     pub fn prune(&self) {
         let Ok(dir) = std::fs::read_dir(&self.dir) else { return };
-        let mut files: Vec<(SystemTime, u64, PathBuf)> = dir
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-            .filter_map(|e| {
-                let m = e.metadata().ok()?;
-                Some((m.modified().unwrap_or(UNIX_EPOCH), m.len(), e.path()))
-            })
-            .collect();
+        let now = SystemTime::now();
+        let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+        for e in dir.filter_map(|e| e.ok()) {
+            let path = e.path();
+            let Ok(m) = e.metadata() else { continue };
+            let modified = m.modified().unwrap_or(UNIX_EPOCH);
+            match path.extension().and_then(|x| x.to_str()) {
+                Some("json") => files.push((modified, m.len(), path)),
+                Some("tmp") if now.duration_since(modified).is_ok_and(|age| age >= STALE_TMP) => {
+                    let _ = std::fs::remove_file(&path);
+                }
+                _ => {}
+            }
+        }
         files.sort_by_key(|a| std::cmp::Reverse(a.0));
         let mut total = 0u64;
         for (i, (_, len, path)) in files.iter().enumerate() {
@@ -245,6 +255,29 @@ mod tests {
         let small = Cache::with_limits(d.clone(), 50, 100);
         small.put("speech", "big", "", &vec![0u64; 100]);
         assert!(!small.path("speech", "big", "").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn prune_removes_leftover_temp_files() {
+        let d = temp_dir("tmp");
+        let c = Cache::new(d.clone());
+        let old = d.join("speech-0123.json.tmp");
+        let fresh = d.join("speech-4567.json.tmp");
+        let other = d.join("notes.txt");
+        for p in [&old, &fresh, &other] {
+            std::fs::write(p, b"{\"half").unwrap();
+        }
+        std::fs::File::options()
+            .append(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(SystemTime::now() - STALE_TMP - std::time::Duration::from_secs(5))
+            .unwrap();
+        c.prune();
+        // بقايا كتابة قديمة تُحذف، وكتابة قد تكون جارية الآن تبقى، وما ليس من الذاكرة لا يُمس
+        assert!(!old.exists());
+        assert!(fresh.exists() && other.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

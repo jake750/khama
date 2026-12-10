@@ -167,7 +167,6 @@ fn topics_cmd(ff: PathBuf, mut args: Vec<String>) {
     let video = args.first().expect("video path").clone();
     let subs = args.get(1).expect("subtitle path");
     let raw = String::from_utf8_lossy(&std::fs::read(subs).expect("read subs")).into_owned();
-    let t0 = Instant::now();
     // json3 (ترجمة يوتيوب): الجمل ووقت كل كلمة كما يقرؤها التطبيق
     let (cues, json_words) = if subs.ends_with(".json3") {
         let (c, w) = words::parse_json3(&raw);
@@ -175,8 +174,6 @@ fn topics_cmd(ff: PathBuf, mut args: Vec<String>) {
     } else {
         (clean_cues(parse_subs(&raw)), Vec::new())
     };
-    let topics = topics_from(&cues, &SegParams::default());
-    let seg_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let mut words = words_json
         .map(|p| words::parse_whisper_json(&std::fs::read_to_string(p).expect("read words"), 0.0))
         .unwrap_or(json_words);
@@ -186,6 +183,16 @@ fn topics_cmd(ff: PathBuf, mut args: Vec<String>) {
     } else {
         silences_of(&ff, &video, &o)
     };
+    // كما في التطبيق: حدود المواضيع تنتقل إلى الوقفات المقيسة
+    let t0 = Instant::now();
+    let topics = topics_from(
+        &cues,
+        &SegParams {
+            pauses: silences.clone(),
+            ..SegParams::default()
+        },
+    );
+    let seg_ms = t0.elapsed().as_secs_f64() * 1000.0;
     if align {
         words = words::align(&cues, &words);
     }

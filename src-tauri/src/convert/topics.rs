@@ -40,7 +40,18 @@ const STOP_EN: &str = "the a an and or but if then so of to in on at by for with
     whose when where why how all any both each few more most other some such no nor not only own same than too very can will \
     just don should now do does did done have has had having would could also into about over after before again out up down \
     off just like yeah okay oh um uh really thing things gonna know think going get got one two well right lot kind sort mean \
-    say said see way let make made want because even much many still back actually something people time";
+    say said see way let make made want because even much many still back actually something people time \
+    didn doesn isn wasn aren weren couldn wouldn shouldn haven hasn hadn won ain mustn needn wanna gotta \
+    maybe probably basically literally pretty quite bit stuff guys hey hello yes yep sure alright though anything everything \
+    nothing someone anyone everyone";
+
+/// الفرنسية (محاضرات ودروس بالفرنسية): بدونها كانت «les» «pour» «dans» «est» عناوين المواضيع
+const STOP_FR: &str = "les des une un le la du de et ou mais donc que qui quoi dont où ce cet cette ces ça cela ceci est sont \
+    était étaient être été avoir avons avez ont avait je tu il elle on nous vous ils elles moi toi lui leur leurs mon ma mes \
+    ta tes sa ses notre nos votre vos dans sur sous avec sans pour par entre vers chez comme plus moins très trop aussi alors \
+    puis bien pas rien tout tous toute toutes autre autres même mêmes oui non voilà voici ici là fait faire faut peut pouvez peux \
+    veux veut vais vont aller dit dire bon ben bah euh hein quand pourquoi parce enfin juste vraiment déjà encore toujours \
+    jamais après avant depuis chose choses quelque quelques chaque beaucoup peu";
 
 const STOP_AR: &str = "في من على إلى الى عن مع هذا هذه ذلك تلك هذي هاذا هاد هادا التي الذي الذين اللي اللى هو هي هم هن انا أنا \
     انت أنت نحن انتم أنتم كان كانت يكون تكون كانوا يعني بس لكن ولكن لان لأن عشان علشان كل بعض اي أي ايش إيش شو وش ماذا لماذا \
@@ -48,25 +59,107 @@ const STOP_AR: &str = "في من على إلى الى عن مع هذا هذه ذ
     عليها له لها لهم لي به بها انه أنه انها أنها ان إن أن يا ايه إيه طيب يعني كذا كده هيك هنا هناك الان الآن جدا جداً اكثر \
     أكثر شي شيء حاجة واحد نفس غير مثل زي برضو كمان ايضا أيضا قال قالت يقول تقول احنا إحنا اللي ولا وما وهو وهي وفي     بعدين واللي مثلا مثلاً ابغى أبغى ابي أبي ابغا امم ممم اه آه ايوه إي يعني طب خلاص عارف شوف تعرف تشوف     كمان برضه برده لما لمن حنا راح رح ممكن لازم صار يصير اشي شيء عشان علشان كلش وايد مره مرة كثير";
 
+/// أدوات الفصحى التي لم تكن في القائمة: كانت «بعد» و«حيث» و«أولئك» و«إليه» تُعدّ كلمات مميزة
+const STOP_AR_MSA: &str = "بعد قبل حيث حين بينما عندما كما بل إنما خلال دون منذ لدى إلا سوى كلا ذات ذو ذي هؤلاء أولئك \
+    اللذين اللتين اللاتي اللائي هنالك ثمة إذن إذ لعل ليت كأن سوف لكي كي مما عما فيما بما كلما مهما ربما وإن فإن بأن وأن إنه \
+    إنها إنهم إنكم إنا إننا عنه عنها عنهم عنك عليك عليكم علينا عليهم إليه إليها إليهم إليك منك منكم منا منهم فيك فيكم فينا فيهم \
+    لك لكم لنا لهما بهم بك بكم بنا هما هذان هاتان هذين هاتين ذلكم تلكم ذاك هكذا كذلك لذلك لذا فقط جميع معظم أقل إحدى نفسه \
+    نفسها أنفسهم يوجد توجد أصبح أصبحت ليست لست ليسوا كنت كنا كنتم وكان وكانت فكان يمكن يجب ينبغي وهذا وهذه فهذا فهذه وذلك \
+    فهو فهي وهم فإنه وإنه ولذلك أما وأما فأما إذا وإذا فإذا أيها والذي والتي فيه وفيه وعلى ومن وإلى";
+
+/// كلمات اللهجات الشائعة التي لا تدل على موضوع (مصرية، شامية، خليجية، مغاربية). كان التفريغ بالعامية
+/// يعطي عناوين مثل «بقى · دلوقتي · عايز»
+const STOP_DIALECT: &str = "دلوقتي دلوقت ازاي إزاي ليه فين امتى إمتى مين عايز عايزة عاوز عاوزة عايزين بتاع بتاعة بتاعت بتوع \
+    بتاعنا بتاعي بتاعك بتاعه بقى برضو بردو كدا اهو أهو اهي أهي اوي أوي خالص يلا يالا ماشي تمام انتو إنتو انتوا هما همه أيوه \
+    لسه لسة شوية يبقى هيبقى مفيش مافيش فيش معلش طبعا بالظبط بالضبط اصلا أصلا اساسا أساسا ياريت بص بصوا \
+    هلق هلأ ليش وين منيح كتير هاي هدول هيدا هيدي هيدول بدي بدك بده بدها بدنا بدهم يلي هون هونيك لسا إشي مبلا أيوا ايوا \
+    منشان مشان لأنو لانو انو إنو خلص شلون شنو شنهو زين واجد يبي يبغى أبي نبغى تبي تبغى الحين اللحين هذولا هذول هاذي \
+    ترى تراه ترا مب مافي جذي چذي اوكي واش علاش كيفاش وقتاش فاين شكون شنوة شنية برشا بزاف ديال متاع متاعي متاعك \
+    متاعنا هذاكا هاذاكا هاكا هكا هكاكا توا دابا درك ضرك دروك راهو راهي راه راني راك راكم غادي غادا باش باه نحب نحبو مازال \
+    مزال زادة زادا كيما فما فماش مافماش ماكانش كاين كاينة ماكاينش بصح خويا والو برك هذيكا ياخي والله بالله تالله \
+    وده ودي وداه";
+
+/// صيغ التعظيم والدعاء والتحية: تتكرر في كل موضوع من الدرس، فكانت «صلى» و«وسلم» و«رضي» تصير عناوين.
+/// تُحذف كاملة قبل اختيار الكلمات (كلمة «الله» وحدها تبقى لتقرر أهميتها ندرتها بين المواضيع)
+const FORMULAS: &[&str] = &[
+    "صلى الله عليه وآله وسلم",
+    "صلى الله عليه وعلى آله وسلم",
+    "صلى الله عليه وسلم",
+    "عليه الصلاة والسلام",
+    "عليه السلام",
+    "عليهم السلام",
+    "رضي الله عنه",
+    "رضي الله عنها",
+    "رضي الله عنهما",
+    "رضي الله عنهم",
+    "رحمه الله",
+    "رحمها الله",
+    "رحمهم الله",
+    "سبحانه وتعالى",
+    "تبارك وتعالى",
+    "عز وجل",
+    "جل وعلا",
+    "جل جلاله",
+    "إن شاء الله",
+    "ان شاء الله",
+    "بإذن الله",
+    "الحمد لله رب العالمين",
+    "الحمد لله",
+    "بسم الله الرحمن الرحيم",
+    "أعوذ بالله من الشيطان الرجيم",
+    "السلام عليكم ورحمة الله وبركاته",
+    "السلام عليكم",
+    "وعليكم السلام",
+    "جزاكم الله خيرا",
+    "بارك الله فيكم",
+    "بارك الله فيك",
+    "والله أعلم",
+    "الله أعلم",
+    "سبحان الله",
+    "ما شاء الله",
+    "لا حول ولا قوة إلا بالله",
+];
+
 fn stopwords() -> &'static HashSet<String> {
     static SET: OnceLock<HashSet<String>> = OnceLock::new();
     SET.get_or_init(|| {
-        STOP_EN
-            .split_whitespace()
-            .chain(STOP_AR.split_whitespace())
+        [STOP_EN, STOP_FR, STOP_AR, STOP_AR_MSA, STOP_DIALECT]
+            .iter()
+            .flat_map(|s| s.split_whitespace())
             .map(normalize_word)
             .collect()
     })
 }
 
-/// حروف صغيرة، بلا تشكيل ولا تطويل، والألف والياء والتاء المربوطة بشكل واحد
+/// الصيغ موحّدة الكتابة كلمةً كلمة، الأطول أولًا
+fn formulas() -> &'static [Vec<String>] {
+    static LIST: OnceLock<Vec<Vec<String>>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut l: Vec<Vec<String>> = FORMULAS
+            .iter()
+            .map(|f| f.split_whitespace().map(normalize_word).collect())
+            .collect();
+        l.sort_by_key(|f| std::cmp::Reverse(f.len()));
+        l
+    })
+}
+
+/// علامات تُكتب فوق الحرف أو تحته، لا تفصل الكلمة: التشكيل، وعلامات المصحف (۟ ۠ ۢ ۥ…) التي ليست
+/// «حروفًا» في يونيكود فكانت تقطع «أُو۟لَـٰٓئِكَ» إلى كلمتين لا معنى لهما
+fn is_mark(c: char) -> bool {
+    matches!(c, '\u{0610}'..='\u{061A}' | '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' | '\u{06D6}'..='\u{06DC}' | '\u{06DF}'..='\u{06E8}' | '\u{06EA}'..='\u{06ED}')
+}
+
+/// حروف صغيرة، بلا تشكيل ولا تطويل، والألف والياء والتاء المربوطة بشكل واحد.
+/// والياء والكاف الفارسيتان (ی ک) كما تكتبها بعض لوحات المفاتيح عربيةً: «فی» هي «في»
 fn normalize_word(w: &str) -> String {
     w.chars()
-        .filter(|c| !matches!(c, '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}'))
+        .filter(|c| !is_mark(*c))
         .map(|c| match c {
             'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
-            'ى' => 'ي',
-            'ة' => 'ه',
+            'ى' | 'ی' => 'ي',
+            'ة' | 'ۀ' => 'ه',
+            'ک' => 'ك',
             _ => c,
         })
         .flat_map(char::to_lowercase)
@@ -76,11 +169,43 @@ fn normalize_word(w: &str) -> String {
 /// كلمات النص المهمة: (الشكل الموحّد للمقارنة، الكلمة كما كُتبت للعنوان)
 pub fn keywords(text: &str) -> Vec<(String, String)> {
     let stop = stopwords();
-    text.split(|c: char| !c.is_alphanumeric())
+    let tokens: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric() && !is_mark(c))
         .filter(|w| !w.is_empty())
-        .filter_map(|surface| {
-            let mut n = normalize_word(surface);
+        .collect();
+    let norms: Vec<String> = tokens.iter().map(|t| normalize_word(t)).collect();
+    // صيغ الدعاء والتعظيم تُترك كاملة
+    let mut skip = vec![false; tokens.len()];
+    let mut i = 0;
+    // «ورضي الله عنه» «وعليه السلام»: الصيغة بعد واو العطف
+    let starts = |i: usize, f: &[String]| {
+        norms.len() - i >= f.len()
+            && (norms[i] == f[0] || norms[i].strip_prefix('و') == Some(f[0].as_str()))
+            && norms[i + 1..i + f.len()] == f[1..]
+    };
+    while i < tokens.len() {
+        match formulas().iter().find(|f| starts(i, f)) {
+            Some(f) => {
+                skip[i..i + f.len()].fill(true);
+                i += f.len();
+            }
+            None => i += 1,
+        }
+    }
+    tokens
+        .into_iter()
+        .zip(norms)
+        .zip(skip)
+        .filter(|(_, s)| !s)
+        .filter_map(|((surface, mut n), _)| {
             if stop.contains(&n) {
+                return None;
+            }
+            // أداة بعد «و» أو «ف»: «وبعد» «فأنا» «وانت» «فقال» كانت عناوين. الباقي 3 حروف على الأقل، فـ«فهم»
+            // و«فلم» لا تُعدّان «هم» و«لم»
+            if n.strip_prefix(['و', 'ف'])
+                .is_some_and(|r| r.chars().count() >= 3 && stop.contains(r))
+            {
                 return None;
             }
             for a in ARTICLES {
@@ -103,6 +228,102 @@ pub fn keywords(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// رموز HTML في الترجمة (&amp;quot; &amp;#39; &amp;#x2019; …) في مرور واحد. كانت أربعة فقط تُفكّ، و«&amp;#39;»
+/// يبقى في النص المعروض، و«&amp;amp;lt;» كان يُفكّ مرتين إلى «<»
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let end = rest[1..].find(';').map(|j| j + 1).filter(|&j| j <= 10);
+        let decoded = end.and_then(|j| {
+            let name = &rest[1..j];
+            let ch = match name {
+                "amp" => '&',
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                "nbsp" => ' ',
+                "lrm" | "rlm" => return Some(String::new()),
+                _ => {
+                    let n = name.strip_prefix('#')?;
+                    let code = match n.strip_prefix(['x', 'X']) {
+                        Some(h) => u32::from_str_radix(h, 16).ok()?,
+                        None => n.parse().ok()?,
+                    };
+                    char::from_u32(code)?
+                }
+            };
+            Some(ch.to_string())
+        });
+        match (decoded, end) {
+            (Some(d), Some(j)) => {
+                out.push_str(&d);
+                rest = &rest[j + 1..];
+            }
+            _ => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// أوصاف الصوت بين قوسين كما يكتبها whisper وبعض الترجمات: «(موسيقى)» «(تصفيق)» «(Applause)».
+/// ما بين القوسين يُحذف فقط إن كان قصيرًا وفيه كلمة من هذه، فـ«(صلى الله عليه وسلم)» و«(البقرة: 255)» تبقيان
+fn drop_sound_notes(s: &str) -> String {
+    const NOTES: &[&str] = &[
+        "موسيقي",
+        "تصفيق",
+        "ضحك",
+        "ضحكات",
+        "صمت",
+        "ضجيج",
+        "music",
+        "applause",
+        "laughter",
+        "laughs",
+        "laughing",
+        "silence",
+        "inaudible",
+        "cheering",
+        "noise",
+        "musique",
+        "applaudissements",
+        "rires",
+    ];
+    let is_note = |inner: &str| {
+        let words: Vec<String> = inner
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(normalize_word)
+            .collect();
+        words.len() <= 4 && words.iter().any(|w| NOTES.contains(&w.as_str()))
+    };
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(['(', '（']) {
+        let open = rest[i..].chars().next().map_or(1, char::len_utf8);
+        let body = &rest[i + open..];
+        let Some(j) = body.find([')', '）']) else { break };
+        let close = body[j..].chars().next().map_or(1, char::len_utf8);
+        let end = i + open + j + close;
+        out.push_str(&rest[..i]);
+        if is_note(&body[..j]) {
+            out.push(' ');
+        } else {
+            out.push_str(&rest[i..end]);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// ينظّف الجمل: بلا وسوم HTML/VTT، وبلا التكرار المتدحرج في ترجمة يوتيوب التلقائية
 /// (كل جملة فيها السطر السابق ثم الجديد)، فيبقى كل سطر مرة واحدة بوقته.
 pub fn clean_cues(cues: Vec<Cue>) -> Vec<Cue> {
@@ -112,31 +333,34 @@ pub fn clean_cues(cues: Vec<Cue>) -> Vec<Cue> {
     for c in cues {
         let mut text = String::new();
         let mut in_tag = false;
-        for ch in c.text.chars() {
+        // وسوم ASS داخل SRT ({\an8} للأعلى، {\i1}…) تبقى في ملفات حُوّلت من ASS: كانت تظهر في النص
+        // و«an8» تصير كلمة مميزة في عنوان الموضوع
+        let mut in_ass = false;
+        let mut chars = c.text.chars().peekable();
+        while let Some(ch) = chars.next() {
             match ch {
-                '<' => in_tag = true,
+                '<' if !in_ass => in_tag = true,
                 '>' if in_tag => in_tag = false,
-                _ if !in_tag => text.push(ch),
+                '{' if !in_tag && chars.peek() == Some(&'\\') => in_ass = true,
+                '}' if in_ass => in_ass = false,
+                _ if !in_tag && !in_ass => text.push(ch),
                 _ => {}
             }
         }
-        let text = text
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&nbsp;", " ")
-            .replace(">>", " ");
-        // [موسيقى] [Music] (تصفيق) داخل السطر
+        let text = decode_entities(&text).replace(">>", " ");
+        // [موسيقى] [Music] داخل السطر، و(تصفيق) (موسيقى) كما يكتبها whisper، ورموز ♪
         let mut plain = String::new();
         let mut depth = 0;
         for ch in text.chars() {
             match ch {
                 '[' => depth += 1,
                 ']' if depth > 0 => depth -= 1,
+                '♪' | '♫' | '♬' | '♩' | '🎵' | '🎶' => plain.push(' '),
                 _ if depth == 0 => plain.push(ch),
                 _ => {}
             }
         }
+        let plain = drop_sound_notes(&plain);
         let lines: Vec<String> = plain
             .lines()
             .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -175,6 +399,8 @@ pub struct SegParams {
     pub window: usize,
     /// أقصر موضوع (ث)
     pub min_len: f64,
+    /// الوقفات المقيسة من الصوت [بداية، نهاية]: الحدّ ينتقل إلى أطولها قريبًا منه. فارغ = الفجوات بين الجمل وحدها
+    pub pauses: Vec<[f64; 2]>,
 }
 
 impl Default for SegParams {
@@ -183,8 +409,28 @@ impl Default for SegParams {
             block: 10.0,
             window: 3,
             min_len: 25.0,
+            pauses: Vec::new(),
         }
     }
+}
+
+/// كلمات كل جملة، مع «و» و«ف» العطف ملحقة بالكلمة نفسها حين تأتي الكلمة وحدها في الملف أيضًا:
+/// «وصلاة» و«فالوضوء» كانتا كلمتين غير «صلاة» و«وضوء»، فيتوزع تكرار أهم كلمة على أشكالها.
+/// لا تُفصل إلا إن وُجد الباقي (3 حروف فأكثر) كلمةً مستقلة، فـ«وضوء» لا تصير «ضوء» في درس لا ذكر للضوء فيه
+fn cue_keywords(cues: &[Cue]) -> Vec<Vec<(String, String)>> {
+    let mut keys: Vec<Vec<(String, String)>> = cues.iter().map(|c| keywords(&c.text)).collect();
+    let seen: HashSet<String> = keys.iter().flatten().map(|(k, _)| k.clone()).collect();
+    let stop = stopwords();
+    for (k, _) in keys.iter_mut().flatten() {
+        if let Some(rest) = k.strip_prefix(['و', 'ف'])
+            && rest.chars().count() >= 3
+            && seen.contains(rest)
+            && !stop.contains(rest)
+        {
+            *k = rest.to_string();
+        }
+    }
+    keys
 }
 
 type Bag = HashMap<String, f64>;
@@ -196,8 +442,21 @@ fn cosine(a: &Bag, b: &Bag) -> f64 {
     if na == 0.0 || nb == 0.0 { 0.0 } else { dot / (na * nb) }
 }
 
-/// يقسّم الجمل إلى مواضيع متتالية (أرقام الجمل: [من، إلى))
-pub fn boundaries(cues: &[Cue], p: &SegParams) -> Vec<(usize, usize)> {
+/// الوقفة قبل الجملة j: الفجوة بين الجملتين، أو وقفة مقيسة من الصوت تنتهي عند بدايتها.
+/// ترجمة يوتيوب المتدحرجة جملها متلاصقة (لا فجوات)، فكان الحدّ يقع على أقرب جملة ولو في وسط كلام متصل
+fn pause_before(cues: &[Cue], j: usize, pauses: &[[f64; 2]]) -> f64 {
+    let gap = cues[j].start - cues[j - 1].end;
+    let at = cues[j].start;
+    let heard = pauses
+        .iter()
+        .filter(|s| s[1] >= at - 1.0 && s[1] <= at + 0.5 && s[0] >= cues[j - 1].start)
+        .map(|s| s[1] - s[0])
+        .fold(0.0, f64::max);
+    gap.max(heard)
+}
+
+/// يقسّم الجمل إلى مواضيع متتالية (أرقام الجمل: [من، إلى))، بكلمات كل جملة من cue_keywords
+fn boundaries(cues: &[Cue], keys: &[Vec<(String, String)>], p: &SegParams) -> Vec<(usize, usize)> {
     let n = cues.len();
     if n == 0 {
         return vec![];
@@ -209,11 +468,11 @@ pub fn boundaries(cues: &[Cue], p: &SegParams) -> Vec<(usize, usize)> {
         return vec![(0, n)];
     }
     let mut blocks: Vec<Bag> = vec![Bag::new(); nblocks];
-    for c in cues {
+    for (c, ks) in cues.iter().zip(keys) {
         let mid = (c.start + c.end) / 2.0;
         let b = (((mid - t0) / p.block) as usize).min(nblocks - 1);
-        for (k, _) in keywords(&c.text) {
-            *blocks[b].entry(k).or_default() += 1.0;
+        for (k, _) in ks {
+            *blocks[b].entry(k.clone()).or_default() += 1.0;
         }
     }
     let sum = |r: std::ops::Range<usize>| {
@@ -270,11 +529,16 @@ pub fn boundaries(cues: &[Cue], p: &SegParams) -> Vec<(usize, usize)> {
 
     // الحدّ ينتقل إلى أطول وقفة بين جملتين قريبًا منه (±6 ث)
     let snap = |t: f64| -> Option<usize> {
-        (1..n).filter(|&j| (cues[j].start - t).abs() <= 6.0).max_by(|&a, &b| {
-            let ga = cues[a].start - cues[a - 1].end;
-            let gb = cues[b].start - cues[b - 1].end;
-            ga.total_cmp(&gb)
+        let near = (1..n).filter(|&j| (cues[j].start - t).abs() <= 6.0).max_by(|&a, &b| {
+            pause_before(cues, a, &p.pauses)
+                .total_cmp(&pause_before(cues, b, &p.pauses))
                 .then((cues[b].start - t).abs().total_cmp(&(cues[a].start - t).abs()))
+        });
+        // لا جملة تبدأ قريبًا: الحدّ في فاصل بلا كلام (موسيقى بين فقرتين، أوضح حدّ في الملف) فكان يُترك.
+        // الموضوع التالي يبدأ حين يعود الكلام
+        near.or_else(|| {
+            let j = cues.partition_point(|c| c.start < t);
+            (j >= 1 && j < n && cues[j - 1].end <= t + 6.0).then_some(j)
         })
     };
     let mut cuts: Vec<usize> = Vec::new();
@@ -298,21 +562,78 @@ pub fn boundaries(cues: &[Cue], p: &SegParams) -> Vec<(usize, usize)> {
     out
 }
 
+/// الكلمة كما تُعرض في العنوان: بلا «و» و«ف» و«ب» و«ك» قبل «ال»، و«لل» ← «ال»، وبلا العطف الذي فُصل
+/// عن مفتاحها. كان العنوان «والصلاة · بالوضوء» لأن هذا أكثر ما قيل بها
+fn display_form(surface: &str, key: &str) -> String {
+    // ما بعد أول k حروف مع تشكيلها («وَالصَّلَاةِ» ← «الصَّلَاةِ» بلا فتحة معلّقة في أوله)
+    let after = |k: usize| -> &str {
+        let mut letters = 0;
+        for (i, c) in surface.char_indices() {
+            if !is_mark(c) {
+                if letters == k {
+                    return &surface[i..];
+                }
+                letters += 1;
+            }
+        }
+        ""
+    };
+    let n = normalize_word(surface);
+    let first = n.chars().next();
+    let rest = after(1);
+    let rest_n = normalize_word(rest);
+    // «وال…» «فال…» «بال…» «كال…»
+    if matches!(first, Some('و' | 'ف' | 'ب' | 'ك')) && rest_n.starts_with("ال") && rest_n.chars().count() >= 5 {
+        return rest.to_string();
+    }
+    // «للصلاة» ← «الصلاة» (لا «لله»)
+    if n.starts_with("لل") && n.chars().count() >= 5 && !n.starts_with("لله") {
+        return format!("ال{}", after(2));
+    }
+    // «وصلاة» حين فُصلت «و» عن المفتاح «صلاه»
+    if matches!(first, Some('و' | 'ف')) && rest_n == key {
+        return rest.to_string();
+    }
+    surface.to_string()
+}
+
+/// وزن كل كلمة بندرتها بين قطع الملف (10 ث): ln((القطع + 1) / القطع التي قيلت فيها).
+/// كلمة تتكرر في كل مكان من الكلام أداةٌ أيًّا كانت اللغة («chúng» و«tôi» في درس فيتنامي، حشو عامي
+/// لا تعرفه القائمة، «الله» في كل دقيقة من درس شرعي): كان وزنها في العنوان كأي كلمة فتغلب بكثرتها
+/// كلمات الموضوع نفسه. ملف قصير بقطعة واحدة: الوزن واحد للكل (التكرار وحده)
+fn block_idf(cues: &[Cue], keys: &[Vec<(String, String)>], block: f64) -> HashMap<String, f64> {
+    let Some(first) = cues.first() else { return HashMap::new() };
+    let t0 = first.start;
+    let t1 = cues.iter().map(|c| c.end).fold(t0, f64::max);
+    let n = ((t1 - t0) / block).ceil().max(1.0) as usize;
+    let mut seen: HashMap<&str, HashSet<usize>> = HashMap::new();
+    for (c, ks) in cues.iter().zip(keys) {
+        let b = ((((c.start + c.end) / 2.0 - t0) / block) as usize).min(n - 1);
+        for (k, _) in ks {
+            seen.entry(k.as_str()).or_default().insert(b);
+        }
+    }
+    // بين 0 و1: كلمة في قطعة واحدة 1، وفي كل القطع قرب الصفر
+    let total = (n + 1) as f64;
+    seen.into_iter()
+        .map(|(k, blocks)| (k.to_string(), (total / blocks.len() as f64).ln() / total.ln()))
+        .collect()
+}
+
 /// المواضيع بعناوينها: أكثر الكلمات تكرارًا في الموضوع وأقلها في غيره
 pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
-    let ranges = boundaries(cues, p);
-    // لكل موضوع: تكرار كل كلمة، وأشكالها كما كُتبت
+    let keys = cue_keywords(cues);
+    let ranges = boundaries(cues, &keys, p);
+    // لكل موضوع: تكرار كل كلمة، وأشكالها كما تُعرض
     type Forms = HashMap<String, HashMap<String, usize>>;
     let bags: Vec<(Bag, Forms)> = ranges
         .iter()
         .map(|&(a, b)| {
             let mut tf: HashMap<String, f64> = HashMap::new();
             let mut forms: HashMap<String, HashMap<String, usize>> = HashMap::new();
-            for c in &cues[a..b] {
-                for (k, s) in keywords(&c.text) {
-                    *tf.entry(k.clone()).or_default() += 1.0;
-                    *forms.entry(k).or_default().entry(s).or_default() += 1;
-                }
+            for (k, s) in keys[a..b].iter().flatten() {
+                *tf.entry(k.clone()).or_default() += 1.0;
+                *forms.entry(k.clone()).or_default().entry(display_form(s, k)).or_default() += 1;
             }
             (tf, forms)
         })
@@ -324,13 +645,17 @@ pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
             *df.entry(k.as_str()).or_default() += 1.0;
         }
     }
+    let spread = block_idf(cues, &keys, p.block);
     ranges
         .iter()
         .zip(&bags)
         .map(|(&(a, b), (tf, forms))| {
             let mut scored: Vec<(&String, f64)> = tf
                 .iter()
-                .map(|(k, v)| (k, v * (1.0 + (nt / df[k.as_str()]).ln()) + if *v >= 2.0 { 0.5 } else { 0.0 }))
+                .map(|(k, v)| {
+                    let w = spread.get(k.as_str()).copied().unwrap_or(1.0);
+                    (k, v * w * (1.0 + (nt / df[k.as_str()]).ln()) + if *v >= 2.0 { 0.5 } else { 0.0 })
+                })
                 .collect();
             scored.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(y.0)));
             let title = scored
@@ -426,8 +751,11 @@ fn read_subs(path: &Path) -> Vec<Cue> {
         .unwrap_or_default()
 }
 
-/// أي ترجمة من الموقع نأخذ؟ اليدوية بلغة الفيديو، ثم التلقائية الأصلية، ثم أي يدوية
-pub fn pick_caption(info: &Value) -> Option<(String, bool)> {
+/// أي ترجمة من الموقع نأخذ؟ اليدوية بلغة الفيديو، ثم التلقائية الأصلية، ثم أي يدوية.
+/// يدوية بلغة أخرى والفيديو بلغة معروفة ترجمةٌ لا نصّ الكلام (إنجليزية لمحاضرة عربية): كانت تُؤخذ
+/// فتصير المواضيع والترجمة المحروقة بغير لغة المتحدث. تُترك لتفريغ الكلام إن كان متاحًا
+/// (`other_language` = false)، وتبقى آخر حل حيث لا تفريغ (macOS وأندرويد)
+pub fn pick_caption(info: &Value, other_language: bool) -> Option<(String, bool)> {
     let keys = |field: &str| -> Vec<String> {
         let mut k: Vec<String> = info[field]
             .as_object()
@@ -451,7 +779,19 @@ pub fn pick_caption(info: &Value) -> Option<(String, bool)> {
     if let Some(k) = auto.iter().find(|k| !lang.is_empty() && *k == lang) {
         return Some((k.clone(), true));
     }
+    if !primary.is_empty() && !other_language {
+        return None;
+    }
     manual.first().map(|k| (k.clone(), false))
+}
+
+/// معلومات الفيديو من `yt-dlp -J`: رابط قائمة تشغيل خالصة (لا يغيّره --no-playlist) يعطي القائمة
+/// وفيها «entries»، فلم تكن تُرى ترجمة أول فيديو فيها أبدًا
+fn video_info(info: Value) -> Value {
+    match info.get("entries").and_then(Value::as_array).and_then(|e| e.first()) {
+        Some(first) if info.get("subtitles").is_none() && info.get("automatic_captions").is_none() => first.clone(),
+        _ => info,
+    }
 }
 
 /// الترجمة من الموقع، وهل هي تلقائية: كلمات json3 في التلقائية مسموعة، وفي اليدوية موزّعة على السطر
@@ -474,8 +814,11 @@ async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue
     if !ok {
         return None;
     }
-    let info: Value = serde_json::from_str(out.lines().last()?).ok()?;
-    let (key, auto) = pick_caption(&info)?;
+    let info = video_info(serde_json::from_str(out.lines().last()?).ok()?);
+    let Some((key, auto)) = pick_caption(&info, WHISPER.is_none()) else {
+        log::info!("captions: none in the video's language, transcribing instead");
+        return None;
+    };
     let tmpl = work.join("cap.%(ext)s").to_string_lossy().into_owned();
     // بلا --convert-subs: نقرأ الملف مباشرة، فلا نحتاج ffmpeg ولا نفشل لأجله.
     // json3 أولًا: فيه وقت كل كلمة في الترجمة التلقائية
@@ -667,15 +1010,20 @@ async fn transcribe(
     let Some((cli, model)) = ensure_whisper(c, cancel).await? else {
         return Ok(None);
     };
-    let start = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
-    let dur = o.end.or(info.duration).unwrap_or(0.0) - start;
+    let (start, hi) = range_of(o);
+    let end = (hi.is_finite()).then_some(hi);
+    // طول ما يُفرَّغ للتقدّم: نهاية بعد آخر الملف كانت تجعل النسبة لا تبلغ 100% أبدًا
+    let dur = end
+        .map_or(info.duration, |e| Some(info.duration.map_or(e, |d| e.min(d))))
+        .unwrap_or(0.0)
+        - start;
     // صوت 16kHz أحادي كما يحتاجه whisper
     let wav = c.work.join("speech.wav");
     let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-y"].iter().map(|s| s.to_string()).collect();
     if start > 0.0 {
         a.extend(["-ss".into(), format!("{start:.3}")]);
     }
-    if let Some(e) = o.end {
+    if let Some(e) = end {
         a.extend(["-to".into(), format!("{e:.3}")]);
     }
     a.extend(["-i".into(), info.path.clone()]);
@@ -684,6 +1032,10 @@ async fn transcribe(
             "-map",
             "0:a:0",
             "-vn",
+            // WAV بلا أوقات: صوت يبدأ بعد الصورة (0.5 ث في تسجيلات الهاتف) كان يُكتب من أول عيّنة،
+            // فتسبق كل جملة وكلمة صوتها بقدر التأخير. أول عيّنة عند بداية المدى كما في قياس الصمت
+            "-af",
+            "aresample=async=1:first_pts=0",
             "-ac",
             "1",
             "-ar",
@@ -757,8 +1109,14 @@ async fn transcribe(
         .await?;
         match outcome {
             RunOutcome::Canceled => return Ok(None),
-            RunOutcome::Exited { success: true, .. } => {
-                let mut cues = read_subs(&out_base.with_extension("srt"));
+            RunOutcome::Exited { success: true, stderr } => {
+                let srt = out_base.with_extension("srt");
+                // انتهى بلا خطأ ولم يكتب ملفه (مسار لم يستطع فتحه، نسخة تخرج بصفر رغم الفشل): فشل التفريغ،
+                // لا «لا كلام في الملف»
+                if !srt.exists() {
+                    return Err(AppError::with_detail("transcribeFailed", tail(&stderr, 8)));
+                }
+                let mut cues = read_subs(&srt);
                 for q in &mut cues {
                     q.start += start;
                     q.end += start;
@@ -891,9 +1249,9 @@ async fn transcribe_cached(
         return Ok(Some(rows.into_parts()));
     }
     let found = transcribe(c, info, o, cancel).await?;
-    if let (Some(m), Some((cues, words))) = (memo, &found)
-        && !cues.is_empty()
-    {
+    // تفريغ بلا كلام يُحفظ أيضًا: نشيد أو موسيقى بلا كلام كانت تُعيد whisper كله (40 دقيقة لساعة) في
+    // كل تحليل ثم «لا كلام» من جديد. ما يصل هنا انتهى whisper فيه وكتب ملفه، فالفراغ نتيجته لا عطل
+    if let (Some(m), Some((cues, words))) = (memo, &found) {
         m.cache.put("speech", &m.fingerprint, &params, &SpeechRows::new(cues, words));
     }
     Ok(found)
@@ -936,6 +1294,14 @@ pub(super) struct TopicsResult {
     pub source: &'static str,
 }
 
+/// المدى المحلَّل (ث): بداية موجبة ونهاية بعدها، وإلا من أول الملف إلى آخره.
+/// قيمة غير رقمية (NaN) تُعامل كالفارغة كما في قياس الصمت
+fn range_of(o: &ConvertOptions) -> (f64, f64) {
+    let lo = o.start.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
+    let hi = o.end.filter(|e| e.is_finite() && *e > lo).unwrap_or(f64::INFINITY);
+    (lo, hi)
+}
+
 pub(super) async fn run_topics(
     c: &Ctx<'_>,
     info: &MediaInfo,
@@ -948,8 +1314,12 @@ pub(super) async fn run_topics(
     let input = Path::new(&info.path);
     // ذاكرة التحليل (R3-F19): تحليل الملف نفسه مرة ثانية لا يعيد whisper ولا قياس الصمت
     let memo = Memo::open(c, input);
-    let lo = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
-    let hi = o.end.filter(|e| *e > lo).unwrap_or(f64::INFINITY);
+    let (lo, hi) = range_of(o);
+    // ترجمة فيلم كامل بجانب نسخة مقصوصة منه، أو ترجمة فيديو آخر: ما بعد نهاية الملف لا يُعدّ
+    let in_file = hi.min(info.duration.map_or(f64::INFINITY, |d| d + 1.0));
+    // كل مصدر يُقصّ إلى المدى قبل الحكم عليه: ترجمة بجانب الملف لا تقع في المدى (أو بعد نهايته)
+    // كانت تمنع الترجمة الداخلية وترجمة الموقع، ثم تُفرَّغ بالقص فيُشغَّل whisper بدلهما
+    let keep = |cues: &mut Vec<Cue>| cues.retain(|q| q.end > lo && q.start < in_file);
 
     // 1–3: ترجمة جاهزة
     let mut source = "subtitles";
@@ -957,9 +1327,28 @@ pub(super) async fn run_topics(
     // أوقات الكلمات مسموعة (ترجمة يوتيوب التلقائية)، لا موزّعة على السطر
     let mut heard = false;
     let mut cues = sidecar(input).map(|p| read_subs(&p)).unwrap_or_default();
-    if cues.is_empty() && info.subtitles > 0 {
-        let out = c.work.join("embedded.srt");
-        let a = ["-hide_banner", "-nostdin", "-y", "-i", &info.path, "-map", "0:s:0", "-f", "srt"];
+    keep(&mut cues);
+    // كل مسار ترجمة داخلي بالترتيب حتى أول نص: الأول قد يكون صورًا (PGS، DVD) لا تتحول إلى SRT،
+    // أو فارغًا، وكان يُكتفى به فتُترك ترجمة نصية بعده. الصور تفشل فورًا قبل قراءة الملف
+    for k in 0..info.subtitles.min(4) {
+        if !cues.is_empty() {
+            break;
+        }
+        let out = c.work.join(format!("embedded{k}.srt"));
+        let map = format!("0:s:{k}");
+        let a = [
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            &info.path,
+            "-map",
+            &map,
+            "-f",
+            "srt",
+        ];
         let mut cmd = tools::command(&c.tools.ffmpeg);
         cmd.args(a).arg(&out);
         // ملف كبير على قرص شبكة: الإلغاء يوقفه، ولا ينتظر ffmpeg عالقًا للأبد (يُقتل بإسقاط أمره)
@@ -968,8 +1357,13 @@ pub(super) async fn run_topics(
             r = run => r.ok().and_then(|r| r.ok()),
             _ = download::canceled(cancel) => return Ok(None),
         };
-        if done.is_some_and(|r| r.status.success()) {
-            cues = read_subs(&out);
+        match done {
+            Some(r) if r.status.success() => {
+                cues = read_subs(&out);
+                keep(&mut cues);
+            }
+            Some(r) => log::info!("embedded subtitles {k}: {}", tail(&String::from_utf8_lossy(&r.stderr), 2)),
+            None => log::warn!("embedded subtitles {k}: timed out or did not start"),
         }
     }
     if cues.is_empty()
@@ -988,15 +1382,14 @@ pub(super) async fn run_topics(
             r = site_captions(c.tools, url, c.work) => r,
             _ = download::canceled(cancel) => return Ok(None),
         };
-        if let Some((found, w, auto)) = got {
-            cues = found;
-            words = w;
-            heard = auto;
-            source = "captions";
+        if let Some((mut found, mut w, auto)) = got {
+            keep(&mut found);
+            if !found.is_empty() {
+                w.retain(|w| w.end > lo && w.start < in_file);
+                (cues, words, heard, source) = (found, w, auto, "captions");
+            }
         }
     }
-    cues.retain(|q| q.end > lo && q.start < hi);
-    words.retain(|w| w.end > lo && w.start < hi);
     // 4: تفريغ الكلام
     if cues.is_empty() {
         source = "speech";
@@ -1023,7 +1416,14 @@ pub(super) async fn run_topics(
         return Ok(None);
     };
 
-    let mut topics = topics_from(&cues, &SegParams::default());
+    let mut topics = topics_from(
+        &cues,
+        &SegParams {
+            // كل حدّ ينتقل إلى أطول وقفة مقيسة قريبًا منه، لا إلى أقرب جملة في كلام متصل
+            pauses: silences.clone(),
+            ..SegParams::default()
+        },
+    );
     let end_max = info.duration.unwrap_or(f64::INFINITY).min(hi);
     for t in &mut topics {
         t.start = t.start.max(lo);
@@ -1069,8 +1469,7 @@ pub(super) async fn run_topics_url(
     o: &ConvertOptions,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<TopicsResult>, AppError> {
-    let lo = o.start.filter(|v| *v > 0.0).unwrap_or(0.0);
-    let hi = o.end.filter(|e| *e > lo).unwrap_or(f64::INFINITY);
+    let (lo, hi) = range_of(o);
     emit(
         c.app,
         JobUpdate {
@@ -1091,9 +1490,18 @@ pub(super) async fn run_topics_url(
         cues.retain(|q| q.end > lo && q.start < hi);
         words.retain(|w| w.end > lo && w.start < hi);
         if !cues.is_empty() {
-            let silences = gaps_as_silences(&cues, &words, o.silence_min.unwrap_or(0.6).clamp(0.1, 30.0));
-            let mut topics = topics_from(&cues, &SegParams::default());
-            let end_max = cues.last().map_or(hi, |q| q.end).min(hi);
+            // أقصر وقفة كما في قياس الصمت (قيمة غير رقمية = الافتراضية، لا «لا وقفات»)
+            let min = o.silence_min.filter(|v| v.is_finite()).unwrap_or(0.6).clamp(0.1, 30.0);
+            let silences = gaps_as_silences(&cues, &words, min);
+            let mut topics = topics_from(
+                &cues,
+                &SegParams {
+                    pauses: silences.clone(),
+                    ..SegParams::default()
+                },
+            );
+            // أبعد نهاية لا نهاية آخر جملة بدايةً: جملة طويلة قبلها قد تنتهي بعدها فيُقصّ موضوعها
+            let end_max = cues.iter().map(|q| q.end).fold(lo, f64::max).min(hi);
             for t in &mut topics {
                 t.start = t.start.max(lo);
                 t.end = t.end.min(end_max);
@@ -1115,9 +1523,22 @@ pub(super) async fn run_topics_url(
     let tmpl = c.work.join("audio.%(ext)s").to_string_lossy().into_owned();
     let mut a = tools::ytdlp_base_args(c.tools);
     a.extend(
-        ["-f", AUDIO_FOR_ANALYSIS, "--newline", "--no-part", "-o", &tmpl, "--", url]
-            .iter()
-            .map(|s| s.to_string()),
+        // أول فيديو وحده من رابط قائمة تشغيل خالصة (لا يمنعها --no-playlist): كانت تُنزَّل أصوات القائمة
+        // كلها بالاسم نفسه، والترجمة تُطلب بهذا الخيار نفسه
+        [
+            "-f",
+            AUDIO_FOR_ANALYSIS,
+            "--playlist-items",
+            "1",
+            "--newline",
+            "--no-part",
+            "-o",
+            &tmpl,
+            "--",
+            url,
+        ]
+        .iter()
+        .map(|s| s.to_string()),
     );
     let mut cmd = tools::ytdlp_command(c.tools);
     cmd.args(&a);
@@ -1185,6 +1606,150 @@ mod tests {
         assert_eq!(k, vec!["مدرسه", "مدرسه", "اطفال"]);
         let k: Vec<String> = keywords("The cats and the Topics of 2024").into_iter().map(|(n, _)| n).collect();
         assert_eq!(k, vec!["cat", "topic"]);
+    }
+
+    fn keys(text: &str) -> Vec<String> {
+        keywords(text).into_iter().map(|(n, _)| n).collect()
+    }
+
+    #[test]
+    fn markup_entities_and_sound_notes_are_cleaned() {
+        let out = clean_cues(vec![
+            cue(0.0, 1.0, "{\\an8}الصلاة {\\i1}عماد{\\i0} الدين"),
+            cue(1.0, 2.0, "it&#39;s &quot;ok&quot; &amp;lt; &#x2019; &bogus; R&D"),
+            cue(2.0, 3.0, "(موسيقى) بسم الله (Applause)"),
+            cue(3.0, 4.0, "قال (صلى الله عليه وسلم) في (البقرة: 255)"),
+            cue(4.0, 5.0, "♪ ♪"),
+            cue(5.0, 6.0, "♪ la la ♪"),
+        ]);
+        let texts: Vec<&str> = out.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            vec![
+                "الصلاة عماد الدين",
+                "it's \"ok\" &lt; \u{2019} &bogus; R&D",
+                "بسم الله",
+                "قال (صلى الله عليه وسلم) في (البقرة: 255)",
+                "la la",
+            ]
+        );
+        assert_eq!(decode_entities("&#1575;&rlm;ب"), "اب");
+    }
+
+    #[test]
+    fn quran_marks_do_not_split_words() {
+        // المقدمة: علامة المصحف الصغيرة ليست «حرفًا» في يونيكود، فكان split يقطع الكلمة عندها
+        assert!(!'\u{06DF}'.is_alphanumeric());
+        assert_eq!(keys("أُو۟لَـٰٓئِكَ هُمُ ٱلْمُفْلِحُونَ"), vec!["مفلحون"]);
+        // الياء والكاف الفارسيتان
+        assert_eq!(keys("فی الکتاب"), vec!["كتاب"]);
+    }
+
+    #[test]
+    fn formulas_dialect_and_other_languages_are_not_keywords() {
+        assert_eq!(keys("قال النبي صلى الله عليه وسلم ورضي الله عنه"), vec!["نبي"]);
+        // أداة ملتصقة بواو أو فاء ليست كلمة، و«فهم» «فلم» تبقيان
+        assert_eq!(keys("فقال وانت فهم فلم"), vec!["فهم", "فلم"]);
+        assert_eq!(keys("قال رسول الله صلى الله عليه وسلم"), vec!["رسول", "الله"]);
+        assert_eq!(keys("دلوقتي أنا عايز أقولك بقى حاجة تانية والله"), vec!["اقولك", "تانيه"]);
+        assert_eq!(keys("وبعد ذلك حيث أولئك إليه"), Vec::<String>::new());
+        assert_eq!(keys("didn't won't the keyframes"), vec!["keyframe"]);
+        assert_eq!(keys("les débutants pour les animations"), vec!["débutants", "animation"]);
+        // كلمات تشبه الحشو لكنها مواضيع: النبي، النحو، الحول، الدول
+        assert_eq!(keys("النبي النحو الحول الدول"), vec!["نبي", "نحو", "حول", "دول"]);
+    }
+
+    #[test]
+    fn conjunctions_merge_only_with_words_the_file_uses() {
+        let cues = vec![cue(0.0, 2.0, "الصلاة وصلاة فالصلاة"), cue(2.0, 4.0, "وضوء الوضوء")];
+        let k: Vec<Vec<String>> = cue_keywords(&cues)
+            .into_iter()
+            .map(|c| c.into_iter().map(|(k, _)| k).collect())
+            .collect();
+        assert_eq!(k[0], vec!["صلاه", "صلاه", "صلاه"]);
+        // «ضوء» لم تُقل وحدها: «وضوء» تبقى كلمتها
+        assert_eq!(k[1], vec!["وضوء", "وضوء"]);
+    }
+
+    #[test]
+    fn titles_show_words_without_attached_particles() {
+        assert_eq!(display_form("والصلاة", "صلاه"), "الصلاة");
+        assert_eq!(display_form("وَالصَّلَاةِ", "صلاه"), "الصَّلَاةِ");
+        assert_eq!(display_form("لِلصَّلَاةِ", "صلاه"), "الصَّلَاةِ");
+        assert_eq!(display_form("بالوضوء", "وضوء"), "الوضوء");
+        assert_eq!(display_form("وصلاة", "صلاه"), "صلاة");
+        assert_eq!(display_form("وضوء", "وضوء"), "وضوء");
+        assert_eq!(display_form("لله", "لله"), "لله");
+        assert_eq!(display_form("والد", "والد"), "والد");
+    }
+
+    /// موضوعان بينهما 50 ث موسيقى بلا كلام: أوضح حدّ في الملف، وكان يضيع لأن لا جملة تبدأ قربه
+    #[test]
+    fn a_break_without_speech_splits_topics() {
+        let mut cues = Vec::new();
+        for j in 0..25 {
+            let t = j as f64 * 4.0;
+            cues.push(cue(t, t + 3.5, "coffee beans roast grinder espresso"));
+        }
+        for j in 0..25 {
+            let t = 150.0 + j as f64 * 4.0;
+            cues.push(cue(t, t + 3.5, "football striker referee stadium goal"));
+        }
+        let topics = topics_from(&cues, &SegParams::default());
+        assert_eq!(topics.iter().map(|t| t.start).collect::<Vec<_>>(), vec![0.0, 150.0], "{topics:?}");
+    }
+
+    /// ترجمة متدحرجة بلا فجوات بين الجمل: الحدّ يذهب إلى الوقفة المقيسة من الصوت لا إلى أقرب جملة
+    #[test]
+    fn boundary_moves_to_a_measured_pause() {
+        let mut cues = Vec::new();
+        for j in 0..30 {
+            let t = j as f64 * 4.0;
+            let words = if j < 15 {
+                "coffee beans roast grinder espresso"
+            } else {
+                "football striker referee stadium goal"
+            };
+            cues.push(cue(t, t + 4.0, words));
+        }
+        let plain = topics_from(&cues, &SegParams::default());
+        assert_eq!(plain.len(), 2, "{plain:?}");
+        let near = plain[1].start;
+        let paused = topics_from(
+            &cues,
+            &SegParams {
+                pauses: vec![[near + 2.9, near + 3.9]],
+                ..SegParams::default()
+            },
+        );
+        assert_eq!(paused[1].start, near + 4.0, "{paused:?}");
+    }
+
+    /// كلمة تُقال في كل مكان («chúng» في درس فيتنامي) تأتي بعد كلمات الموضوع في العنوان
+    #[test]
+    fn words_spread_over_the_whole_file_come_after_topic_words() {
+        let mut cues = Vec::new();
+        for j in 0..30 {
+            let t = j as f64 * 4.0;
+            let topic = if j < 15 { "keyframe easing" } else { "masking layers" };
+            cues.push(cue(t, t + 4.0, &format!("chúng chúng tôi {topic}")));
+        }
+        let topics = topics_from(&cues, &SegParams::default());
+        // كلمتا الموضوع أولًا، وكانت «chúng» (أكثر الكلمات تكرارًا) أول العنوان
+        let firsts: Vec<Vec<&str>> = topics.iter().map(|t| t.title.split(" · ").take(2).collect()).collect();
+        assert_eq!(firsts, vec![vec!["easing", "keyframe"], vec!["layers", "masking"]], "{topics:?}");
+    }
+
+    #[test]
+    fn ranges_ignore_bad_values() {
+        let o = |s: Option<f64>, e: Option<f64>| ConvertOptions {
+            start: s,
+            end: e,
+            ..ConvertOptions::default()
+        };
+        assert_eq!(range_of(&o(None, None)), (0.0, f64::INFINITY));
+        assert_eq!(range_of(&o(Some(10.0), Some(5.0))), (10.0, f64::INFINITY));
+        assert_eq!(range_of(&o(Some(f64::NAN), Some(30.0))), (0.0, 30.0));
     }
 
     #[test]
@@ -1288,13 +1853,31 @@ mod tests {
             "subtitles": {"en": [], "live_chat": []},
             "automatic_captions": {"ar": [], "ar-orig": [], "en": []}
         });
-        assert_eq!(pick_caption(&j), Some(("ar-orig".into(), true)));
+        assert_eq!(pick_caption(&j, false), Some(("ar-orig".into(), true)));
         let j: Value = serde_json::json!({"language": "ar", "subtitles": {"ar-SA": []}, "automatic_captions": {"ar-orig": []}});
-        assert_eq!(pick_caption(&j), Some(("ar-SA".into(), false)));
+        assert_eq!(pick_caption(&j, false), Some(("ar-SA".into(), false)));
         let j: Value = serde_json::json!({"language": "en-US", "subtitles": {"en": []}, "automatic_captions": {"en-orig": []}});
-        assert_eq!(pick_caption(&j), Some(("en".into(), false)));
+        assert_eq!(pick_caption(&j, false), Some(("en".into(), false)));
         let j: Value = serde_json::json!({"subtitles": {}, "automatic_captions": {}});
-        assert_eq!(pick_caption(&j), None);
+        assert_eq!(pick_caption(&j, false), None);
+        // محاضرة عربية وترجمتها الإنجليزية وحدها: ترجمة لا نص الكلام، إلا حيث لا تفريغ
+        let j: Value = serde_json::json!({"language": "ar", "subtitles": {"en": []}, "automatic_captions": {}});
+        assert_eq!(pick_caption(&j, false), None);
+        assert_eq!(pick_caption(&j, true), Some(("en".into(), false)));
+        // لغة الفيديو غير معروفة: أي يدوية
+        let j: Value = serde_json::json!({"subtitles": {"fr": []}, "automatic_captions": {}});
+        assert_eq!(pick_caption(&j, false), Some(("fr".into(), false)));
+    }
+
+    #[test]
+    fn playlist_info_uses_its_first_video() {
+        let one = serde_json::json!({"language": "ar", "subtitles": {"ar": []}, "automatic_captions": {}});
+        let list = serde_json::json!({"_type": "playlist", "entries": [one.clone(), {"language": "en"}]});
+        assert_eq!(video_info(list), one);
+        assert_eq!(video_info(one.clone()), one);
+        // قائمة فارغة: كما هي (لا ترجمة)
+        let empty = serde_json::json!({"_type": "playlist", "entries": []});
+        assert_eq!(pick_caption(&video_info(empty), true), None);
     }
 
     /// تجربة يدوية على ترجمة حقيقية: KHAMA_SRT=ملف.srt cargo test print_topics -- --ignored --nocapture
