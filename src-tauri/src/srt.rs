@@ -3,14 +3,23 @@
 //! yt-dlp ينزّل ترجمة الفيديو كاملًا حتى لو طلبنا جزءًا منه، فنقصّها نحن
 //! (بلا ffmpeg، فيعمل الشيء نفسه على الهاتف).
 
-/// نص ملف ترجمة أيًّا كان ترميزه (RC10): UTF-8 (مع BOM أو بدونه)، UTF-16 بـ BOM،
+/// نص ملف ترجمة أيًّا كان ترميزه (RC10): UTF-8 (مع BOM أو بدونه)، UTF-16 بـ BOM أو بدونه،
 /// وإلا يُخمَّن الترميز القديم (ملفات عربية كثيرة بـ Windows-1256) بدل أحرف مكسورة.
 pub fn decode(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
         return enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned();
     }
+    // قبل UTF-8: حروف العربية في UTF-16LE بايتان أصغر من 0x80 (ا = 27 06)، فالملف كله «UTF-8 صالح» بأصفار بين أحرفه
+    if let Some(enc) = utf16_without_bom(bytes) {
+        return enc.decode_without_bom_handling(bytes).0.into_owned();
+    }
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_owned();
+    }
+    // UTF-8 فيه بايتات تالفة قليلة (ملفان دُمجا، أو حرف قُطع): يبقى UTF-8. كان التخمين يقرأ الملف كله
+    // بترميز قديم، فتنكسر كل أسطره لأجل بايت واحد
+    if mostly_utf8(bytes) {
+        return String::from_utf8_lossy(bytes).into_owned();
     }
     let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     det.feed(bytes, true);
@@ -18,6 +27,50 @@ pub fn decode(bytes: &[u8]) -> String {
         .decode_without_bom_handling(bytes)
         .0
         .into_owned()
+}
+
+/// UTF-16 بلا BOM: لا يكون في نص UTF-8 أو ترميز قديم بايت صفر، وفي UTF-16 أرقام التوقيت وفواصل الأسطر
+/// (ASCII) نصفها أصفار، كلها في المواضع الفردية (LE) أو الزوجية (BE)
+fn utf16_without_bom(b: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let n = b.len().min(8192) & !1;
+    if n < 16 {
+        return None;
+    }
+    let (mut even, mut odd) = (0usize, 0usize);
+    for pair in b[..n].chunks_exact(2) {
+        even += usize::from(pair[0] == 0);
+        odd += usize::from(pair[1] == 0);
+    }
+    let half = n / 2;
+    if odd * 5 >= half && even * 10 <= odd {
+        Some(encoding_rs::UTF_16LE)
+    } else if even * 5 >= half && odd * 10 <= even {
+        Some(encoding_rs::UTF_16BE)
+    } else {
+        None
+    }
+}
+
+/// أغلب الملف UTF-8 صحيح: أحرف متعددة البايتات صحيحة كثيرة، والتالف أقل من 5% منها
+fn mostly_utf8(mut b: &[u8]) -> bool {
+    let multi = |s: &[u8]| std::str::from_utf8(s).map_or(0, |s| s.chars().filter(|c| c.len_utf8() > 1).count());
+    let (mut bad, mut good) = (0usize, 0usize);
+    loop {
+        match std::str::from_utf8(b) {
+            Ok(_) => {
+                good += multi(b);
+                break;
+            }
+            Err(e) => {
+                let (ok, rest) = b.split_at(e.valid_up_to());
+                good += multi(ok);
+                let skip = e.error_len().unwrap_or(rest.len());
+                bad += skip;
+                b = &rest[skip..];
+            }
+        }
+    }
+    good >= 8 && bad * 20 <= good
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -54,8 +107,15 @@ fn fmt_ts(sec: f64) -> String {
     )
 }
 
+/// علامات الاتجاه الخفية (RLM وLRM وRLE…): يضيفها Subtitle Edit وأدوات أخرى لتثبيت العربية في المشغلات،
+/// وهذا التطبيق نفسه حين يكتب SRT. داخل النص كانت تُخفي النقطة في آخر الجملة عن كاسر الأسطر («كلمة.‏» لا تنتهي بنقطة)
+fn is_bidi_mark(c: char) -> bool {
+    matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 pub fn parse(content: &str) -> Vec<Cue> {
-    let content = content.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    // «\r» وحده: نهاية الأسطر في ملفات ماك القديمة. كان الملف كله سطرًا واحدًا بلا جمل
+    let content = content.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = content.lines().collect();
     // سطر بسطر لا بالفصل على «\n\n»: الفاصل بين الجمل قد يكون سطرًا فيه مسافات أو مفقودًا، فكانت
     // الجملة التالية تُدمج في نص سابقتها بتوقيتها، ويضيع وقتها
@@ -80,13 +140,16 @@ pub fn parse(content: &str) -> Vec<Cue> {
             text.push(lines[j]);
             j += 1;
         }
-        let text = text.join("\n");
+        let text: String = text.join("\n").chars().filter(|c| !is_bidi_mark(*c)).collect();
         // سطر نهايته قبل بدايته (ملف تالف): يُترك، وإلا كتبه القص والأقسام «10s --> 5s»
         if !text.trim().is_empty() && end >= start {
             cues.push(Cue { start, end, text });
         }
         i = j;
     }
+    // بترتيب الوقت: ملف عُدّل يدويًا أو دُمج من ملفين قد تأتي جمله بغير ترتيبها، والقص والمحاذاة
+    // (نص الجمل بترتيبها على الكلمات المسموعة) يفترضان الترتيب. sort_by مستقر: المتساوية تبقى كما كانت
+    cues.sort_by(|a, b| a.start.total_cmp(&b.start));
     cues
 }
 
@@ -96,22 +159,81 @@ fn timing(line: &str) -> Option<(f64, f64)> {
     Some((parse_ts(a)?, parse_ts(b.split_whitespace().next().unwrap_or(""))?))
 }
 
-pub fn write(cues: &[Cue]) -> String {
-    let mut out = String::new();
-    for (i, c) in cues.iter().enumerate() {
-        out.push_str(&format!("{}\n{} --> {}\n{}\n\n", i + 1, fmt_ts(c.start), fmt_ts(c.end), c.text));
+/// علامة RLM: حرف خفيّ اتجاهه من اليمين
+const RLM: char = '\u{200F}';
+
+/// حرف اتجاهه من اليمين (العربية والعبرية وما يشبههما)، لا علامات الترقيم والأرقام في كتلها
+fn rtl_char(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}')
+        && !matches!(c, '\u{060C}' | '\u{0660}'..='\u{066C}' | '\u{06F0}'..='\u{06F9}')
+}
+
+/// سطر عربي يبدأ بكلمة لاتينية أو رقم، أو ينتهي بنقطة أو قوس: المشغلات تأخذ اتجاه السطر من أول حرف
+/// قوي فيه، وبعضها يجعله من اليسار دائمًا، فتنقلب الكلمات أو تقفز النقطة إلى أول السطر. RLM في طرفه
+/// يثبّته من اليمين. سطر أغلبه لاتيني يبقى كما هو
+fn rtl_line(line: &str) -> String {
+    let (rtl, ltr) = line
+        .chars()
+        .filter(|c| c.is_alphabetic())
+        .fold((0, 0), |(r, l), c| if rtl_char(c) { (r + 1, l) } else { (r, l + 1) });
+    let t = line.trim();
+    if rtl == 0 || rtl < ltr || t.starts_with(is_bidi_mark) {
+        return line.to_string();
+    }
+    let edge = |c: Option<char>| c.is_some_and(|c| !rtl_char(c));
+    let mut out = String::with_capacity(t.len() + 6);
+    if edge(t.chars().next()) {
+        out.push(RLM);
+    }
+    out.push_str(t);
+    if edge(t.chars().next_back()) && !t.ends_with(is_bidi_mark) {
+        out.push(RLM);
     }
     out
 }
 
-/// الجمل الواقعة داخل [start, end] بتوقيت يبدأ من offset (ما يقطعه الحدّان يُقصّ)
+/// نص جملة كما يُكتب في الملف: سطر فارغ داخلها ينهيها عند كل مشغل (فيضيع ما بعده أو يصير جملة بلا توقيت)
+fn cue_text(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(rtl_line)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// ملف SRT: مرقّم من 1 بترتيب الوقت. جملة بلا نص، أو لا تبقى ظاهرة بعد التقريب إلى الملّي ثانية، لا تُكتب
+pub fn write(cues: &[Cue]) -> String {
+    let mut sorted: Vec<&Cue> = cues.iter().collect();
+    sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut out = String::new();
+    let mut n = 0;
+    for c in sorted {
+        let text = cue_text(&c.text);
+        let (a, b) = (fmt_ts(c.start), fmt_ts(c.end));
+        if text.is_empty() || (c.end * 1000.0).round() <= (c.start.max(0.0) * 1000.0).round() {
+            continue;
+        }
+        n += 1;
+        out.push_str(&format!("{n}\n{a} --> {b}\n{text}\n\n"));
+    }
+    out
+}
+
+/// أقصر ما يبقى من جملة قطعها حدّ المقطع (ث): أقصر منه ومضة لا تُقرأ، من كلام قيل قبل المقطع أو بعده
+const MIN_SLIVER: f64 = 0.3;
+
+/// الجمل الواقعة داخل [start, end] بتوقيت يبدأ من offset (ما يقطعه الحدّان يُقصّ، وما يبقى منه ومضة يسقط)
 pub fn cut(cues: &[Cue], start: f64, end: f64, offset: f64) -> Vec<Cue> {
     cues.iter()
         .filter(|c| c.end > start && c.start < end)
-        .map(|c| Cue {
-            start: c.start.max(start) - start + offset,
-            end: c.end.min(end) - start + offset,
-            text: c.text.clone(),
+        .filter_map(|c| {
+            let (s, e) = (c.start.max(start), c.end.min(end));
+            (e - s >= MIN_SLIVER.min(c.end - c.start)).then(|| Cue {
+                start: s - start + offset,
+                end: e - start + offset,
+                text: c.text.clone(),
+            })
         })
         .collect()
 }
@@ -121,7 +243,8 @@ pub fn for_sections(content: &str, sections: &[(f64, f64)]) -> String {
     let cues = parse(content);
     let mut out = Vec::new();
     let mut offset = 0.0;
-    for (s, e) in sections {
+    // مقطع نهايته قبل بدايته كان يطرح طوله من كل ما بعده، فتسبق الترجمة كلامها
+    for (s, e) in sections.iter().filter(|(s, e)| s.is_finite() && e.is_finite() && e > s) {
         out.extend(cut(&cues, *s, *e, offset));
         offset += e - s;
     }
@@ -201,6 +324,95 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!((out[0].start, out[0].end), (0.0, 1.0));
         assert_eq!((out[1].start, out[1].end), (2.5, 4.0));
+    }
+
+    #[test]
+    fn decode_finds_utf16_without_bom_and_keeps_mostly_utf8() {
+        let text = "1\r\n00:00:01,000 --> 00:00:02,000\r\nمرحبا بكم في هذا الدرس\r\n";
+        let le: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let be: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert!(std::str::from_utf8(&le).is_ok(), "UTF-16LE العربي بايتاته كلها ASCII");
+        assert_eq!(decode(&le), text, "UTF-16LE بلا BOM");
+        assert_eq!(decode(&be), text, "UTF-16BE بلا BOM");
+        // UTF-8 فيه بايت تالف واحد (بعد رقم التسلسل): يبقى العربي، ويصير البايت وحده علامة استبدال
+        let mut broken = text.repeat(3).into_bytes();
+        broken.insert(1, 0xFF);
+        let got = decode(&broken);
+        assert!(got.contains("مرحبا بكم في هذا الدرس") && got.contains('\u{FFFD}'), "{got}");
+        assert_eq!(parse(&got)[0].text, "مرحبا بكم في هذا الدرس");
+        // Windows-1256 لا يُقرأ UTF-8 ولو صادف تسلسلًا صحيحًا
+        let three = text.repeat(3);
+        let (cp, _, _) = encoding_rs::WINDOWS_1256.encode(&three);
+        assert_eq!(decode(&cp), three);
+    }
+
+    #[test]
+    fn parse_reads_old_mac_line_ends_strips_bidi_marks_and_sorts() {
+        let c = parse("1\r00:00:01,000 --> 00:00:02,000\rأهلا\r\r2\r00:00:03,000 --> 00:00:04,000\rوسهلا\r");
+        assert_eq!(c.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), vec!["أهلا", "وسهلا"]);
+        let c =
+            parse("1\n00:00:05,000 --> 00:00:06,000\n\u{200F}ثانية.\u{200F}\n\n2\n00:00:01,000 --> 00:00:02,000\n\u{202B}أولى\u{202C}\n");
+        assert_eq!(c[0].text, "أولى", "بترتيب الوقت");
+        assert_eq!(c[1].text, "ثانية.", "النقطة آخر الجملة بلا علامة خفية بعدها");
+    }
+
+    #[test]
+    fn write_keeps_each_cue_whole_and_readable() {
+        let cue = |start: f64, end: f64, text: &str| Cue {
+            start,
+            end,
+            text: text.into(),
+        };
+        let s = write(&[
+            cue(5.0, 6.0, "بعدها"),
+            cue(1.0, 2.0, "سطر أول\n\n  سطر ثانٍ  "),
+            cue(3.0, 3.0004, "لا يظهر"),
+            cue(4.0, 4.5, " \n "),
+        ]);
+        assert_eq!(
+            s,
+            "1\n00:00:01,000 --> 00:00:02,000\nسطر أول\nسطر ثانٍ\n\n2\n00:00:05,000 --> 00:00:06,000\nبعدها\n\n"
+        );
+        assert_eq!(parse(&s).len(), 2);
+    }
+
+    #[test]
+    fn rtl_lines_get_marks_only_where_players_flip_them() {
+        assert_eq!(rtl_line("قال الشيخ كلامًا"), "قال الشيخ كلامًا");
+        assert_eq!(rtl_line("قال الشيخ."), "قال الشيخ.\u{200F}");
+        assert_eq!(rtl_line("YouTube يقول هذا"), "\u{200F}YouTube يقول هذا");
+        assert_eq!(rtl_line("3 أشياء مهمة (جدًا)"), "\u{200F}3 أشياء مهمة (جدًا)\u{200F}");
+        assert_eq!(rtl_line("The word صبر means patience."), "The word صبر means patience.");
+        assert_eq!(rtl_line("\u{200F}مثبّت."), "\u{200F}مثبّت.");
+        assert_eq!(rtl_line("Hello."), "Hello.");
+        // ما يكتبه write يقرؤه parse بلا العلامات
+        let s = write(&[Cue {
+            start: 0.0,
+            end: 1.0,
+            text: "قال الشيخ.".into(),
+        }]);
+        assert!(s.contains("قال الشيخ.\u{200F}"));
+        assert_eq!(parse(&s)[0].text, "قال الشيخ.");
+    }
+
+    #[test]
+    fn cut_drops_slivers_and_bad_sections() {
+        let cue = |start: f64, end: f64, text: &str| Cue {
+            start,
+            end,
+            text: text.into(),
+        };
+        let cues = [cue(8.0, 10.2, "قبل الحد"), cue(10.5, 10.7, "نعم"), cue(11.0, 14.0, "داخل")];
+        let out = cut(&cues, 10.0, 20.0, 0.0);
+        assert_eq!(
+            out.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+            vec!["نعم", "داخل"],
+            "0.2 ث من سطر قطعه الحد تسقط"
+        );
+        let srt = write(&cues);
+        let s = for_sections(&srt, &[(12.0, 11.0), (10.0, 12.0)]);
+        let c = parse(&s);
+        assert_eq!((c[0].start, c[0].text.as_str()), (0.5, "نعم"), "المقطع المقلوب لا يزيح ما بعده");
     }
 
     #[test]
