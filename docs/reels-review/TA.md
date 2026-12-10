@@ -1,0 +1,113 @@
+# TA — topic analysis and silence detection (Rust)
+
+Files: `src-tauri/src/convert/topics.rs`, `src-tauri/src/convert/silence.rs`, `src-tauri/src/analysis_cache.rs`.
+Review of 2026-12-09 («1000 improvements», session 3 of 5). Every item is one real problem; checks marked
+**real** ran on the user's files through `khama-bench` (the app's own code), **unit** are tests in the file,
+**ignored** are `#[ignore]` tests that run the real FFmpeg (`KHAMA_FFMPEG=…`).
+
+## Real-file baseline (before any change, 0.3.68)
+
+Material: `clip1.mp4`, `clip2.mp4`, `شفرنطح.mp4` (شروط الصلاة), the six «سلسلة الأبناء» voice notes
+(`Documents/مقاطع ai/مقاطع قرة أعين/*.wav`), «مقاصد الحج» (`hajj.wav` + whisper SRT), a YouTube lecture
+(`lo.webm` + its `ar-orig` json3), three lessons of an Egyptian-Arabic motion course (YouTube rolling SRT +
+mp4), the same course cut into 5 lessons of 90/150/240 s with known boundaries, and an English tutorial
+(Ben Marriott 1.1, SRT + mp4).
+
+Before = 0.3.68 (`base-bench.exe`), after = this branch, same files, same `khama-bench` commands.
+
+**Silence** (`khama-bench silence`, auto threshold):
+
+| File | noise dB | threshold dB | pauses | silent s |
+|---|---|---|---|---|
+| شفرنطح.mp4 (muted intro) | −90.0 → −53.1 | −75.0 → −41.6 | 1 → 5 | 22.7 → 26.7 |
+| clip1 / clip2 | same | same | 8 → 8 / 8 → 10 | 12.6 → 12.9 / 9.8 → 11.3 |
+| hajj.wav | same | same | 12 → 12 | 9.8 → 9.9 |
+| YouTube lecture (lo.webm) | same | same | 212 → 306 | 221.5 → 332.0 |
+| 6 voice notes q1–q6 | same | same | 102 → 103 in all | 97.9 → 99.8 in all |
+
+Only شفرنطح changes threshold (TA6). The other changes are TA8 (blips bridged). The lecture gains 94 pauses:
+pauses that a short click had cut below 0.6 s. These were not checked by ear.
+
+**Topics** (`khama-bench topics`):
+
+| Material | topics | starts inside a measured pause |
+|---|---|---|
+| YouTube lecture (json3 + audio) | 17 → 17 | 3/16 → 7/16 |
+| English tutorial ben_1_1 (SRT + audio) | 25 → 24 | 2/24 → 4/23 |
+| hajj (whisper SRT + audio) | 3 → 4 | 1/2 → 1/3 |
+
+Boundary error on the cut course, text only (nearest cut to each true boundary, seconds):
+- c90: [2.1, 13.6, 6.4, 12.2] → [8.1, 13.6, 2.6, 12.2], 1 extra cut → 1.
+- c150: [2.1, 1.8, 2.6, 12.2] → [2.1, 7.8, 2.6, 7.0], 5 extra → 4.
+- c240: [12.8, 1.8, 2.6, 12.2] → [2.1, 1.8, 2.6, 12.2], 12 extra → 12.
+
+These move because the word bags changed (stop words, merged conjunctions). The result is mixed, not a gain:
+2 boundaries better, 2 worse, the others the same.
+
+**Titles**, all 110 titles of the 9 files: filler or function words used as title words went from 59 to 3.
+Examples: «بقى» «وانت» «تمام» «فأنا» «وبعد» «وده» «الله» «صلى», and the Vietnamese «chúng» «tôi» «của».
+The word list was taken from the baseline titles. The 3 left are «عندنا» and «كله» ×2.
+Example, ben_1_1 first topic: «chúng · tạo · thư» → «thư · mục · chiều» (folder).
+
+## Items
+
+| ID | Area | Problem | Fix | Checked | Commit |
+|---|---|---|---|---|---|
+| TA1 | silence | Cancel did nothing while FFmpeg was blocked on input (a stalled network file or a pipe): the read loop only checked the flag between reads | A watcher thread checks the cancel flag every 50 ms and kills the child | ignored (`blocked_ffmpeg_is_canceled_and_timed_out`, real FFmpeg on a `tcp://…?listen=1` input: cancelled in < 3 s) | c80f65f |
+| TA2 | silence | An FFmpeg that hangs without output made the analysis wait forever | Stall timeout: 15 min with no output kills it and gives `processStalled` | ignored (same test, 400 ms timeout) + unit (`failures_get_the_right_error`) | c80f65f |
+| TA3 | silence | On a read error the child was left running (an orphan FFmpeg per failed analysis) | Kill and wait on cancel, stall and read errors | ignored | c80f65f |
+| TA4 | silence | Every FFmpeg failure became `encodeFailed` («turn off GPU»), and a missing FFmpeg was a plain I/O error | `levels_error`: missing → `toolMissing` (FFmpeg), stall → `processStalled`, known FFmpeg messages through `ffmpeg_error` (badInput / fileCorrupt / permission) | unit | c80f65f |
+| TA5 | silence | An end of 0, an end before the start, or NaN went to FFmpeg as `-to` and gave empty audio (no silences) | `span()` keeps a finite positive start, and an end only if finite and after the start | unit (`bad_ranges_mean_the_whole_file`) | c80f65f |
+| TA6 | silence | Digital silence (exact zero samples, as in a muted intro) pulled the noise floor to −90 dB and the threshold to −75 dB, so real pauses were missed | Frames at the floor are left out of the floor/speech percentiles | **real** (شفرنطح.mp4: see numbers) | c80f65f |
+| TA7 | silence | A file whose only gaps are digital zeros, with little contrast left after TA6, would get no silences at all | Under 10 dB of contrast, if both digital-zero and live frames exist, the threshold sits just above the floor | unit (`start_offset_and_levels`) | c80f65f |
+| TA8 | silence | A click or breath of 20–40 ms inside a pause split it in two, each half could fall under the 0.6 s minimum and vanish | Loud runs of ≤ 2 frames with quiet on both sides are bridged | **real** (counts below; not checked by ear) | c80f65f |
+| TA9 | cache | An interrupted write left `*.json.tmp` files that the size and count caps never saw and nothing ever deleted | `prune()` removes `.tmp` files older than 1 h and leaves fresh ones and foreign files alone | unit (`prune_removes_leftover_temp_files`) | b767c1c |
+| TA10 | cache | A file with no speech (music only) ran whisper again on every analysis, because an empty transcript was not cached | Empty transcripts are cached too | code review | b767c1c |
+| TA11 | sources | A translation track (e.g. auto-translated `en` on an Arabic video) was taken as the transcript even when whisper could transcribe the real language | `pick_caption(info, other_language)`: a track in another language is used only when whisper is missing | unit (`picks_the_right_site_caption`) | b767c1c |
+| TA12 | sources | A playlist URL (`…&list=`) gives yt-dlp a playlist JSON with `entries`: the first video's captions were never seen | `video_info()` uses `entries[0]` | unit (`playlist_info_uses_its_first_video`) | b767c1c |
+| TA13 | sources | The same URL downloaded the audio of every playlist item for transcription | `--playlist-items 1` | code review (same flag yt-dlp documents) | b767c1c |
+| TA14 | sources | A sidecar or embedded track was judged «usable» on the whole file and then cut to the range: a track covering only the other part made zero topics instead of falling through | Each source is filtered to the range before it is accepted | code review | b767c1c |
+| TA15 | sources | A sidecar running past the end of the file (subtitles of a longer cut) produced topics after the video ended | The range end is capped at duration + 1 s | code review | b767c1c |
+| TA16 | sources | Only the first embedded subtitle stream was tried: a PGS (picture) first stream hid a text stream after it, and failures were silent | Streams 0..3 are tried in order, each failure logged | code review + log line | b767c1c |
+| TA17 | URL path | A NaN `silence_min` from the UI reached the detector | Non-finite values fall back to the default | code review | b767c1c |
+| TA18 | URL path | The analysed length was the last cue's end; rolling captions are not sorted by end, so the last topic could be cut short | `end_max` is the largest cue end | code review | b767c1c |
+| TA19 | whisper | An end before the start sent `-to` with a negative length to FFmpeg (empty audio → «no speech») | `range_of()` shared by every path: an end ≤ start means «to the end» | unit (`ranges_ignore_bad_values`) | b767c1c |
+| TA20 | whisper | The progress bar used the requested range, so «to the end» on a short file stayed at a few percent | The length is capped at the file duration | code review | b767c1c |
+| TA21 | whisper | Audio that starts later than the video (common in screen recordings) was extracted from its first sample, so every word time was early by the offset | `aresample=async=1:first_pts=0`, as the silence pass already did | code review (same filter as silence, which is verified on real files) | b767c1c |
+| TA22 | whisper | whisper exiting 0 without writing the SRT was reported as «no speech» | `transcribeFailed` with the stderr tail | code review | b767c1c |
+| TA23 | cleaning | ASS override tags (`{\an8}`, `{\i1}`) stayed in the text and became keywords | Skipped while cleaning | unit (`markup_entities_and_sound_notes_are_cleaned`) | b767c1c |
+| TA24 | cleaning | Only four HTML entities were decoded, in sequence, so `&amp;lt;` became `<` and `&#39;` stayed raw | One pass, named + numeric (`&#N;` `&#xH;`), `&lrm;`/`&rlm;` dropped, unknown ones left as they are | unit | b767c1c |
+| TA25 | cleaning | Sound notes such as «(موسيقى)», «(Applause)», «♪» were counted as words | Short parenthesised notes with a note word and music signs are removed; «(صلى الله عليه وسلم)» and «(البقرة: 255)» stay | unit | b767c1c |
+| TA26 | keywords | Small Quran marks (U+06DF, U+06E5…) are not letters in Unicode, so «أُو۟لَـٰٓئِكَ» split into two nonsense words | Words split only on characters that are neither letters nor marks; marks are dropped in normalisation | unit (`quran_marks_do_not_split_words`) | b767c1c |
+| TA27 | keywords | Persian ی / ک / ۀ (common in pasted text) made «الکتاب» and «الكتاب» two words | Mapped to ي / ك / ه | unit | b767c1c |
+| TA28 | keywords | Honorifics, du'a and greetings repeat in every topic, so «صلى» «وسلم» «رضي» «الحمد» became titles | `FORMULAS` sequences are skipped, also after a joined و («ورضي الله عنه») | unit + **real** (hajj, yt_json3 titles) | b767c1c |
+| TA29 | keywords | MSA function words were missing: «بعد» «حيث» «أولئك» «إليه» counted as topic words | `STOP_AR_MSA` (nouns like النحو / الحول kept) | unit + **real** | b767c1c |
+| TA30 | keywords | Dialect fillers («بقى» «دلوقتي» «عايز» «تمام» «وده») were titles of the Egyptian course | `STOP_DIALECT` (words like «الدول» «النبي» kept) | unit + **real** (course titles) | b767c1c |
+| TA31 | keywords | English contractions split at the apostrophe («didn» «won») and fillers («basically» «stuff») were keywords | Added to `STOP_EN` | unit | b767c1c |
+| TA32 | keywords | French lectures had «les» «pour» «dans» «est» as titles | `STOP_FR` | unit | b767c1c |
+| TA33 | keywords | A function word with a joined و/ف («وبعد» «فأنا» «وانت» «فقال») was a title | Dropped when the rest (≥ 3 letters) is a stop word, so «فهم» «فلم» stay | unit + **real** (course: «وبعد» «فأنا» «وانت») | b767c1c |
+| TA34 | keywords | «وصلاة» and «فالصلاة» counted apart from «الصلاة», splitting one topic word in three | A key starting with و/ف joins the rest when the rest is said on its own in the file | unit (`conjunctions_merge_only_with_words_the_file_uses`) | b767c1c |
+| TA35 | titles | Titles showed the most frequent surface form with its particle: «والصلاة» «للصلاة» «بالوضوء» | `display_form()` drops a leading و/ف/ب/ك before «ال», turns «لل» into «ال» (not «لله») | unit (`titles_show_words_without_attached_particles`) | b767c1c |
+| TA36 | titles | A word said everywhere in the file (Vietnamese «chúng» «tôi», «الله») led most titles, since topic-level idf has only a few topics | Score is weighted by block-level idf (≈ 10 s blocks), language-independent | unit (`words_spread_over_the_whole_file_come_after_topic_words`) + **real** (ben_1_1) | b767c1c |
+| TA37 | segmentation | The clearest boundary of all, a long break with no speech, was dropped because no cue started within ±6 s of it | Without a cue near the cut, the cut stays at the first cue after the break | unit (`a_break_without_speech_splits_topics`) | b767c1c |
+| TA38 | segmentation | Cuts snapped only to gaps between cues; rolling captions have none, so cuts fell mid-sentence | The snap also uses the measured audio pauses (`SegParams.pauses`), in the app, the URL path and the bench | unit (`boundary_moves_to_a_measured_pause`) + **real** («starts in a pause» below) | b767c1c |
+
+## Next (not done)
+
+- Formula variants still seen in titles: «جزيتم خيرًا» (course lesson 5), «شاء» from «إن شاء الله» written another
+  way (lesson 1); «قال تعالى». Also the dialect «عندنا» «كله».
+- Listen to a sample of the 94 new lecture pauses (TA8). If some are breaths, use 1 frame instead of 2.
+- Verify TA21 (`first_pts`) on a real file with delayed audio (a copy of clip1 with `-itsoffset 0.5`), with
+  whisper word times before and after.
+- Highpass (~80 Hz) before measuring levels: hum and air conditioning raise the floor in the voice notes
+  (−37 dB).
+- Boundary accuracy on the cut course is unchanged on balance: c240 still has 12 extra cuts. Try depth cutoff
+  and `min_len` scaled to file length, and measure on c90/c150/c240.
+- TA36 ranks a spread word after the topic words, but when a topic has fewer than 3 words of its own the
+  spread word still fills the third title slot (seen in a unit test, not in the 9 real files). Leave out words
+  found in more than ~¾ of the blocks when there are 2 topics or more.
+- Move the cache fingerprint and JSON I/O off the async thread (`spawn_blocking` in `Memo`).
+- Sidecar names compared after Unicode NFC (macOS writes NFD names for Arabic files).
+- Light Arabic stemming beyond و/ف (ب/ل/ك + «ال», suffixes «ها» «هم»), measured on titles.
+- Unit tests for the items checked by code review only: TA10, TA14, TA15, TA17, TA18, TA22.
+- Needs from other sessions: none.
