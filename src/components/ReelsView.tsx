@@ -20,10 +20,12 @@ import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type Se
 import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
 import { extractUrls, formatDuration, formatEta, isHttpUrl } from "../format";
 import { errorText, useI18n } from "../i18n";
+import { logError } from "../log";
 import { MEDIA_EXTENSIONS } from "../mediaExt";
 import { memoView } from "../stable";
 import { REELS_PACK } from "../studio";
-import { ErrorBox } from "./ErrorBox";
+import type { Toast } from "../toast";
+import { ErrorBox, type ErrorFix } from "./ErrorBox";
 import { Hint } from "./Hint";
 import { Icon, type IconName } from "./Icon";
 import { LineWords } from "./LineWords";
@@ -48,6 +50,9 @@ export const reelsDefaults = (): ReelsOptions => ({
   silencePad: 0.15,
   silencePadBefore: null,
 });
+
+/** خيارات «الوقفات والتوقيت»: مطويّة، فيُقال في عنوانها إن تغيّرت عن الأصل ويُعاد ضبطها بزر */
+const ADVANCED = ["silenceDb", "silenceMin", "silencePad", "silencePadBefore", "alignSpeech"] as const;
 
 const OPTS_KEY = "khama-reels-opts";
 function readOpts(): ReelsOptions {
@@ -137,9 +142,15 @@ export const ReelsView = memoView(function ReelsView(props: {
   /** إلغاء التحليل الجاري وإعادته بعد فشله، من لوحة المشروع نفسها */
   onCancelProject?: () => void;
   onRetryProject?: () => void;
+  /** يخفي لوحة المشروع المنتهي أو الفاشل (المهمة نفسها تبقى). كانت تبقى فوق الشاشة إلى التحليل التالي */
+  onHideProject?: () => void;
   /** يعيد تصنيف مواضيع المشروع المنتهي بمدة ريل أخرى (حساب في الواجهة، بلا تحليل جديد) */
   onProjectReel?: (reel: Range) => void;
   settings: Settings;
+  /** إصلاح خطأ المعاينة كما في شاشة التنزيل: كوكيز المتصفح، تحديث yt-dlp، والإعدادات */
+  update?: (patch: Partial<Settings>) => void;
+  onOpenSettings?: (section: string) => void;
+  toast?: Toast;
   session: ReelsSession;
   inject: { source: string; title?: string; thumbnail?: string | null; range?: Range | null; n: number } | null;
   onStart: (r: ReelsStart) => Promise<void>;
@@ -222,6 +233,8 @@ export const ReelsView = memoView(function ReelsView(props: {
   // فيديو داخل قائمة تشغيل: الفيديو وحده (القسم لفيديو واحد)
   const url = links[0] ? singleVideoUrl(links[0]) : null;
   const sourceKey = path ? `file:${path}` : url ? `url:${url}` : "";
+  // زر الإصلاح تحت خطأ المعاينة يعيد قراءة المصدر نفسه (الخطأ لا يُحفظ في الجلسة، فلا شيء يتخطاه)
+  const [reprobe, setReprobe] = useState(0);
   // معاينة ما سيُقسَّم: عنوان الرابط وصورته ومدته، أو مدة الملف
   useEffect(() => {
     let alive = true;
@@ -259,7 +272,7 @@ export const ReelsView = memoView(function ReelsView(props: {
     };
     // المفتاح يكفي: path وurl منه
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceKey, session]);
+  }, [sourceKey, session, reprobe]);
 
   const source: ReelsSource | null = path ? { kind: "file", path } : url ? { kind: "url", url } : null;
   const playlist = preview.status === "playlist";
@@ -273,6 +286,7 @@ export const ReelsView = memoView(function ReelsView(props: {
   const length = span ? span[1] - span[0] : ok?.duration;
   const tooShort = !!length && !ok?.live && length < opts.reelMin;
   const trimmed = text.trim();
+  const advancedChanged = ADVANCED.some((k) => opts[k] !== reelsDefaults()[k]);
   // نص ليس رابطًا ولا مسار ملف: يُقال ذلك بدل زر معطّل بلا سبب. بداية رابط تُكتب الآن ليست خطأ بعد
   const notLink = !!trimmed && !source && !/^(h(t(t(p(s?(:\/{0,2})?)?)?)?)?|w(w(w\.?)?)?)$/i.test(trimmed);
 
@@ -344,6 +358,27 @@ export const ReelsView = memoView(function ReelsView(props: {
       fresh();
     }
   }
+  async function fixPreview(f: ErrorFix) {
+    if (f === "cookies") return props.onOpenSettings?.("cookies");
+    if (f === "ytdlp") {
+      try {
+        const r = await api.updateYtdlp();
+        props.toast?.(r.updated ? t.updatedTo(r.version ?? "") : t.upToDate(r.version ?? ""));
+      } catch (e) {
+        setPreview({ status: "error", error: asAppError(e) });
+        return;
+      }
+    }
+    setReprobe((n) => n + 1);
+  }
+
+  async function browserCookies(browser: string) {
+    const patch = { cookiesMode: "browser", cookiesBrowser: browser } as const;
+    props.update?.(patch);
+    await api.saveSettings({ ...props.settings, ...patch }).catch(logError("saveSettings"));
+    setReprobe((n) => n + 1);
+  }
+
   async function start() {
     if (!source || !canStart) return;
     setStarting(true);
@@ -447,6 +482,11 @@ export const ReelsView = memoView(function ReelsView(props: {
             </span>
           )}
           <div className="reels-project-actions">
+            {!project.active && props.onHideProject && (
+              <button className="btn btn-sm btn-ghost" title={t.reelsProjectHideHint} onClick={props.onHideProject}>
+                <Icon name="x" size={16} /> {t.reelsProjectHide}
+              </button>
+            )}
             {project.active && props.onCancelProject && (
               <button className="btn btn-sm btn-ghost" onClick={props.onCancelProject}>
                 <Icon name="x" size={16} /> {t.cancel}
@@ -614,7 +654,12 @@ export const ReelsView = memoView(function ReelsView(props: {
         )}
         {preview.status === "error" && (
           <div id="reels-field-note">
-            <ErrorBox error={preview.error} inline />
+            <ErrorBox
+              error={preview.error}
+              inline
+              onFix={url ? fixPreview : undefined}
+              onCookies={url && props.update ? browserCookies : undefined}
+            />
           </div>
         )}
         {error && <ErrorBox error={error} inline />}
@@ -660,6 +705,7 @@ export const ReelsView = memoView(function ReelsView(props: {
           >
             <summary>
               <Icon name="settings" size={16} /> <span className="summary-label">{t.reelsAdvanced}</span>
+              {advancedChanged && <span className="extras-count faint">{t.customOpts}</span>}
               <Icon name="chevron" size={16} />
             </summary>
             <div className="reels-advanced-body">
@@ -698,6 +744,14 @@ export const ReelsView = memoView(function ReelsView(props: {
                   hint={t.alignSpeechHint}
                 />
               </div>
+              {advancedChanged && (
+                <button
+                  className="btn btn-sm btn-ghost mt-2"
+                  onClick={() => set(Object.fromEntries(ADVANCED.map((k) => [k, reelsDefaults()[k]])))}
+                >
+                  {t.resetOptions}
+                </button>
+              )}
             </div>
           </details>
         </div>

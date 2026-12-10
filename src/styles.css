@@ -4995,6 +4995,11 @@ textarea {
   opacity: 1;
   background: var(--line);
 }
+.topic-nudge:disabled {
+  opacity: 0.25;
+  background: transparent;
+  cursor: default;
+}
 .topic-play {
   padding-inline: var(--s-1);
 }

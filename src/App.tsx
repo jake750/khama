@@ -1763,6 +1763,7 @@ ${navigator.userAgent}`).catch(() => {})
                       onOpenStudio={reelsProjectId != null ? () => openStudioFor(reelsProjectId) : undefined}
                       onCancelProject={reelsJob && isActive(reelsJob) ? () => cancel(reelsJob) : undefined}
                       onRetryProject={reelsJob?.state === "error" ? () => retry(reelsJob) : undefined}
+                      onHideProject={reelsJob && !isActive(reelsJob) ? () => setReelsProjectId(null) : undefined}
                       onProjectReel={
                         reelsJob?.state === "done" && reelsJob.topics?.length
                           ? ([reelMin, reelMax]) =>
@@ -1777,6 +1778,12 @@ ${navigator.userAgent}`).catch(() => {})
                           : undefined
                       }
                       settings={settings}
+                      update={update}
+                      onOpenSettings={(id) => {
+                        setSettingsSection({ id, n: Date.now() });
+                        setTab("settings");
+                      }}
+                      toast={toast}
                       session={reelsSession}
                       inject={reelsInject}
                       onStart={startReels}

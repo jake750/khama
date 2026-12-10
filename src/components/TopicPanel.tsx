@@ -53,8 +53,15 @@ const usedAsks = new Set<number>();
 /** الخيارات الأولى للتصدير: كخيارات باقة الريلز (4 كلمات في السطر) */
 export const exportDefaults = (): ExportOptions => ({ ...REELS_PACK, removeMusic: false });
 
-/** حدّا المقطع، وحولهما أزرار التقديم والتأخير بنصف ثانية (R3-U5) */
-function RangeChip(props: { range: Range; onNudge?: (edge: 0 | 1, by: number) => void }) {
+/** حدّا المقطع، وحولهما أزرار التقديم والتأخير بنصف ثانية (R3-U5).
+ * `canNudge` يعطّل الزر الذي لا يحرّك شيئًا (البداية عند صفر، النهاية عند آخر الملف، أو المقطع في أقصره) */
+function RangeChip(props: {
+  range: Range;
+  /** اسم المقطع لقارئ الشاشة: أربعة أزرار في كل صف كانت تُقرأ «ابدأ قبل نصف ثانية» بلا ذكر لأي مقطع */
+  name?: string;
+  onNudge?: (edge: 0 | 1, by: number) => void;
+  canNudge?: (edge: 0 | 1, by: number) => boolean;
+}) {
   const { t } = useI18n();
   const [s, e] = props.range;
   const nudge = props.onNudge;
@@ -66,7 +73,14 @@ function RangeChip(props: { range: Range; onNudge?: (edge: 0 | 1, by: number) =>
     );
   }
   const button = (edge: 0 | 1, by: number, label: string, text: string) => (
-    <button type="button" className="topic-nudge" aria-label={label} title={label} onClick={() => nudge(edge, by)}>
+    <button
+      type="button"
+      className="topic-nudge"
+      aria-label={props.name ? `${label} · ${props.name}` : label}
+      title={label}
+      disabled={props.canNudge?.(edge, by) === false}
+      onClick={() => nudge(edge, by)}
+    >
       {text}
     </button>
   );
@@ -211,6 +225,8 @@ export function TopicPanel(props: {
   const at = (key: string, base: Range) => adjusted(base, shift[key]);
   const nudge = (key: string, base: Range) => (edge: 0 | 1, by: number) =>
     setShift((cur) => ({ ...cur, [key]: nudged(base, cur[key], edge, by, edgeMax()) }));
+  const canNudge = (key: string, base: Range) => (edge: 0 | 1, by: number) =>
+    Math.abs(adjusted(base, nudged(base, shift[key], edge, by, edgeMax()))[edge] - at(key, base)[edge]) > 1e-6;
   const titleOf = (i: number) => titles[i] ?? props.rows[i]?.title ?? "";
   /** اسم الموضوع لقارئ الشاشة: عنوانه، أو «الموضوع n» إن كان بلا عنوان (كان مربع الاختيار يُسمّى بالأوقات وحدها) */
   const nameOf = (i: number) => titleOf(i).trim() || t.markerTopic(i + 1);
@@ -230,13 +246,14 @@ export function TopicPanel(props: {
     rowsNow()
       .map((r) => [r.start, r.end] as Range)
       .sort((a, b) => a[0] - b[0]);
-  /** زر التشغيل لمقطع: يشغّله بحدوده الآن، ويقفز فوق الصمت إن اختير «بلا صمت» */
-  const playButton = (key: string, range: Range) =>
+  /** زر التشغيل لمقطع: يشغّله بحدوده الآن، ويقفز فوق الصمت إن اختير «بلا صمت».
+   * اسمه لقارئ الشاشة باسم المقطع لا بأوقاته وحدها (كانت الأزرار كلها «تشغيل 00:01–00:30») */
+  const playButton = (key: string, range: Range, name: string) =>
     player.available && (
       <button
         type="button"
         className="btn btn-sm btn-ghost topic-play"
-        aria-label={`${player.playing === key ? t.svPause : t.svPlay} ${formatTimecode(range[0])}–${formatTimecode(range[1])}`}
+        aria-label={`${player.playing === key ? t.svPause : t.svPlay} ${name} · ${formatTimecode(range[0])}–${formatTimecode(range[1])}`}
         title={player.playing === key ? t.svPause : t.svPlay}
         onClick={() => player.toggle(key, range, o.tight)}
       >
@@ -328,8 +345,8 @@ export function TopicPanel(props: {
                     aria-label={`${nameOf(i)} · ${formatTimecode(rng[0])}–${formatTimecode(rng[1])}`}
                   />
                 )}
-                {playButton(`${i}`, rng)}
-                <RangeChip range={rng} onNudge={props.onExport && nudge(`${i}`, base)} />
+                {playButton(`${i}`, rng, nameOf(i))}
+                <RangeChip range={rng} name={nameOf(i)} onNudge={props.onExport && nudge(`${i}`, base)} canNudge={canNudge(`${i}`, base)} />
                 <span
                   className={`chip chip-kind chip-${plan.kind}`}
                   title={plan.kind === "no" && plan.reason ? t.topicNo[plan.reason] : plan.kind === "split" ? t.topicSplitHint : undefined}
@@ -395,8 +412,13 @@ export function TopicPanel(props: {
                           )}
                           <span>{t.topicPart(k + 1)}</span>
                         </label>
-                        {playButton(key, pr)}
-                        <RangeChip range={pr} onNudge={props.onExport && nudge(key, p)} />
+                        {playButton(key, pr, `${nameOf(i)} · ${t.topicPart(k + 1)}`)}
+                        <RangeChip
+                          range={pr}
+                          name={`${nameOf(i)} · ${t.topicPart(k + 1)}`}
+                          onNudge={props.onExport && nudge(key, p)}
+                          canNudge={canNudge(key, p)}
+                        />
                         <span className="faint">{formatDuration(props.partLength(pr))}</span>
                       </li>
                     );

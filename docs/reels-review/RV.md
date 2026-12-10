@@ -73,3 +73,29 @@ How each item was checked:
 | RV-45 | Copy | The disabled package button read «Reels package: 0 clips» / «باقة الريلز: 0 مقطع» | «Reels package» alone at zero (the tooltip says why) | preview | B1 |
 | RV-46 | Counts | The card said «4 fit a Reel» (whole topics) while the project panel and the package said «6 clips» (topics and parts) for the same analysis | The card counts fitting clips like the rest; text says «clips» in both languages, and «no clip» at zero | preview | B1 |
 | RV-47 | Reel length | Changing the Reel length on the tab only affected the next analysis, and «no clip fits» asked for a new analysis, though topics are sorted in the UI (D14) | When the tab's length differs from the finished project's, «Apply 30–90 s to this video» re-sorts its topics, parts, package and studio at once | preview | B1 |
+
+## Last batch before the checkpoint
+
+| ID | Area | Problem | Fix | Checked | Commit |
+|---|---|---|---|---|---|
+| RV-48 | Topics list | A nudge button that can't move (start at 0:00, end at the file's end, clip already at its shortest) still looked clickable and did nothing | Disabled and faded | preview | B2 |
+| RV-49 | Preview error | A failed link preview (network, outdated yt-dlp, sign-in needed) showed only the message, while the Download screen offers a fix | Same fix button: «Try again» reads the link again, update yt-dlp, browser cookies or Settings | preview (network → Try again) | B2 |
+| RV-50 | Advanced options | Changed pause settings stayed hidden in the closed section and quietly changed every analysis | «Own options» in the section title when any value differs from the default | preview | B2 |
+| RV-51 | Advanced options | No way back to the default pause settings except remembering each value | «Reset» inside the section, shown only when something changed | preview | B2 |
+| RV-52 | Accessibility | Every play button in the topics list read «Play 0:01–0:30», with no topic name | The label carries the topic name (and the part) | preview | B2 |
+| RV-53 | Accessibility | The four nudge buttons per row read «Start half a second earlier» with no clip name | The label carries the clip name | preview | B2 |
+| RV-54 | Project panel | A finished or failed project stayed above the tab until the next analysis | «Hide» button (the job itself stays in the list) | preview | B2 |
+
+## Next
+
+Stopped at 54 items at the user's request (target was about 67 for this checkpoint, 200 overall). Not done yet:
+
+- A fix button under the start error too (when «Find topics» fails to start), like the preview error now has.
+- Project panel: say which stage is running (reading captions, transcribing, finding topics) instead of one line.
+- `planTopic` split points: connectives with و/ف prefixes and hamza variants. Needs a run on real recordings (`مقاطع قرة أعين` wavs) with khama-bench, not unit tests alone.
+- «Copy list»: guard cells that start with `=`, `+`, `-` or `@` (a subtitle dialogue dash turns into a formula error in a spreadsheet). Needs a paste check in Excel and Google Sheets first.
+- The split hint (`topicSplitHint`) is only a tooltip: give it to screen readers as well.
+- «Select what fits» shows no state when everything that fits is already ticked.
+- `reelsPackNone` still says «analyze again»; on the Reels tab it should point at «Apply … to this video» (RV-47).
+- Keyboard: Escape on the file chip clears it.
+- No real-file run in this batch: every RV item is UI or list logic. The full Reels flow (find topics → studio → package) on the real wav recordings is still to be run before calling the section done.
