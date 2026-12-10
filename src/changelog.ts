@@ -7,6 +7,35 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.69",
+    en: [
+      "Reels clips and trims start on a real frame of the video, so sound, picture and subtitles stay together, and clips with the music removed line up with the picture.",
+      "Very long lectures with many cuts export instead of failing, and an export with nothing left to keep, or from a file with no sound, gives a clear message.",
+      "Subtitle words are timed closer to the speech: captions are matched to what is heard, sound notes such as [Music] are dropped, and words no longer overlap.",
+      "Topic titles skip greetings, filler words and attached letters, and topic edges move to a measured pause in the speech.",
+      "Silence detection copes better with digital silence and short clicks, and a stuck analysis can be cancelled or stops by itself.",
+      "In the studio, Undo and Redo also cover dragging clip edges and In/Out marks, the subtitle list follows playback, and reopening the studio on the same file brings back the clip, tab and zoom you left.",
+      "The studio stays fast on long lectures, its shortcuts work with an Arabic keyboard, and edits made just before closing the app are kept.",
+      "The Reels tab takes a pasted file path, a video opened from a playlist and Ctrl+V anywhere on the tab, and warns before analysing a live stream, a file with no sound or a video shorter than a Reel.",
+      "The Reels project panel has Cancel and Retry and shows the time left, and changing the Reel length re-sorts the topics without a new analysis.",
+      "Subtitle files in UTF-16 open correctly, Arabic lines keep their direction in video players, and timelines exported for editing keep subtitles on the right frames.",
+      "Many screen-reader, keyboard, narrow-window and wording fixes in the Reels tab and the studio.",
+    ],
+    ar: [
+      "مقاطع الريلز والقصّ تبدأ على إطار حقيقي من الفيديو، فيبقى الصوت والصورة والترجمة معًا، والمقاطع التي أُزيلت موسيقاها تطابق الصورة.",
+      "المحاضرات الطويلة جدًا ذات القصّات الكثيرة تُصدَّر بدل أن تفشل، والتصدير الذي لا يبقى منه شيء أو من ملف بلا صوت يعطي رسالة واضحة.",
+      "كلمات الترجمة أقرب إلى وقت نطقها: النص يُطابَق على المسموع، وأوصاف الصوت مثل [موسيقى] تُحذف، والكلمات لم تعد تتداخل.",
+      "عناوين المواضيع تتخطى عبارات التحية والحشو والحروف الملتصقة، وحدود المواضيع تنتقل إلى وقفة مقيسة في الكلام.",
+      "كشف الصمت أدق مع الصمت الرقمي والطقطقات القصيرة، والتحليل العالق يُلغى أو يتوقف وحده.",
+      "في الاستوديو: التراجع والإعادة يشملان سحب حدود المقاطع وعلامتي البداية والنهاية، وقائمة الترجمة تتبع التشغيل، وإعادة فتح الاستوديو على الملف نفسه ترجع المقطع والتبويب والتكبير كما تركتها.",
+      "الاستوديو سريع مع المحاضرات الطويلة، واختصاراته تعمل بلوحة المفاتيح العربية، والتعديلات التي تسبق إغلاق التطبيق مباشرة تُحفظ.",
+      "تبويب الريلز يقبل مسار ملف ملصوقًا، وفيديو مفتوحًا من قائمة تشغيل، وCtrl+V في أي مكان من التبويب، وينبّه قبل تحليل بث مباشر أو ملف بلا صوت أو فيديو أقصر من الريل.",
+      "لوحة مشروع الريلز فيها «إلغاء» و«إعادة المحاولة» والوقت المتبقي، وتغيير طول الريل يعيد ترتيب المواضيع بلا تحليل جديد.",
+      "ملفات الترجمة بترميز UTF-16 تُفتح سليمة، والأسطر العربية تحافظ على اتجاهها في مشغلات الفيديو، والتايم لاين المصدَّر للمونتاج يُبقي الترجمة على إطاراتها.",
+      "إصلاحات كثيرة لقارئ الشاشة ولوحة المفاتيح والنافذة الضيقة والنصوص في تبويب الريلز والاستوديو.",
+    ],
+  },
+  {
     version: "0.3.68",
     en: ["Topic titles in the Reels list and in the studio show in full instead of stopping after a word or two."],
     ar: ["عناوين المواضيع في قائمة الريلز وفي الاستوديو تظهر كاملة بدل أن تتوقف بعد كلمة أو اثنتين."],
