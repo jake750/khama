@@ -1135,8 +1135,9 @@ async fn transcribe(
 
 // ======================= ذاكرة التحليل (R3-F19) =======================
 
-/// يتغيّر حين تتغيّر قراءة ناتج whisper (read_subs، parse_whisper_json): التفريغ المحفوظ قبله يُعاد
-const SPEECH_FORMAT: u32 = 1;
+/// يتغيّر حين تتغيّر قراءة ناتج whisper (read_subs، parse_whisper_json): التفريغ المحفوظ قبله يُعاد.
+/// 2: قراءة whisper الجديدة في words.rs (SW-29..SW-35)
+const SPEECH_FORMAT: u32 = 2;
 
 /// التفريغ كما يُحفظ: صفوف مختصرة (الجملة: بداية ونهاية ونص؛ الكلمة: نص وبداية ونهاية وآخر جملتها)
 #[derive(serde::Serialize, serde::Deserialize)]
