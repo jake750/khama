@@ -37,7 +37,7 @@ fn utf16_without_bom(b: &[u8]) -> Option<&'static encoding_rs::Encoding> {
         return None;
     }
     let (mut even, mut odd) = (0usize, 0usize);
-    for pair in b[..n].chunks_exact(2) {
+    for pair in b[..n].as_chunks::<2>().0 {
         even += usize::from(pair[0] == 0);
         odd += usize::from(pair[1] == 0);
     }

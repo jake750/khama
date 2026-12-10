@@ -80,6 +80,9 @@ fn is_sound_note(w: &str) -> bool {
         )
 }
 
+/// مقطع json3: وقته وكلماته المنطوقة
+type Seg = (f64, Vec<String>);
+
 /// ترجمة يوتيوب json3: الجمل (حدث لكل سطر) وكلماتها بأوقاتها
 pub fn parse_json3(text: &str) -> (Vec<Cue>, Vec<Word>) {
     let Ok(v) = serde_json::from_str::<Value>(text) else {
@@ -95,7 +98,7 @@ pub fn parse_json3(text: &str) -> (Vec<Cue>, Vec<Word>) {
         .collect();
     events.sort_by(|a, b| start_of(a).unwrap_or(0.0).total_cmp(&start_of(b).unwrap_or(0.0)));
     // كل حدث: بدايته، ونهايته، ومقاطعه (وقت المقطع وكلماته المنطوقة)
-    let mut lines: Vec<(f64, Option<f64>, Vec<(f64, Vec<String>)>)> = Vec::new();
+    let mut lines: Vec<(f64, Option<f64>, Vec<Seg>)> = Vec::new();
     for ev in events {
         let t0 = start_of(ev).unwrap_or(0.0) / 1000.0;
         let dur = ev["dDurationMs"].as_f64().filter(|d| d.is_finite() && *d > 0.0);
@@ -625,7 +628,8 @@ fn pair_splits(times: &mut [Option<(f64, f64)>], matched: &[Option<usize>], a: &
         let (mut k, mut j) = (i0, lo);
         while k < i && j < hi {
             let mut hit = false;
-            for jj in j..hi.min(j + 3) {
+            let from = j;
+            for jj in from..hi.min(from + 3) {
                 if k + 1 < i && joinable(&a[k], &a[k + 1]) && similar_chars(&cat(&a[k], &a[k + 1]), &b[jj], &mut ra, &mut rb) {
                     let w = &heard[jj];
                     let share = a[k].len() as f64 / (a[k].len() + a[k + 1].len()) as f64;

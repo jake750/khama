@@ -966,7 +966,7 @@ mod tests {
         let hfr = Rate::new(120000.0 / 1001.0, true);
         assert_eq!((hfr.tb, hfr.ntsc, hfr.df), (120, true, false), "لا drop-frame إلا لـ 29.97 و59.94");
         assert_eq!(hfr.frames(3600.0), 431_568);
-        assert_eq!(Rate::new(120.0, false).ntsc, false);
+        assert!(!Rate::new(120.0, false).ntsc);
     }
 
     #[test]
