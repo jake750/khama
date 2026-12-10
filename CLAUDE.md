@@ -13,3 +13,9 @@ Talk to the user in Arabic.
 ## Keep output short
 - Tests: `cargo test -q --manifest-path src-tauri/Cargo.toml`; `npx tsc --noEmit`; `git push -q`; `npm ci --silent`.
 - Grep or read line ranges instead of whole files. Android signing and local builds: `docs/ANDROID_RELEASE.md`.
+
+## Reels review in progress («1000 تحسين»)
+- Paused after 209 of ~1000 items (0.3.69). To continue: read `docs/reels-review/README.md`, then each log's "Next" section (`ST`, `RV`, `TA`, `SW`, `EX`).
+- Run it as five parallel sessions (`fresh` context, own worktree), one per log, each owning only that log's files (table in the README). New IDs continue each log's numbering.
+- Each session: commit and push to `main` after every 10–20 items (usage limits stop all five at once), never `npm run release`, no edits to `docs/DECISIONS.md`, `docs/TESTING.md`, `src/changelog.ts`.
+- The parent session checks the combined `main` (tests, clippy, CSS budget 140 KB, and the converter suite if `args.rs`/`run.rs` changed), writes the release notes and docs, then releases once.
