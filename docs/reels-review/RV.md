@@ -121,6 +121,5 @@ Commits: C1 = `e188d80`, C2 = `7e066aa`, D1 = the commit that adds RV-75..RV-77 
 Stopped at 74 items (20 in the second round, as asked). Not done yet:
 
 - «Copy list» in a spreadsheet: cells starting with `=`, `+`, `-` or `@` become formulas, and times such as `0:51` are read as 51 minutes while `1:29.8` is read as minutes and seconds. Both need a paste check in Excel and Google Sheets before choosing a fix.
-- Project panel: the «analyzing» stage covers reading captions, extracting audio and transcribing; telling them apart needs a stage field from `topics.rs` (TA).
 - RV-72 on more speech: 4 of the 6 «قرة أعين» wavs were not transcribed (whisper took ~30 min a file while other sessions were building), and whisper writes no punctuation, so sentence ends were not part of that run.
 - The full Reels flow (find topics → studio → package) on the real recordings is still to be run.

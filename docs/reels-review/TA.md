@@ -157,6 +157,20 @@ cargo jobs on the same CPU, because the loop runs to the token limit.
 | TA56 | keywords | Tanween alif made a second key: «ظلمًا» ≠ «ظلم», «كتاباً» ≠ «كتاب»; «تمامًا» escaped the stop word «تمام» | With fathatan in the word, a final ا is dropped (after formula matching) | unit + **real** (c90 «تمامًا» left the title) | 8f034ad |
 | TA57 | keywords | Attached pronouns split a word: title «يعرفونه · يعرفون» | -هما -كم -هم -ها -نا -ك, and -ه after و/ن/ت, join the word when the file says it alone; ة written as ه («الصوتيه», «مدرسه») is left alone | unit + **real** (yt_json3 448 s) | 8f034ad |
 | TA58 | whisper | whisper writes lines from its training data in silence and music: «ترجمة نانسي قنقر», «اشتركوا في القناة», «Thanks for watching» | A cue that is exactly one of these is dropped with its words (`WHISPER_FILLERS`, with TA45) | unit (known whisper output; not reproduced here: the noise test gave Welsh loops, TA45) | 8f034ad |
+| TA59 | progress | The project panel showed one line («Finding the topics») from reading captions to the last pause; a one-hour transcription looked the same as reading an SRT | The `analyzing` event carries `stage`: `captions`, `extract`, `transcribe`, `topics` (an extra field; older UIs ignore it). App passes it as the project state, i18n has a line for each | build + tsc; the panel line itself not seen in the preview (mock stages last 300 ms) | 0dbfda0 |
+| TA60 | whisper | `-l auto` reads the first 30 s only: a noise or music intro chose Welsh and the whole lecture came out as Welsh loops | `detect_language`: `-dl` on three 30 s windows at ⅕, ½, ⅘ of the range (one window for 45–90 s), the language with the highest summed probability is passed to `-l`; `auto` if detection fails. `SPEECH_FORMAT` 3 → 4 so transcripts cached in the wrong language are made again | **real** (below) + unit (`whisper_language_comes_from_windows_across_the_file`, real whisper output) | 0dbfda0 |
+| TA61 | titles | TA55 joined keywords that were adjacent only after stop words were removed: «بتلف إتجاه» (from «بتلف في إتجاه»), «الالوان هيشتغل» | Pairs count only keys next to each other in the spoken words (`keywords_at` keeps each key's position) | unit + **real** (`khama-bench topics`, 9 files, 105 topics: 5 titles change: «بتلف إتجاه» and «الالوان هيشتغل» split, «الحتة فارغة» and «عزلتنا أنفسنا» split, «نمت ريش · النعام» → «ريش النعام»; two-word slots 36 → 31) | 0dbfda0 |
+| TA62 | cache | Two writers of the same cache entry shared one `.tmp` (`persist::write_atomic`): one truncated the other's file mid-write, so a write failed or a half file was renamed | A temp name per write (`name.<pid>-<n>.tmp`); the extension stays `tmp`, so the cache still removes stale ones | unit (`concurrent_writers_of_one_file_do_not_share_a_temp_file`: 6 threads × 20 writes, file always whole, no temp left) | 0dbfda0 |
+
+**Third round (2026-12-14, TA59–TA62).** TA60 on real files, whisper-cli small as the app runs it (16 kHz mono):
+
+| File | before (`-l auto`) | windows (language, p) | after |
+|---|---|---|---|
+| 40 s pink noise (−50 dB) + ep01 voice note (93 s) | `cy` 0.71: 4 lines of Welsh loops, no Arabic at all | cy 0.69, ar 0.98, ar 0.95 → `ar` | 5 lines, the voice note in Arabic |
+| 40 s noise + clip1 (88 s) | `cy` 0.67 | ar 0.99 (one window) → `ar` | clip1 in Arabic; the noise still gives repeated Arabic lines (not caught by TA45/SW-48: each line differs) |
+| 40 s music + clip1 (88 s) | `ar` 0.93 | ar 0.99 → `ar` | same as before |
+
+Detection costs 9–22 s for one to three windows on this machine (with other sessions compiling).
 
 ## Next (not done)
 
@@ -165,14 +179,10 @@ cargo jobs on the same CPU, because the loop runs to the token limit.
 - TA48 reads stereo files 3 dB louder (true downmix). Auto thresholds follow; a manual threshold saved by the user
   does not. Decide whether the release notes say so or the UI shifts saved manual values once.
 - Whisper path of TA21: run whisper on `delayed.mp4` and clip1 and compare word times (the silence path is checked).
-- Whisper takes its language from the first 30 s (`-l auto`): on noise it chose Welsh. A music intro may do the same
-  to a lecture; try `-l` from the site language or a second detection after the first pause.
 - Boundary accuracy on the cut course: c240 still has 12 extra cuts (topics of 40–80 s inside 4-minute lessons).
   Try depth cutoff and `min_len` scaled to file length, measured on c90/c150/c240.
-- TA55 joins adjacent keywords after stop words are removed, so a pair split by a stop word can join
-  («بتلف إتجاه», «الالوان هيشتغل»). Require adjacency in the original token stream if such titles are seen often.
-- Two writers of the same cache entry share one `.tmp` name (`persist::write_atomic`, not a TA file): a race gives a
-  failed write, logged, and the analysis is recomputed next time. A unique temp name would remove it.
 - Vietnamese and other syllable-spaced languages: TA55 joins the most common two-syllable words; a stop list for them
   («mới» «đưa» «bước») is not there.
+- TA60: with Arabic chosen, 40 s of noise before clip1 gives near-identical Arabic lines («وكيف يمكن أن يكون أمامك…»,
+  each slightly different), which neither TA45 nor SW-48 drops. A similarity test between consecutive lines could.
 - Needs from other sessions: none.
