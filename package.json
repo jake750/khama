@@ -1,7 +1,7 @@
 {
   "name": "khama",
   "private": true,
-  "version": "0.3.71",
+  "version": "0.3.72",
   "type": "module",
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
