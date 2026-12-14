@@ -7,6 +7,25 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.71",
+    en: [
+      "The Reels project panel says which stage the analysis is in: reading captions, extracting the audio, transcribing or finding topics.",
+      "Transcription picks the language from speech across the whole file, so noise or a music intro no longer makes it write another language.",
+      "Music removal uses the graphics card when it is turned on (a 48 s WMV took 5 s instead of 14), keeps the source's sample rate for audio-only output, and can retry its AI files without restarting the app.",
+      "Clip parts stretched past the longest Reel no longer show as Reels in the studio, and the job card counts clips with your edited edges.",
+      "Long Reel names are shortened to fit Windows, and EDL exports with many markers split correctly.",
+      "In the studio, Home and End on a clip edge move that edge, and , and . step by the video's real frame rate.",
+    ],
+    ar: [
+      "لوحة مشروع الريلز تذكر مرحلة التحليل الجارية: قراءة الترجمة، أو استخراج الصوت، أو التفريغ، أو البحث عن المواضيع.",
+      "التفريغ يختار اللغة من الكلام في أنحاء الملف، فلم يعد الضجيج أو مقدمة الموسيقى يجعلانه يكتب بلغة أخرى.",
+      "إزالة الموسيقى تستعمل كرت الشاشة حين يكون مفعّلًا (ملف WMV مدته 48 ث أخذ 5 ث بدل 14)، وتحافظ على معدل عيّنات الأصل في الصوت وحده، وتعيد محاولة ملفات الذكاء الاصطناعي دون إعادة تشغيل التطبيق.",
+      "أجزاء المقاطع التي مُدّت فوق أطول ريل لم تعد تظهر ريلًا في الاستوديو، وبطاقة المهمة تعدّ المقاطع بحدودك المعدّلة.",
+      "أسماء الريلز الطويلة تُقصَّر لتناسب Windows، وملفات EDL ذات العلامات الكثيرة تُقسم صحيحًا.",
+      "في الاستوديو: Home وEnd على حد المقطع يحرّكان ذلك الحد، والمفتاحان , و. يتنقلان بمعدل إطارات الفيديو الحقيقي.",
+    ],
+  },
+  {
     version: "0.3.70",
     en: [
       "Reels with the music removed keep their last frame, and TS clips with the music removed no longer start their picture late.",

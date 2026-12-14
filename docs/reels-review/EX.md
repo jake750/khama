@@ -134,5 +134,4 @@ Ideas found but not done, to resume from:
 
 1. The `real_voice` baseline (28 s range) failed once with `aiRun` «bad allocation» while other sessions were running; worth re-running alone to see if ONNX needs smaller chunks on low memory. (It passed in this round, with other sessions compiling.)
 2. Re-measure the full `reels.py` suite (only the cases above were re-run) and the round-3 general converter suite: `args.rs` changed again (`apad`, `badRange`, progress duration).
-3. `rename_export` (`timeline.rs`, SW's file) renames the Reel to the topic title without the 255-byte limit of EX-18.
 4. EX-38 was run with QSV only (this machine's GPU); NVENC, AMF and Android MediaCodec take the same `edit_video_args` and CPU retry as the converter, but were not run on the stems path.

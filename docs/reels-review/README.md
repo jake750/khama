@@ -2,7 +2,7 @@
 
 On 2026-12-09 the user asked for 1000 improvements and fixes to the Reels and Shorts section. The work was split into five parallel sessions, each owning its own files, with a target of about 200 real items each (no padding: a session stops and reports the true count when real items run out).
 
-The user then asked for a checkpoint at one third, and to stop as soon as possible: **209 items** shipped in **0.3.69**. On 2026-12-14 the user asked for 100 more (20 per log): **91** shipped in **0.3.70** (SW stopped at 11 when no more real problems were found in its files). **300 in all.** Work resumes from the "Next" section at the end of each log.
+The user then asked for a checkpoint at one third, and to stop as soon as possible: **209 items** shipped in **0.3.69**. On 2026-12-14 the user asked for 100 more (20 per log): **91** shipped in **0.3.70** (SW stopped at 11 when no more real problems were found in its files). **300 in all.** Then the 16 code changes left in the "Next" lists shipped in **0.3.71** (ST-78..80, RV-75..77, TA59..62, SW-57..58, EX-36..39): **316**. Work resumes from the "Next" section at the end of each log.
 
 | Log | Area | Files owned | 0.3.69 | 0.3.70 |
 |---|---|---|---|---|
@@ -28,6 +28,6 @@ The user then asked for a checkpoint at one third, and to stop as soon as possib
 
 - The full Reels flow (find topics → studio → package) has not been run end to end on the real recordings since these changes; each session checked its own part.
 - CSS is at 138 of its 140 KB budget after this round: the next UI items need to remove as much CSS as they add, or the budget needs a decision.
-- `disabled` in `Pick` (studio log); `reelsPackNone` and the card summary line in `JobCard`, and parts always shown as «Reel» in the studio (`studio.ts`) (RV log).
 - TA48: stereo files read about 3 dB louder after the fix, so a silence level the user saved by hand before 0.3.70 does not follow; decide whether to shift saved levels. The changed pauses were not checked by ear.
-- `SPEECH_FORMAT` is 3 (SW, 0.3.70).
+- `SPEECH_FORMAT` is 4 (TA60, 0.3.71: whisper picks its language from three windows across the file).
+- The hardware encoder in the Stems last step (EX-38) was run with Intel QSV only; NVENC, AMF and MediaCodec were not.
