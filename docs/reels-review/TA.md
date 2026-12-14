@@ -49,6 +49,30 @@ Examples: «بقى» «وانت» «تمام» «فأنا» «وبعد» «ود�
 The word list was taken from the baseline titles. The 3 left are «عندنا» and «كله» ×2.
 Example, ben_1_1 first topic: «chúng · tạo · thư» → «thư · mục · chiều» (folder).
 
+## Second round (2026-12-14, TA39–TA58)
+
+Same material and `bench.py` as above, plus `delayed.mp4` (clip1 with its audio moved 1.0 s later, `-itsoffset`).
+Before = `main` at 3344e89 (0.3.69), after = this round.
+
+**TA21 checked on a real file.** In `delayed.mp4` the video starts at 0.64 s and the audio at 0.986 s. All 8 pauses
+come out exactly 0.36 s later than in clip1 (expected 0.346 s, rounded to the 20 ms frame), so the measured pauses
+follow the picture. Whisper uses the same filter; it was not run on this file.
+
+**Silence after TA48** (`highpass=f=80`):
+
+| File | noise dB | speech dB | threshold dB | pauses | silent s |
+|---|---|---|---|---|---|
+| 6 voice notes q1–q6 | −37.1…−38.0 → −41.0…−43.0 | −15.4…−16.6 → −12.6…−13.8 | −30.6…−31.5 → −32.5…−34.1 | 103 → 93 | 99.9 → 88.9 |
+| clip1 / clip2 / شفرنطح | −52.4 / −51.2 / −53.1 → −51.3 / −49.3 / −51.6 | +3 dB | +1.7 to +2.2 | 8 / 10 / 5, same | same ±0.1 |
+| hajj.wav (mono) | −63.8 → −64.0 | −18.3 → −18.4 | −50.1 → −50.3 | 12, same | 9.9, same |
+| YouTube lecture (lo.webm) | −37.9 → −36.7 | −16.7 → −13.8 | −31.5 → −29.8 | 306 → 358 | 332.0 → 375.1 |
+
+The floor of the voice notes drops 4–5 dB: it was the DC offset. Speech reads about 3 dB higher in stereo files:
+with any filter in the chain FFmpeg downmixes to the true average, the old chain read stereo 3 dB low (astats on q1:
+true mono −16.7 dB, old path −19.7 dB). Auto thresholds follow, but **a manual threshold chosen before 0.3.70 sits
+3 dB lower against stereo files**. The voice notes lose 10 short pauses (0.60–0.68 s, at the minimum) and the
+lecture gains 52; neither was checked by ear.
+
 ## Items
 
 | ID | Area | Problem | Fix | Checked | Commit |
@@ -91,6 +115,18 @@ Example, ben_1_1 first topic: «chúng · tạo · thư» → «thư · mục ·
 | TA36 | titles | A word said everywhere in the file (Vietnamese «chúng» «tôi», «الله») led most titles, since topic-level idf has only a few topics | Score is weighted by block-level idf (≈ 10 s blocks), language-independent | unit (`words_spread_over_the_whole_file_come_after_topic_words`) + **real** (ben_1_1) | 21a28e6 |
 | TA37 | segmentation | The clearest boundary of all, a long break with no speech, was dropped because no cue started within ±6 s of it | Without a cue near the cut, the cut stays at the first cue after the break | unit (`a_break_without_speech_splits_topics`) | 21a28e6 |
 | TA38 | segmentation | Cuts snapped only to gaps between cues; rolling captions have none, so cuts fell mid-sentence | The snap also uses the measured audio pauses (`SegParams.pauses`), in the app, the URL path and the bench | unit (`boundary_moves_to_a_measured_pause`) + **real** («starts in a pause» below) | 21a28e6 |
+| TA39 | keywords | Formula variants were titles: «جزيتم · خيرًا» (course lesson 5), «شاء» from «إن شاء» cut at a line end (lesson 1), «و سلم» written apart, «قال تعالى» | More `FORMULAS` (spaced و, جزيتم/جزاك خيرا, انشاء الله, قال (الله) تعالى); «شاء» «انشالله» stop words | unit + **real** (course1 «شاء», course5 «جزيتم · خيرًا» gone) | b8da884 |
+| TA40 | keywords | Dialect «عندنا» «كله» «كلها» «كلهم» and future verbs «هنعمل» «هنعمله» «هتحس» were titles of the motion course | Added to `STOP_DIALECT` | unit + **real** (course1/3/5, c150, c240 titles) | b8da884 |
+| TA41 | keywords | و/ف + ب/ك/ل + «ال» («وبالصلاة» «فللوضوء») kept the particles in the key, so one word counted under two keys; the title showed «وبالصلاة» | `ARTICLES` gains وبال فبال وكال فكال ولل فلل; `display_form` drops the conjunction first, then the article rule | unit | b8da884 |
+| TA42 | titles | A word heard in almost every 10 s block filled the third title slot when a topic had only two words of its own | With 2 topics or more, words in more than ¾ of the blocks leave the title (kept when nothing else is left) | unit (`words_spread_over_the_whole_file_come_after_topic_words`) | b8da884 |
+| TA43 | URL path | Pauses from caption gaps used only the previous line's end: in rolling captions a short line inside a longer one gave a «pause» while the long line was still being said | Gap after the furthest end so far | unit (`caption_gaps_become_pauses`) | b8da884 |
+| TA44 | segmentation | The same in `pause_before`: the boundary snap saw a gap before a line while an earlier, longer line was still running | Gap after the furthest end of all earlier lines | unit + **real** (YouTube json3: starts in a pause 7/16 → 10/16) | b8da884 |
+| TA45 | whisper | On audio with no speech whisper loops: 40 s of pink noise at −50 dB gave two lines of repeated Welsh («…wedi'i gweld i'r bwysig sydd…»), which became cues, keywords and titles (and, since TA10, are cached) | `drop_loops`: a line of ≥ 10 words with < 40% distinct is dropped with its words; applied when the transcript is read (fresh or cached), so cached transcripts are cleaned too | **real** (whisper-cli small on the noise file: 2 lines → 0, «no speech») + unit with that exact output | b8da884 |
+| TA46 | cache | The fingerprint (2 MB read) and cache JSON read/write ran on the async runtime thread: a slow network or sleeping disk froze progress events and other jobs | `Memo::open/get/put` run in `spawn_blocking` | build + unit (`cached_speech_round_trips`) | b8da884 |
+| TA47 | sources | Sidecar names compared byte for byte: macOS writes decomposed names (NFD: ا + U+0654 for «أ», e + U+0301), so «درس أول.srt» did not match «درس أول.mp4» | `name_key`: lowercase, Arabic hamza/madda pairs composed, Latin accents dropped on both sides | unit (`finds_sidecar_subtitles`, real NFD file name on disk) | b8da884 |
+| TA48 | silence | The voice-note «room noise» floor (−37 dB) was a DC offset (0.012–0.018 of full scale, measured with astats), not hum: every quiet frame read the offset | `highpass=f=80` after `aresample` | **real** (see «Second round» below) | b8da884 |
+| TA49 | silence | A long recording with under 10% speech (a recorder left running) had its 90th percentile on the noise too, so «no contrast» and no silence at all | When 80% of frames sit within 3 dB of the floor, the speech level is the 99th percentile; steady music is unchanged | unit + **real** (4 min: 3 s of clip1 speech + 57 s quiet ×4: 0 pauses → 5, 194.9 s) | b8da884 |
+| TA50 | tests | TA15, TA17, TA18 were checked by code review only, and the range clamp was written twice (file and URL paths) | `fit_topics` and `min_pause` shared by both paths, with a unit test | unit (`topics_fit_the_range_and_pauses_keep_their_default`) | b8da884 |
 
 ## Next (not done)
 
