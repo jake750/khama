@@ -3,8 +3,10 @@ import type { TopicRow } from "./components/JobCard";
 import { exportCues, keptLengthOf, timeline, type Cue, type TopicPlan, type Word } from "./reels";
 import { adjusted, edgeAt } from "./topics";
 import {
+  clipMoved,
   clipStats,
   cueAt,
+  exportedClips,
   editLine,
   clipLines,
   editableWords,
@@ -167,6 +169,17 @@ describe("studio clips", () => {
   });
   it("picks what fits: whole reels and the parts of split topics", () => {
     expect([...fittingKeys(plans)]).toEqual(["0", "1.0", "1.1"]);
+  });
+  it("counts what the export sends, like selectedClips: a picked topic hides its picked parts", () => {
+    const clips = studioClips(rows, plans, (_k, r) => r, String, String);
+    const keys = (picked: string[]) => exportedClips(clips, new Set(picked)).map((c) => c.key);
+    expect(keys(["0", "1.0", "1.1"])).toEqual(["0", "1.0", "1.1"]);
+    expect(keys(["1", "1.0", "2"])).toEqual(["1", "2"]);
+    expect(keys([])).toEqual([]);
+  });
+  it("tells a clip whose edges moved from the suggested ones", () => {
+    const clips = studioClips(rows, plans, (k, r) => (k === "0" ? [r[0], r[1] + 2] : k === "2" ? [r[0] + 1e-4, r[1]] : r), String, String);
+    expect(clips.map(clipMoved)).toEqual([true, false, false, false, false]);
   });
 });
 

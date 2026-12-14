@@ -5545,10 +5545,16 @@ body.studio-open {
 .st-sw.cut {
   background: color-mix(in srgb, var(--danger) 65%, transparent);
 }
-/* ما لا يُطبَّق الآن («بدون صمت» أو الترجمة مطفأة) يبقى ظاهرًا باهتًا */
-.st-legend .off,
-.st-subs.off .st-sub {
+/* ما لا يُطبَّق الآن («بدون صمت» أو الترجمة مطفأة) يبقى ظاهرًا باهتًا. النص مقروء (كان 1.9:1 في الفاتح):
+   المفتاح يُشطب ويبهت لونه وحده */
+.st-legend .off {
+  text-decoration: line-through;
+}
+.st-legend .off i {
   opacity: 0.45;
+}
+.st-subs.off .st-sub {
+  opacity: 0.68;
 }
 .st-sw.kept {
   background: color-mix(in srgb, var(--ok) 55%, transparent);
@@ -5706,10 +5712,6 @@ body.studio-open {
   background: var(--danger);
   box-shadow: 0 0 0 2px var(--surface);
 }
-.st-pause-edge:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .st-pausebar {
   display: inline-flex;
   flex-wrap: wrap;
@@ -5793,7 +5795,8 @@ body.studio-open {
   box-shadow: 0 0 0 2px var(--surface);
   transform: translate(-50%, -50%);
 }
-.st-edge:focus-visible {
+.st-edge:focus-visible,
+.st-pause-edge:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -5814,6 +5817,14 @@ body.studio-open {
   border: 6px solid transparent;
   border-top-color: var(--text);
   transform: translateX(-50%);
+}
+/* أين التصق الحد أثناء السحب */
+.st-snap {
+  z-index: 2;
+  background: var(--warn);
+}
+.st-snap::before {
+  border-top-color: var(--warn);
 }
 
 /* ---- التصدير ---- */
@@ -5960,9 +5971,22 @@ body.studio-open {
     display: none;
   }
 }
+/* باللمس: مقابض الحدود أعرض (الإصبع لا يصيب 16 بكسل) */
 @media (hover: none) and (pointer: coarse) {
   .st-keys {
     display: none;
+  }
+  .st-edge {
+    width: 28px;
+  }
+  .st-edge.start {
+    left: -15px;
+  }
+  .st-edge.end {
+    right: -15px;
+  }
+  .st-pause-edge {
+    width: 24px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

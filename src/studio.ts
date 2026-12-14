@@ -379,3 +379,14 @@ export const UNDO_MAX = 200;
  * النهاية أولًا إن كانت تتأخر، وإلا البداية
  */
 export const edgeOrder = (cur: Range, want: Range): [0 | 1, 0 | 1] => (want[1] >= cur[1] ? [1, 0] : [0, 1]);
+
+/**
+ * المقاطع التي سيصدّرها «صدّر المختار» كما يبنيها selectedClips: الموضوع المختار كاملًا، وإلا أجزاؤه المختارة
+ * (جزء مختار من موضوع مختار لا يُصدَّر مرتين)
+ */
+export function exportedClips(clips: StudioClip[], picked: Set<string>): StudioClip[] {
+  return clips.filter((c) => picked.has(c.key) && (c.part == null || !picked.has(`${c.topic}`)));
+}
+
+/** المقطع تحرّك أحد حدّيه عن المقترح (بأكثر من جزء من ألف) */
+export const clipMoved = (c: StudioClip) => Math.abs(c.range[0] - c.base[0]) > 1e-3 || Math.abs(c.range[1] - c.base[1]) > 1e-3;

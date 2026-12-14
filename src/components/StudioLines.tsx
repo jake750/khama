@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTimecode } from "../format";
 import { useI18n } from "../i18n";
 import type { Cue, Range } from "../reels";
@@ -28,7 +28,8 @@ export const StudioLines = memo(function StudioLines(p: {
 }) {
   const { t } = useI18n();
   const list = useRef<HTMLOListElement>(null);
-  const cps = p.lines.map(readingSpeed);
+  // السرعة لا تتغيّر مع السطر الظاهر: كانت تُحسب لكل الأسطر مع كل سطر جديد أثناء التشغيل
+  const cps = useMemo(() => p.lines.map(readingSpeed), [p.lines]);
   const fast = cps.filter((v) => v > FAST_CPS).length;
   useEffect(() => {
     if (!p.focus) return;
@@ -39,15 +40,18 @@ export const StudioLines = memo(function StudioLines(p: {
   }, [p.focus]);
   // بعد Enter أو Esc: الحقل يُبنى من جديد إن تغيّر سطره، فيُركَّز بموضعه بعد الرسم (لا يسقط التركيز إلى الصفحة).
   // Enter على السطر الأخير وEsc يبقيان عند زر وقت السطر؛ زر معطّل (سطر بلا مدى) يُرجع إلى الحقل نفسه
-  const focusAfter = (i: number, next: boolean) =>
-    requestAnimationFrame(() => {
-      const rows = list.current?.children;
-      if (!rows?.length) return;
-      const field = next && i + 1 < rows.length;
-      const row = rows[Math.min(field ? i + 1 : i, rows.length - 1)];
-      const btn = row.querySelector<HTMLButtonElement>(".st-line-time");
-      (field || !btn || btn.disabled ? row.querySelector("textarea") : btn)?.focus();
-    });
+  const focusAfter = useCallback(
+    (i: number, next: boolean) =>
+      requestAnimationFrame(() => {
+        const rows = list.current?.children;
+        if (!rows?.length) return;
+        const field = next && i + 1 < rows.length;
+        const row = rows[Math.min(field ? i + 1 : i, rows.length - 1)];
+        const btn = row.querySelector<HTMLButtonElement>(".st-line-time");
+        (field || !btn || btn.disabled ? row.querySelector("textarea") : btn)?.focus();
+      }),
+    [],
+  );
   // السطر الظاهر أثناء التشغيل يبقى في النظر (في القائمة وحدها، لا يحرّك الصفحة)، ما لم يكن المستخدم يكتب فيها
   const { current, follow } = p;
   useEffect(() => {
@@ -85,36 +89,65 @@ export const StudioLines = memo(function StudioLines(p: {
       <p className="faint st-lines-hint">{t.studioTextHint}</p>
       <ol ref={list} className="st-lines-list" aria-label={t.studioText}>
         {p.lines.map((c, i) => (
-          // سطر تغيّر وقته أو نصه (بعد تعديل يعيد توزيع الكلمات) حقل جديد، فلا تُحفظ مسودة سطر في سطر آخر
-          <li key={`${c.start}|${c.text}`} className={i === p.current ? "now" : undefined}>
-            <button
-              type="button"
-              className="st-line-time"
-              disabled={!p.spans[i]}
-              onClick={() => p.onPlay(i)}
-              title={t.studioLinePlay}
-              aria-label={`${t.studioLinePlay} ${formatTimecode(c.start)}`}
-            >
-              <Icon name="play" size={10} />
-              <span className="ltr-num">{formatTimecode(c.start)}</span>
-            </button>
-            {/* سطر بلا مدى في الكلمات لا يُحفظ تعديله: للقراءة فقط بدل نص يُكتب ثم يعود كما كان بصمت */}
-            <LineField
-              text={c.text}
-              label={t.studioLineLabel(i + 1)}
-              readOnly={!p.spans[i]}
-              onCommit={(v) => p.onEdit(i, v, c.text)}
-              onDone={(next) => focusAfter(i, next)}
-            />
-            {cps[i] > FAST_CPS && (
-              <span className="st-cps" title={t.studioFastHint(FAST_CPS)}>
-                <span className="ltr-num">{Number.isFinite(cps[i]) ? Math.round(cps[i]) : "∞"}</span> {t.studioCps}
-              </span>
-            )}
-          </li>
+          // سطر تغيّر وقته أو نصه (بعد تعديل يعيد توزيع الكلمات) حقل جديد، فلا تُحفظ مسودة سطر في سطر آخر.
+          // كل صف محفوظ: مع كل سطر جديد أثناء التشغيل يُرسم صفّان (السابق والحالي) لا مئات الحقول
+          <LineRow
+            key={`${c.start}|${c.text}`}
+            i={i}
+            cue={c}
+            now={i === p.current}
+            playable={!!p.spans[i]}
+            cps={cps[i]}
+            onPlay={p.onPlay}
+            onEdit={p.onEdit}
+            onDone={focusAfter}
+          />
         ))}
       </ol>
     </div>
+  );
+});
+
+const LineRow = memo(function LineRow(p: {
+  i: number;
+  cue: Cue;
+  now: boolean;
+  playable: boolean;
+  cps: number;
+  onPlay: (i: number) => void;
+  onEdit: (i: number, text: string, old: string) => void;
+  onDone: (i: number, next: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const { i, cue: c } = p;
+  return (
+    // السطر الظاهر الآن على الفيديو يُعلَن لقارئ الشاشة، لا باللون وحده
+    <li className={p.now ? "now" : undefined} aria-current={p.now || undefined}>
+      <button
+        type="button"
+        className="st-line-time"
+        disabled={!p.playable}
+        onClick={() => p.onPlay(i)}
+        title={t.studioLinePlay}
+        aria-label={`${t.studioLinePlay} ${formatTimecode(c.start)}`}
+      >
+        <Icon name="play" size={10} />
+        <span className="ltr-num">{formatTimecode(c.start)}</span>
+      </button>
+      {/* سطر بلا مدى في الكلمات لا يُحفظ تعديله: للقراءة فقط بدل نص يُكتب ثم يعود كما كان بصمت */}
+      <LineField
+        text={c.text}
+        label={t.studioLineLabel(i + 1)}
+        readOnly={!p.playable}
+        onCommit={(v) => p.onEdit(i, v, c.text)}
+        onDone={(next) => p.onDone(i, next)}
+      />
+      {p.cps > FAST_CPS && (
+        <span className="st-cps" title={t.studioFastHint(FAST_CPS)}>
+          <span className="ltr-num">{Number.isFinite(p.cps) ? Math.round(p.cps) : "∞"}</span> {t.studioCps}
+        </span>
+      )}
+    </li>
   );
 });
 

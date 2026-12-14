@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import { formatTimecode } from "../format";
 import { useI18n } from "../i18n";
 import type { Range, SilenceEdits } from "../reels";
@@ -22,6 +22,18 @@ export const StudioPauses = memo(function StudioPauses(p: {
 }) {
   const { t } = useI18n();
   const edited = !!p.edits && Object.keys(p.edits).length > 0;
+  const list = useRef<HTMLOListElement>(null);
+  // وقفة اختيرت من التايم لاين (نقرة على الموجة) تظهر في القائمة، داخل اللوحة وحدها: كانت خارج النظر في مقطع طويل
+  const at = p.selected == null ? -1 : p.list.indexOf(p.selected);
+  useEffect(() => {
+    const box = list.current?.closest<HTMLElement>(".st-side");
+    const row = list.current?.children[at] as HTMLElement | undefined;
+    if (!box || !row || box.scrollHeight <= box.clientHeight) return;
+    const b = box.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (r.top < b.top) box.scrollTop -= b.top - r.top + 4;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 4;
+  }, [at]);
   return (
     <div className="st-lines">
       <div className="st-list-head">
@@ -33,7 +45,7 @@ export const StudioPauses = memo(function StudioPauses(p: {
         )}
       </div>
       <p className="faint st-lines-hint">{t.studioPausesHint}</p>
-      <ol className="st-lines-list st-pauses" aria-label={t.studioPauses}>
+      <ol ref={list} className="st-lines-list st-pauses" aria-label={t.studioPauses}>
         {p.list.map((i) => {
           const st = pauseState(p.silences[i], p.edits, p.pads);
           // وقفة أقصر من الهامشين لا يُحذف منها شيء: «تبقى كلها» لا «يُحذف 0 ث»، و«أبقِها» لا عمل لها

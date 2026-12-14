@@ -20,11 +20,13 @@ import { isMobile } from "../platform";
 import { AUTO_SECS, keptLengthOf, silenceKey, timeline, type Range, type SilenceEdits } from "../reels";
 import {
   clipLines,
+  clipMoved,
   clipStats,
   cueAt,
   edgeOrder,
   editLine,
   editableWords,
+  exportedClips,
   FAST_CPS,
   lineSpans,
   lineText,
@@ -59,6 +61,8 @@ const TRACK = { ruler: 24, topics: 34, parts: 28, audio: 60, subs: 30 };
 const SNAP_PX = 8;
 /** أضيق مقطع (بكسل) يبقى فيه لكل حد مقبضه: أضيق منه يتراكب المقبضان (16 بكسل لكل منهما) */
 const TWO_HANDLES_PX = 24;
+/** باللمس المقبضان أعرض (28 بكسل كما في styles.css)، فيتراكبان في مقطع أعرض */
+const twoHandlesPx = () => (window.matchMedia("(hover: none) and (pointer: coarse)").matches ? 40 : TWO_HANDLES_PX);
 /** النافذة الضيقة: الاستوديو عمود واحد يُمرَّر رأسيًا (كما في styles.css) */
 const NARROW = "(max-width: 900px)";
 
@@ -431,14 +435,23 @@ export function ReelsStudio(props: StudioProps) {
 
   // أسطر ترجمة المقطع المختار كما ستُصدَّر (بعد حذف الصمت إن اختير)، وعلى خط المصدر لمسار الترجمة.
   // تُحسب ولو أُلغيت ترجمة SRT: يبقى مسارها (باهتًا) وتبويب النص، لا يختفيان وأنت فيهما
+  // قطع المقطع المختار في الناتج: موضع رأس التشغيل داخل الريل، وأسطره
+  const clipTl = useMemo(
+    () => {
+      if (!selRange) return null;
+      const removed = o.tight ? silencesNear(cuts, selRange) : [];
+      return { removed, tl: timeline([selRange], removed) };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selRange?.[0], selRange?.[1], cuts, o.tight],
+  );
   const lines = useMemo(() => {
-    if (!selRange || !props.cues?.length) return null;
-    const removed = o.tight ? silencesNear(cuts, selRange) : [];
-    const tl = timeline([selRange], removed);
+    if (!selRange || !clipTl || !props.cues?.length) return null;
+    const { tl, removed } = clipTl;
     const out = clipLines(props.cues, selRange, removed, { maxWords: o.maxWords, maxSecs: o.maxSecs }, props.words, props.silences);
     return { tl, out, spans: lineSpans(out, tl) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selRange?.[0], selRange?.[1], props.cues, props.words, props.silences, cuts, o.tight, o.maxWords, o.maxSecs]);
+  }, [clipTl, props.cues, props.words, props.silences, o.maxWords, o.maxSecs]);
   const fastLines = useMemo(() => lines?.out.map((c) => readingSpeed(c) > FAST_CPS), [lines]);
 
   // ===== المشغّل =====
@@ -455,7 +468,8 @@ export function ReelsStudio(props: StudioProps) {
   const ready = !!src && readySrc === src;
   const [now, setNow] = useState(() => mem?.now ?? sel?.range[0] ?? 0);
   const [playing, setPlaying] = useState(false);
-  const live = useRef({ cuts, tight: o.tight, stopAt: null as number | null });
+  // raw: تشغيل ما يُحذف من وقفة وحده («اسمع المحذوف»)، فلا يُقفز عنه وإن كان «بدون صمت» مختارًا
+  const live = useRef({ cuts, tight: o.tight, stopAt: null as number | null, raw: false });
   useEffect(() => {
     live.current.cuts = cuts;
     live.current.tight = o.tight;
@@ -481,13 +495,14 @@ export function ReelsStudio(props: StudioProps) {
     let raf = 0;
     let at = -1;
     const step = () => {
-      const { cuts, tight, stopAt } = live.current;
-      if (tight) {
+      const { cuts, tight, stopAt, raw } = live.current;
+      if (tight && !raw) {
         const c = cutAt(cuts, el.currentTime);
         if (c) el.currentTime = c[1];
       }
       if (stopAt != null && el.currentTime >= stopAt - 0.01) {
         live.current.stopAt = null;
+        live.current.raw = false;
         el.pause();
       }
       if (Math.abs(el.currentTime - at) >= 0.04) {
@@ -505,6 +520,7 @@ export function ReelsStudio(props: StudioProps) {
       raf = requestAnimationFrame(tick);
     };
     const onStop = () => {
+      live.current.raw = false;
       setPlaying(false);
       cancelAnimationFrame(raf);
       setNow(el.currentTime);
@@ -523,11 +539,12 @@ export function ReelsStudio(props: StudioProps) {
     };
   }, [src]);
 
-  /** ينقل رأس التشغيل، ويشغّل إن طُلب حتى `stopAt` (نهاية المقطع) أو بلا حد */
-  const seek = (at: number, play = false, stopAt: number | null = null) => {
+  /** ينقل رأس التشغيل، ويشغّل إن طُلب حتى `stopAt` (نهاية المقطع) أو بلا حد. raw: بلا قفز عن المحذوف */
+  const seek = (at: number, play = false, stopAt: number | null = null, raw = false) => {
     const x = clamp(at, 0, dur);
     setNow(x);
     live.current.stopAt = stopAt;
+    live.current.raw = raw && play;
     const el = video.current;
     if (!el || el.readyState < 1) {
       pending.current = { at: x, play };
@@ -541,6 +558,7 @@ export function ReelsStudio(props: StudioProps) {
     if (!el) return;
     if (!el.paused) return el.pause();
     live.current.stopAt = null;
+    live.current.raw = false;
     el.play().catch(() => {});
   };
   const playClip = (c: StudioClip) => seek(c.range[0], true, c.range[1]);
@@ -645,10 +663,21 @@ export function ReelsStudio(props: StudioProps) {
     return clamp((clientX - el.getBoundingClientRect().left + el.scrollLeft) / pps, 0, dur);
   };
 
+  // الوقفة المختارة على التايم لاين (رقمها في silences)
+  const [selPause, setSelPause] = useState<number | null>(null);
+  /** يُظهر المدى على التايم لاين إن كان خارج ما يظهر منه، بلا تغيير الزووم */
+  const reveal = ([s, e]: Range) => {
+    const el = scroller.current;
+    if (!el || (e * pps > el.scrollLeft && s * pps < el.scrollLeft + el.clientWidth)) return;
+    el.scrollLeft = s * pps - el.clientWidth * 0.1;
+  };
   const select = (c: StudioClip, zoom = false) => {
     setSelKey(c.key);
     seek(c.range[0]);
     if (zoom) showClip(c);
+    // وقفة مختارة خارج المقطع الجديد تُترك: كان شريطها يبقى وK يغيّرها وهي خارج النظر
+    const sil = selPause != null ? props.silences[selPause] : null;
+    if (sil && (sil[1] <= c.range[0] || sil[0] >= c.range[1])) setSelPause(null);
   };
 
   // ===== تراجع وإعادة: النص والوقفات وحدود المقاطع في قائمة واحدة، ما دام الاستوديو مفتوحًا =====
@@ -679,10 +708,14 @@ export function ReelsStudio(props: StudioProps) {
     else if ("pauses" in step) props.onSilenceEdits?.(step.pauses);
     else {
       setRange(step.edge.key, step.edge.base, step.edge.range);
-      // المقطع الذي رجع حدّاه يُختار: كان التراجع يغيّر مقطعًا خارج النظر بلا أثر ظاهر
+      // المقطع الذي رجع حدّاه يُختار ويُظهر على التايم لاين: كان التراجع يغيّر مقطعًا خارج النظر بلا أثر ظاهر
       setSelKey(step.edge.key);
+      reveal(step.edge.range);
     }
   };
+  /** ما رجع بالتراجع أو الإعادة، لقارئ الشاشة: Ctrl+Z كان يغيّر شيئًا قد يكون خارج النظر بلا أي إعلان */
+  const stepName = (step: Step) =>
+    "words" in step ? t.studioText : "pauses" in step ? t.studioPauses : (clips.find((c) => c.key === step.edge.key)?.name ?? "");
   const undoLast = () => {
     const step = undo.current.pop();
     if (!step) return;
@@ -690,6 +723,7 @@ export function ReelsStudio(props: StudioProps) {
     applyStep(step);
     if (back) redo.current.push(back);
     syncHist();
+    say(`${t.undo}: ${stepName(step)}${"\u200b".repeat(undo.current.length % 2)}`);
   };
   const redoLast = () => {
     const step = redo.current.pop();
@@ -698,6 +732,7 @@ export function ReelsStudio(props: StudioProps) {
     applyStep(step);
     if (back) undo.current.push(back);
     syncHist();
+    say(`${t.studioRedo}: ${stepName(step)}${"\u200b".repeat(redo.current.length % 2)}`);
   };
 
   // ===== سحب حدّي المقطع =====
@@ -705,8 +740,51 @@ export function ReelsStudio(props: StudioProps) {
     const pts: number[] = [];
     for (const [s, e] of props.silences) pts.push(s, e);
     for (const c of props.cues ?? []) pts.push(c.start, c.end);
+    // وحدود الكلمات: بالتكبير يقع الحد بين كلمتين، لا في منتصف كلمة (الجمل وحدها بعيدة عن بعضها)
+    for (const w of props.words ?? []) pts.push(w.start, w.end);
     return pts;
-  }, [props.silences, props.cues]);
+  }, [props.silences, props.cues, props.words]);
+  // أين التصق الحد أثناء السحب (خط ظاهر على التايم لاين)، وما يُعلَن لقارئ الشاشة بعد وضع حد
+  const [snapAt, setSnapAt] = useState<number | null>(null);
+  const [said, say] = useState("");
+  const edgeName = (edge: 0 | 1) => (edge ? t.studioEnd : t.studioStart);
+  const sayEdge = useRef<0 | 1 | null>(null);
+  useEffect(() => {
+    const edge = sayEdge.current;
+    sayEdge.current = null;
+    if (edge != null && selRange) say(`${edgeName(edge)} ${formatTimecode(selRange[edge])}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selRange?.[0], selRange?.[1]]);
+  // سحب حد قرب طرف التايم لاين يمرّره (كما في برامج المونتاج): كان الحد لا يتجاوز ما يظهر من الملف
+  const auto = useRef<{ x: number; raf: number; run: (x: number) => void } | null>(null);
+  const stopAuto = () => {
+    if (auto.current) cancelAnimationFrame(auto.current.raf);
+    auto.current = null;
+  };
+  const autoScroll = (x: number, run: (x: number) => void) => {
+    run(x);
+    if (auto.current) {
+      auto.current.x = x;
+      auto.current.run = run;
+      return;
+    }
+    const tick = () => {
+      const a = auto.current;
+      const el = scroller.current;
+      if (!a || !el) return;
+      const r = el.getBoundingClientRect();
+      const zone = 32;
+      const by = a.x < r.left + zone ? -(r.left + zone - a.x) : a.x > r.right - zone ? a.x - (r.right - zone) : 0;
+      if (by) {
+        const before = el.scrollLeft;
+        el.scrollLeft += clamp(by, -zone, zone) * 0.6;
+        if (el.scrollLeft !== before) a.run(a.x);
+      }
+      a.raf = requestAnimationFrame(tick);
+    };
+    auto.current = { x, run, raf: requestAnimationFrame(tick) };
+  };
+  useEffect(() => stopAuto, []);
   // السحب تعديل واحد في «تراجع»: المقطع وحدّاه عند بدئه
   const drag = useRef<{ edge: 0 | 1; key: string; base: Range; from: Range } | null>(null);
   // رأس التشغيل عند بدء السحب: يتبع الحد أثناءه، فالالتصاق به كان يعيد الحد إلى مكانه ويقفز 8 نقاط
@@ -730,20 +808,29 @@ export function ReelsStudio(props: StudioProps) {
     let edge = edgeOf(e.currentTarget);
     // مقطع أضيق من المقبضين: يتراكبان والأعلى (النهاية) يُمسك دائمًا، فلا تتحرك البداية بالسحب. الأقرب إلى المؤشر
     const [s, en] = sel.range;
-    if ((en - s) * pps < TWO_HANDLES_PX) edge = timeAt(e.clientX) < (s + en) / 2 ? 0 : 1;
+    if ((en - s) * pps < twoHandlesPx()) edge = timeAt(e.clientX) < (s + en) / 2 ? 0 : 1;
     drag.current = { edge, key: sel.key, base: sel.base, from: sel.range };
     dragNow.current = now;
   };
-  const edgeMove = (e: RPointerEvent<HTMLSpanElement>) => {
+  const edgeTo = (clientX: number) => {
     const d = drag.current;
     if (!d || d.key !== sel?.key) return;
-    moveEdge(d.edge, snapTime(timeAt(e.clientX), [...snaps, dragNow.current], SNAP_PX / pps));
+    const raw = timeAt(clientX);
+    const at = snapTime(raw, [...snaps, dragNow.current], SNAP_PX / pps);
+    setSnapAt(at !== raw ? at : null);
+    moveEdge(d.edge, at);
   };
+  const edgeMove = (e: RPointerEvent<HTMLSpanElement>) => drag.current && autoScroll(e.clientX, (x) => act.current.edgeTo(x));
   const edgeUp = () => {
+    stopAuto();
+    setSnapAt(null);
     const d = drag.current;
     drag.current = null;
     const now = d && clips.find((c) => c.key === d.key)?.range;
-    if (d && now && (now[0] !== d.from[0] || now[1] !== d.from[1])) pushUndo({ edge: { key: d.key, base: d.base, range: d.from } });
+    if (d && now && (now[0] !== d.from[0] || now[1] !== d.from[1])) {
+      pushUndo({ edge: { key: d.key, base: d.base, range: d.from } });
+      say(`${edgeName(d.edge)} ${formatTimecode(now[d.edge])}`);
+    }
   };
   // ضغطات الأسهم المتتالية على حد واحد خطوة واحدة في «تراجع» (كل ضغطة خطوة كانت تملأ القائمة)
   const keyStep = useRef<{ step: Step; at: number } | null>(null);
@@ -773,6 +860,15 @@ export function ReelsStudio(props: StudioProps) {
     if (!sel || Math.abs(sel.range[edge] - now) < 1e-6) return;
     edgeUndo(null);
     props.onEdge(sel.key, sel.base, edge, now);
+    // يُعلَن الحد حيث استقر بعد قيوده (النهاية لا تسبق البداية)، لا حيث طُلب
+    sayEdge.current = edge;
+  };
+  const resetEdges = () => {
+    if (!sel || !clipMoved(sel)) return;
+    pushUndo({ edge: { key: sel.key, base: sel.base, range: sel.range } });
+    keyStep.current = null;
+    setRange(sel.key, sel.base, sel.base);
+    seek(sel.base[0]);
   };
   const setIn = () => setEdgeHere(0);
   const setOut = () => setEdgeHere(1);
@@ -808,7 +904,6 @@ export function ReelsStudio(props: StudioProps) {
   };
 
   // ===== تعديل وقفة بعينها: تبقى، أو يُحذف منها ما يُسحب =====
-  const [selPause, setSelPause] = useState<number | null>(null);
   const pause =
     canPause && selPause != null && props.silences[selPause] ? pauseState(props.silences[selPause], props.silenceEdits, props.pads) : null;
   const pauseShort = !!pause && pauseTooShort(pause);
@@ -854,17 +949,24 @@ export function ReelsStudio(props: StudioProps) {
     e.currentTarget.setPointerCapture(e.pointerId);
     pauseDrag.current = { edge: edgeOf(e.currentTarget), before: props.silenceEdits ?? null };
   };
-  const pauseEdgeMove = (e: RPointerEvent<HTMLSpanElement>) => {
+  const pauseEdgeTo = (clientX: number) => {
     const d = pauseDrag.current;
     if (!d || !pause?.cut) return;
-    const next = movePauseEdge(pause.sil, pause.cut, d.edge, timeAt(e.clientX));
+    const next = movePauseEdge(pause.sil, pause.cut, d.edge, timeAt(clientX));
     savePauses(withPause(props.silenceEdits, pause.sil, next, props.pads), false);
   };
+  const pauseEdgeMove = (e: RPointerEvent<HTMLSpanElement>) =>
+    pauseDrag.current && autoScroll(e.clientX, (x) => act.current.pauseEdgeTo(x));
   const pauseEdgeUp = () => {
+    stopAuto();
     const d = pauseDrag.current;
     pauseDrag.current = null;
-    if (d && d.before !== (props.silenceEdits ?? null)) pushUndo({ pauses: d.before });
+    if (d && d.before !== (props.silenceEdits ?? null)) {
+      pushUndo({ pauses: d.before });
+      if (pause?.cut) say(`${d.edge ? t.studioPauseCutEnd : t.studioPauseCutStart} ${formatTimecode(pause.cut[d.edge])}`);
+    }
   };
+  const pauseKeyStep = useRef<{ step: Step; sil: string; at: number } | null>(null);
   // ← → خمسة أجزاء من مئة، ومع Shift ربع ثانية
   const pauseEdgeKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
     if (!pause?.cut || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
@@ -872,10 +974,25 @@ export function ReelsStudio(props: StudioProps) {
     e.stopPropagation();
     const edge = edgeOf(e.currentTarget);
     const by = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 0.25 : 0.05);
-    savePauses(withPause(props.silenceEdits, pause.sil, movePauseEdge(pause.sil, pause.cut, edge, pause.cut[edge] + by), props.pads));
+    // ضغطات متتالية على مقبض الوقفة نفسها خلال ثانية خطوة واحدة في «تراجع» (كما في حدّي المقطع)
+    const k = pauseKeyStep.current;
+    const top = undo.current[undo.current.length - 1];
+    const merge = !!k && k.step === top && k.sil === pause.key && e.timeStamp - k.at < 1000;
+    if (merge) k.at = e.timeStamp;
+    else {
+      const step: Step = { pauses: props.silenceEdits ?? null };
+      pushUndo(step);
+      pauseKeyStep.current = { step, sil: pause.key, at: e.timeStamp };
+    }
+    savePauses(
+      withPause(props.silenceEdits, pause.sil, movePauseEdge(pause.sil, pause.cut, edge, pause.cut[edge] + by), props.pads),
+      false,
+    );
   };
   /** Esc أثناء سحب حد (مقطع أو وقفة): يرجع إلى ما كان عليه عند بدء السحب، كما في برامج المونتاج */
   const cancelDrag = () => {
+    stopAuto();
+    setSnapAt(null);
     const d = drag.current;
     drag.current = null;
     if (d) setRange(d.key, d.base, d.from);
@@ -930,11 +1047,27 @@ export function ReelsStudio(props: StudioProps) {
     // التكبير بالرمز المكتوب: «−» في AZERTY ليس على مفتاح Minus
     if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") return zoomBy(1.5);
     if (e.key === "-" || e.code === "NumpadSubtract") return zoomBy(1 / 1.5);
+    // , و. خطوة إطار (1/25 ث) للخلف وللأمام، والتشغيل يتوقف: لوضع I وO على الكلمة بدقة.
+    // بالرمز (AZERTY) وبالموضع (لوحة عربية تكتب «و» و«ز» عليهما)
+    const frame = e.key === "," || e.code === "Comma" ? -1 : e.key === "." || e.code === "Period" ? 1 : 0;
+    if (frame) {
+      e.preventDefault();
+      video.current?.pause();
+      return seek(now + frame / 25);
+    }
     const at = clips.findIndex((c) => c.key === selNow);
     switch (e.code) {
       case "Space":
         e.preventDefault();
         togglePlay();
+        break;
+      // Home وEnd: إلى بداية المقطع المختار ونهايته (لمراجعة طرفيه بعد سحبهما)
+      case "Home":
+      case "End":
+        if (!sel) return;
+        e.preventDefault();
+        video.current?.pause();
+        seek(sel.range[e.code === "Home" ? 0 : 1]);
         break;
       case "ArrowLeft":
       case "ArrowRight":
@@ -971,6 +1104,8 @@ export function ReelsStudio(props: StudioProps) {
     resetPauses,
     pauseEdgeDown,
     pauseEdgeMove,
+    pauseEdgeTo,
+    edgeTo,
     pauseEdgeUp,
     pauseEdgeKey,
     toggle: props.onToggle,
@@ -1052,6 +1187,10 @@ export function ReelsStudio(props: StudioProps) {
   );
 
   const topics = useMemo(() => clips.filter((c) => c.part == null), [clips]);
+  const exportLen = useMemo(
+    () => exportedClips(clips, props.picked).reduce((n, c) => n + (o.tight ? keptOf(c.range[0], c.range[1]) : c.range[1] - c.range[0]), 0),
+    [clips, props.picked, o.tight, keptOf],
+  );
   const parts = useMemo(() => clips.filter((c) => c.part != null), [clips]);
   // طول كل مقطع بعد الحذف للقائمة: بحث ثنائي لكل مقطع، لا نسخ فترات الملف وترتيبها لكل مقطع مع كل رسم
   const afterOf = useMemo(() => new Map(clips.map((c) => [c.key, keptOf(c.range[0], c.range[1])])), [clips, keptOf]);
@@ -1064,7 +1203,7 @@ export function ReelsStudio(props: StudioProps) {
   );
 
   // السطر الظاهر الآن على الفيديو (داخل المقطع المختار فقط)
-  const outNow = lines && sel && now >= sel.range[0] && now < sel.range[1] ? srcToOut(lines.tl, now) : null;
+  const outNow = clipTl && sel && now >= sel.range[0] && now < sel.range[1] ? srcToOut(clipTl.tl, now) : null;
   const caption = lines && outNow != null ? cueAt(lines.out, outNow) : undefined;
   const captionAt = caption && lines ? lines.out.indexOf(caption) : -1;
   const pausesInSel = stats?.pauses ?? 0;
@@ -1119,6 +1258,12 @@ export function ReelsStudio(props: StudioProps) {
           <div className="st-info-head">
             <span className={`chip chip-kind chip-${sel.kind}`}>{t.topicKind[sel.kind]}</span>
             {sel.part != null && <span className="chip">{t.topicPart(sel.part + 1)}</span>}
+            {/* حدّاه تحرّكا عن المقترح: يُقال ذلك، وزر يرجعهما (خطوة في «تراجع») */}
+            {clipMoved(sel) && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={resetEdges} title={t.studioEdgesResetHint}>
+                <Icon name="rotateCcw" size={14} /> {t.studioEdgesReset}
+              </button>
+            )}
           </div>
           <input
             className="input topic-title-input"
@@ -1128,6 +1273,12 @@ export function ReelsStudio(props: StudioProps) {
             aria-label={t.topicTitleLabel}
             title={t.topicTitleHint}
             onChange={(e) => props.onTitle(sel.topic, e.target.value)}
+            // Enter ينهي الكتابة ويرجع إلى الاستوديو فتعود المسافة والحروف اختصارات (كان لا بد من Esc)
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              card.current?.focus();
+            }}
           />
           {/* في تبويب النص تُخفى الأرقام فيبقى للأسطر مكان */}
           {!textTab && (
@@ -1317,6 +1468,18 @@ export function ReelsStudio(props: StudioProps) {
               />{" "}
               {t.studioPauseKeep}
             </label>
+            {/* ما سيُحذف وحده، ولو كان التشغيل «بدون صمت»: هل فيه نفَس أو أول كلمة؟ */}
+            {pause.cut && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={!src}
+                onClick={() => pause.cut && seek(pause.cut[0], true, pause.cut[1], true)}
+                title={t.studioPauseHearHint}
+              >
+                <Icon name="play" size={14} /> {t.studioPauseHear}
+              </button>
+            )}
             {pause.kind !== "auto" && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => resetPause(selPause)} title={t.studioPauseAutoHint}>
                 {t.studioPauseAuto}
@@ -1455,6 +1618,7 @@ export function ReelsStudio(props: StudioProps) {
                 />
               </div>
             )}
+            {snapAt != null && <div className="st-head st-snap" style={{ left: snapAt * pps }} aria-hidden="true" />}
             <div className="st-head" style={{ left: now * pps }} aria-hidden="true" />
           </div>
         </div>
@@ -1468,6 +1632,10 @@ export function ReelsStudio(props: StudioProps) {
 
   return createPortal(
     <div className="studio" ref={card} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t.studioTitle}>
+      {/* الحد بعد سحبه بالفأرة أو وضعه بـ I وO يُعلَن لقارئ الشاشة (الأسهم على المقبض يقرؤها هو) */}
+      <span className="sr-only" role="status" aria-live="polite">
+        {said}
+      </span>
       <header className="st-top">
         <Icon name="film" size={18} />
         <h2 dir="auto" title={props.title || undefined}>
@@ -1558,6 +1726,12 @@ export function ReelsStudio(props: StudioProps) {
           <span className="st-time ltr-num">
             {formatTimecode(now)} <span className="faint">/ {formatTimecode(dur)}</span>
           </span>
+          {/* الموضع داخل الريل نفسه (بعد حذف الصمت إن اختير)، كما سيظهر في الملف المصدَّر */}
+          {outNow != null && (
+            <span className="st-time faint" title={t.studioInClipHint}>
+              {t.studioInClip} <span className="ltr-num">{`⁦${formatTimecode(outNow)} / ${formatTimecode(outLen)}⁩`}</span>
+            </span>
+          )}
           <label className="st-check" title={t.studioTightHint}>
             <input type="checkbox" checked={o.tight} onChange={(e) => setO({ ...o, tight: e.target.checked })} /> {t.exportTight}
           </label>
@@ -1601,6 +1775,12 @@ export function ReelsStudio(props: StudioProps) {
           </label>
         </div>
         <div className="st-actions">
+          {/* طول ما سيُصدَّر من المختار كله (بعد حذف الصمت إن اختير)، قبل الضغط على «صدّر» */}
+          {exportLen > 0 && (
+            <span className="faint" title={t.studioExportLenHint}>
+              {t.studioExportLen} <span className="ltr-num">{formatDuration(exportLen)}</span>
+            </span>
+          )}
           {props.onTimeline && !isMobile && (
             <button
               type="button"
