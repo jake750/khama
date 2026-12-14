@@ -7,6 +7,31 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.70",
+    en: [
+      "Reels with the music removed keep their last frame, and TS clips with the music removed no longer start their picture late.",
+      "WMV files and trimmed WebM clips now export instead of failing at the last step, and a free-space check runs before a package export.",
+      "Subtitle lines no longer appear a second before their first word is said, and whisper's repeated lines in noisy parts are dropped.",
+      "Topic titles drop more set phrases and dialect filler, and show word pairs such as «أبو بكر» together.",
+      "Silence detection hears long recordings with little speech, and filters out low hum before measuring. A silence level you set by hand earlier may need a small adjustment, as stereo files now read about 3 dB louder.",
+      "Moving a clip's edges re-judges whether it fits a Reel, everywhere: the list, the studio and the package.",
+      "In the studio: listen to the part of a pause that will be removed, step frame by frame with , and ., Home and End jump to the clip's edges, and edges snap to word boundaries.",
+      "Exports for editing split EDL files over 999 events and handle network paths and timecodes past midnight.",
+      "More screen-reader and keyboard fixes in the Reels tab and the studio.",
+    ],
+    ar: [
+      "الريلز التي أُزيلت موسيقاها تحتفظ بآخر إطار، ومقاطع TS التي أُزيلت موسيقاها لم تعد تبدأ صورتها متأخرة.",
+      "ملفات WMV ومقاطع WebM المقصوصة تُصدَّر الآن بدل أن تفشل في آخر خطوة، ويُفحص المكان الفارغ قبل تصدير الباقة.",
+      "أسطر الترجمة لم تعد تظهر قبل نطق أول كلماتها بثانية، والأسطر التي يكررها whisper في المقاطع المزعجة تُحذف.",
+      "عناوين المواضيع تحذف عبارات ثابتة وحشوًا عاميًا أكثر، وتعرض الكلمتين المتلازمتين مثل «أبو بكر» معًا.",
+      "كشف الصمت يجد الوقفات في التسجيلات الطويلة قليلة الكلام، ويحذف الطنين المنخفض قبل القياس. مستوى الصمت الذي ضبطته يدويًا قد يحتاج تعديلًا بسيطًا، لأن الملفات الستيريو صارت تُقرأ أعلى بنحو 3 dB.",
+      "تحريك حدود المقطع يعيد الحكم على صلاحيته للريل في كل مكان: القائمة والاستوديو والباقة.",
+      "في الاستوديو: اسمع الجزء الذي سيُحذف من الوقفة، وتنقّل إطارًا إطارًا بـ , و.، وHome وEnd إلى حدّي المقطع، والحدود تلتصق بحدود الكلمات.",
+      "التصدير للمونتاج يقسم ملفات EDL التي تتجاوز 999 حدثًا، ويقبل مسارات الشبكة والتايم كود بعد منتصف الليل.",
+      "إصلاحات أخرى لقارئ الشاشة ولوحة المفاتيح في تبويب الريلز والاستوديو.",
+    ],
+  },
+  {
     version: "0.3.69",
     en: [
       "Reels clips and trims start on a real frame of the video, so sound, picture and subtitles stay together, and clips with the music removed line up with the picture.",
