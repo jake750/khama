@@ -456,6 +456,15 @@ export interface TopicPlan {
   reason?: "short" | "long";
 }
 
+/** للمقارنة بالكلمات: بلا تشكيل ولا تطويل ولا ألف خنجرية، والهمزة على الألف ألفًا، والألف المقصورة ياءً */
+const normWord = (w: string) =>
+  w
+    .normalize("NFC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .toLowerCase();
+
 // كلمات لا يبدأ بها كلام يقف وحده (يعود على ما قبله)
 const CONNECTIVES = new Set(
   [
@@ -465,9 +474,7 @@ const CONNECTIVES = new Set(
     "لكنه",
     "بل",
     "لأن",
-    "لان",
     "لأنه",
-    "لانه",
     "فلذلك",
     "ولذلك",
     "لذلك",
@@ -477,8 +484,6 @@ const CONNECTIVES = new Set(
     "فهذه",
     "وكذلك",
     "أيضا",
-    "أيضًا",
-    "ايضا",
     "يعني",
     "and",
     "but",
@@ -487,32 +492,71 @@ const CONNECTIVES = new Set(
     "then",
     "which",
     "also",
-  ].map((w) => w.normalize("NFC")),
+  ].map(normWord),
 );
 
-function firstWord(text: string): string {
-  return (text.trim().split(/\s+/)[0] ?? "")
-    .replace(/[ً-ْـ]/g, "")
-    .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")
-    .toLowerCase();
+/**
+ * يبدأ الكلام بكلمة وصل؟ بعد التطبيع (RV-72): «أيضاً» و«لِأَنَّ» و«لٰكن» كما تكتبها الترجمات، وبواو أو فاء ملتصقة
+ * («وأيضا»، «فلأن»، «فيعني»): كانت لا تُعرف إلا بالرسم الذي في القائمة حرفًا بحرف
+ */
+export function startsWithConnective(text: string): boolean {
+  const w = normWord((text.trim().split(/\s+/)[0] ?? "").replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""));
+  return CONNECTIVES.has(w) || (/^[وف]\p{Script=Arabic}{2}/u.test(w) && CONNECTIVES.has(w.slice(1)));
 }
 
 /** ثمن كل جزء إضافي: أكبر من أي فرق في قوة الحدود، فيفوز التقسيم الأقل أجزاءً دائمًا */
 const PART_COST = 100;
 
+/**
+ * ما يُبنى مرة لكل نص وكل قائمة وقفات وكل قائمة حذف، لا لكل موضوع (RV-74): planTopic لكل موضوع كان يرتب الحذف
+ * ويمر على الجمل كلها لكل وقفة ولكل حد، فتصنيف محاضرة ساعة (30 موضوعًا) كان ~22 ms، ويُعاد مع كل تعديل يُحفظ على
+ * المهمة (وقفة في الاستوديو، سحب حد، مدة ريل). المفتاح المصفوفة نفسها: قائمة جديدة = حساب جديد
+ */
+const indexCache = new WeakMap<object, unknown>();
+function cachedBy<T>(key: object, make: () => T): T {
+  if (!indexCache.has(key)) indexCache.set(key, make());
+  return indexCache.get(key) as T;
+}
+const cueIndex = (cues: Cue[]) =>
+  cachedBy(cues, () => {
+    const byStart = [...cues].sort((a, b) => a.start - b.start);
+    return {
+      byStart,
+      starts: byStart.map((c) => c.start),
+      /** نهايات الجمل التامة، مرتبة */
+      sentenceEnds: cues
+        .filter((c) => SENTENCE_END.test(c.text.trim()))
+        .map((c) => c.end)
+        .sort((a, b) => a - b),
+    };
+  });
+const sortedSilences = (silences: Range[]) =>
+  cachedBy(silences, () => {
+    const list = [...silences].sort((a, b) => a[0] - b[0]);
+    return { list, starts: list.map((x) => x[0]) };
+  });
+const keptOf = (cuts: Range[]) => cachedBy(cuts, () => keptLengthOf(cuts));
+
 /** حدود ممكنة داخل موضوع: الوقفات (منتصفها) ونهايات الجمل، مع قوتها */
 export function splitPoints(start: number, end: number, cues: Cue[], silences: Range[]): { t: number; strength: number }[] {
   const pts: { t: number; strength: number }[] = [];
-  const endsSentence = (t: number) => cues.some((c) => Math.abs(c.end - t) < 0.6 && SENTENCE_END.test(c.text.trim()));
-  for (const [s, e] of silences) {
+  const { sentenceEnds } = cueIndex(cues);
+  // نهاية جملة على بعد أقل من 0.6 ث
+  const endsSentence = (t: number) => {
+    const i = firstIndex(sentenceEnds, (x) => x > t - 0.6);
+    return i < sentenceEnds.length && sentenceEnds[i] < t + 0.6;
+  };
+  const { list: sil, starts } = sortedSilences(silences);
+  for (let i = firstIndex(starts, (x) => x > start + 1); i < sil.length && sil[i][0] < end - 1; i++) {
+    const [s, e] = sil[i];
     const len = e - s;
-    if (len < 0.3 || s <= start + 1 || e >= end - 1) continue;
+    if (len < 0.3 || e >= end - 1) continue;
     pts.push({ t: (s + e) / 2, strength: Math.min(len, 2) + (endsSentence(s) ? 1 : 0) });
   }
-  for (const c of cues) {
-    if (c.end <= start + 1 || c.end >= end - 1 || !SENTENCE_END.test(c.text.trim())) continue;
-    if (pts.some((p) => Math.abs(p.t - c.end) < 0.8)) continue;
-    pts.push({ t: c.end, strength: 0.6 });
+  for (let i = firstIndex(sentenceEnds, (x) => x > start + 1); i < sentenceEnds.length && sentenceEnds[i] < end - 1; i++) {
+    const t = sentenceEnds[i];
+    if (pts.some((p) => Math.abs(p.t - t) < 0.8)) continue;
+    pts.push({ t, strength: 0.6 });
   }
   return pts.sort((a, b) => a.t - b.t);
 }
@@ -522,15 +566,16 @@ export function splitPoints(start: number, end: number, cues: Cue[], silences: R
  * وأمكن تقسيمه عند وقفات أو نهايات جمل إلى أجزاء كلها في المدى ولا يبدأ أحدها بكلمة وصل، وإلا «لا يصلح».
  */
 export function planTopic(start: number, end: number, cues: Cue[], silences: Range[], cuts: Range[], reel: [number, number]): TopicPlan {
-  const kept = keptLengthOf(cuts);
+  const kept = keptOf(cuts);
   const len = kept(start, end);
   if (len < reel[0]) return { kind: "no", parts: [], reason: "short" };
   if (len <= reel[1]) return { kind: "reel", parts: [] };
   const pts = [{ t: start, strength: 0 }, ...splitPoints(start, end, cues, silences), { t: end, strength: 0 }];
+  const { byStart, starts } = cueIndex(cues);
   // يبدأ الجزء بعد الحد بكلمة وصل؟ (مرة لكل نقطة، لا لكل زوج)
   const dangles = pts.map(({ t }) => {
-    const c = cues.find((q) => q.start >= t - 0.3);
-    return !!c && CONNECTIVES.has(firstWord(c.text));
+    const c = byStart[firstIndex(starts, (x) => x >= t - 0.3)];
+    return !!c && startsWithConnective(c.text);
   });
   // أفضل تقسيم: أقل عدد من الأجزاء أولًا (موضوع يصلح بعد تقسيمه لا يُفتَّت)، ثم أقوى الحدود،
   // وعقوبة على كل جزء يبدأ بكلمة وصل

@@ -86,16 +86,41 @@ How each item was checked:
 | RV-53 | Accessibility | The four nudge buttons per row read «Start half a second earlier» with no clip name | The label carries the clip name | preview | B2 |
 | RV-54 | Project panel | A finished or failed project stayed above the tab until the next analysis | «Hide» button (the job itself stays in the list) | preview | B2 |
 
+## Second round (2026-12-14)
+
+| ID | Area | Problem | Fix | Checked | Commit |
+|---|---|---|---|---|---|
+| RV-55 | Topics list | A topic's kind was judged once from the suggested edges: a topic cut to 40 s stayed «Doesn't fit», one stretched to 2 min stayed «Fits a Reel» and went into the package | `judgeClips` in `topics.ts`: the kind from the edges now, in the list, the markers, the studio and the package (asked for by the studio log) | unit, preview | C1 |
+| RV-56 | Package | A part stretched past the longest Reel still went into the package and «Select what fits» | Parts checked by their own edges now | unit, preview | C1 |
+| RV-57 | Project panel | «n clips fit» counted the suggested edges while the package under it counted the moved ones | Counted from the job's saved edits with `judgeClips` | preview | C1 |
+| RV-58 | Topics list | After moving a clip's edges, its summary, marker note and copied row kept the old range's first words; «Read the full text» dropped the sentence the clip now starts in the middle of | `rangeText` (a sentence that starts in the range or has its middle in it) and `summaryOf` | unit, preview | C1 |
+| RV-59 | Copy list | The parts of «Fits after a split» topics, the clips that get exported, were missing from the copied list | A row for each part under its topic | preview | C1 |
+| RV-60 | Edits | After «Apply … to this video» split a topic again, the old part 2's edge shift and tick were applied to the new part 2 (another range) | The parts are saved with the edits; edits of parts that changed are dropped (`pruneParts`), on load and while the card is open | unit, preview | C1 |
+| RV-61 | Topics list | The only way back to the suggested edges was the arrows, half a second a click | ↺ button once an edge moved, named with the clip | preview | C1 |
+| RV-62 | Title | A cleared title came back only by typing it again | Esc restores the suggested title (said in the tooltip) | preview | C1 |
+| RV-63 | Full text | A failed «Copy the text» was silent, so the old clipboard got pasted | «Couldn't copy» note for a few seconds | preview | C1 |
+| RV-64 | Accessibility | The split hint was only a tooltip | Also screen-reader text in the kind chip | preview (DOM) | C1 |
+| RV-65 | Select | «Select what fits» looked the same once everything that fits was ticked | Reads «Everything that fits is ticked», with `aria-pressed` | preview | C1 |
+| RV-66 | File chip | Esc cleared a link but not a chosen file | Esc on the chip removes the file and focuses the field | preview | C1 |
+| RV-67 | Start error | A failed start showed only the message | The preview error's fix button: try again, update yt-dlp then start, browser cookies then start | preview (network → Try again starts) | C1 |
+| RV-68 | Project panel | One line «Finding the topics» for every stage, including the speech-model and audio downloads | The stage running: speech model, audio, music removal, then finding topics | preview | C1 |
+| RV-69 | Start | A link or file pasted during «Starting…» was wiped when the start finished | Only the source that started is cleared | preview | C1 |
+| RV-70 | Link field | `file://localhost/C:/…` became the network path `\\localhost\C:\…` | localhost is the local file | unit | C1 |
+| RV-71 | SRT | Clip SRTs from the topics list had no RLM marks: an Arabic line starting with a Latin word or a number, or ending with a full stop, flipped in players (`srt.rs` already marks them) | `rtlLine`, the `srt.rs` rule | unit | C1 |
+| RV-72 | Split points | Connectives were known only in the list's exact spelling: «أيضاً», «لِأَنَّ», «لٰكن» and words with و/ف attached («وأيضا», «فلأن») were missed | `startsWithConnective`: no tashkeel or dagger alef, hamza forms, alef maqsura, one و/ف prefix | unit; real files (whisper small + `khama-bench topics`): 2 «قرة أعين» wavs and clip1, 9 plans at 10–20, 15–30 and 15–45 s: no plan changed, no new word flagged at any cue start | C2 |
+| RV-73 | Drop | A .txt of links dropped on the Reels tab jumped to Download with the links there | On the Reels tab the first link goes to its field, with a toast if there were more | preview (mock drop) | C2 |
+| RV-74 | Performance | `planTopic` sorted the cuts again and scanned every cue for each pause and boundary: 13–21 ms for a one-hour lecture (30 topics), on every edit saved to the job | Cue, pause and cut indexes built once per array, binary search | bench: 13–21 → 4.6–5.7 ms, same plans as before on 240 cases | C2 |
+
+Commits: C1 = `e188d80`, C2 = the commit that adds this table.
+
 ## Next
 
-Stopped at 54 items at the user's request (target was about 67 for this checkpoint, 200 overall). Not done yet:
+Stopped at 74 items (20 in the second round, as asked). Not done yet:
 
-- A fix button under the start error too (when «Find topics» fails to start), like the preview error now has.
-- Project panel: say which stage is running (reading captions, transcribing, finding topics) instead of one line.
-- `planTopic` split points: connectives with و/ف prefixes and hamza variants. Needs a run on real recordings (`مقاطع قرة أعين` wavs) with khama-bench, not unit tests alone.
-- «Copy list»: guard cells that start with `=`, `+`, `-` or `@` (a subtitle dialogue dash turns into a formula error in a spreadsheet). Needs a paste check in Excel and Google Sheets first.
-- The split hint (`topicSplitHint`) is only a tooltip: give it to screen readers as well.
-- «Select what fits» shows no state when everything that fits is already ticked.
-- `reelsPackNone` still says «analyze again»; on the Reels tab it should point at «Apply … to this video» (RV-47).
-- Keyboard: Escape on the file chip clears it.
-- No real-file run in this batch: every RV item is UI or list logic. The full Reels flow (find topics → studio → package) on the real wav recordings is still to be run before calling the section done.
+- `reelsPackNone` still says «analyze again»; on the Reels tab it should point at «Apply … to this video» (RV-47). The topics list is drawn by `JobCard`, which would have to say whether the job is the tab's project.
+- «Copy list» in a spreadsheet: cells starting with `=`, `+`, `-` or `@` become formulas, and times such as `0:51` are read as 51 minutes while `1:29.8` is read as minutes and seconds. Both need a paste check in Excel and Google Sheets before choosing a fix.
+- Studio (`studio.ts`, not this log's file): `studioClips` marks every part «reel» even after it is stretched past the longest Reel; `judgeClips(...).fitting` has the answer.
+- The job card's summary line («n clips fit») still counts the suggested edges (`JobCard`).
+- Project panel: the «analyzing» stage covers reading captions, extracting audio and transcribing; telling them apart needs a stage field from `topics.rs` (TA).
+- RV-72 on more speech: 4 of the 6 «قرة أعين» wavs were not transcribed (whisper took ~30 min a file while other sessions were building), and whisper writes no punctuation, so sentence ends were not part of that run.
+- The full Reels flow (find topics → studio → package) on the real recordings is still to be run.

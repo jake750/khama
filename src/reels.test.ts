@@ -5,6 +5,7 @@ import {
   editedCuts,
   localMediaPath,
   rtlLine,
+  startsWithConnective,
   singleVideoUrl,
   silenceKey,
   exportCues,
@@ -450,5 +451,13 @@ describe("Reels tab input (RV)", () => {
   it("reads file://localhost/ as a local path (RV-70)", () => {
     expect(localMediaPath("file://localhost/C:/Videos/a.mp4", ["mp4"])).toBe("C:\\Videos\\a.mp4");
     expect(localMediaPath("file://server/share/a.mp4", ["mp4"])).toBe("\\\\server\\share\\a.mp4");
+  });
+
+  it("knows a connective under any spelling or with و/ف stuck to it (RV-72)", () => {
+    for (const t of ["أيضاً نقول", "وأيضا", "فلأن الله", "لِأَنَّ", "لٰكن الأمر", "ثمّ قال", "«ولكن»", "فيعني", "But then"])
+      expect(startsWithConnective(t), t).toBe(true);
+    // كلمات تبدأ بالحروف نفسها وليست وصلًا
+    for (const t of ["ثمرة الصبر", "هذا في وصية", "وصى الآباء", "فهم الدرس", "وبناتهم", "و"])
+      expect(startsWithConnective(t), t).toBe(false);
   });
 });

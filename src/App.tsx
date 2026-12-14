@@ -965,6 +965,12 @@ export default function App() {
               const links = extractUrls(all.join(" "));
               // ملف نصي بلا روابط: نقول ذلك بدل إفلات بلا أثر (R2-87)
               if (!links.length) return toast(tRef.current.noLinksInFile);
+              // على قسم الريلز: أول رابط إلى حقله (RV-73). كان ينقل إلى التنزيل ويضع الروابط هناك
+              if (tabNowRef.current === "reels") {
+                setReelsInject({ source: links[0], n: Date.now() });
+                if (links.length > 1) toast(tRef.current.reelsFirstLink);
+                return;
+              }
               setInject({ url: links.join(" "), n: Date.now() });
               setTab("download");
             })
