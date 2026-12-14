@@ -432,7 +432,12 @@ fn check_space(p: &Preset, o: &ConvertOptions, infos: &[MediaInfo], out: &Path, 
     let share = (span / total).clamp(0.0, 1.0) * bytes as f64;
     let factor = if is_edit_preset(p.id) { 1.0 } else { 0.25 };
     const SLACK: f64 = 32e6;
-    let need_out = share * factor + SLACK;
+    let need_out = match p.kind {
+        // سلسلة PNG لا علاقة لحجمها بحجم المصدر: 4 ث من clip1 (1080p، 31 MB لـ 48 ث) = 189 MB
+        // (1.9 MB للإطار، 0.91 بايت للبكسل)، والتقدير القديم 0.65 MB
+        PKind::Sequence => sequence_bytes(o, infos, span),
+        _ => share * factor,
+    } + SLACK;
     // الصوت وحده بعد النموذج: ستيريو 44.1kHz بـ 16 بت
     let need_work = if voice { span.max(0.0) * 176_400.0 + SLACK } else { 0.0 };
     let short = |dir: &Path, need: f64| match crate::download::disk_free(dir) {
@@ -455,6 +460,27 @@ fn check_space(p: &Preset, o: &ConvertOptions, infos: &[MediaInfo], out: &Path, 
         Some(d) => Err(AppError::with_detail("diskFull", d)),
         None => Ok(()),
     }
+}
+
+/// أقل حجم متوقَّع لسلسلة صور: الإطارات (المدة على السرعة × معدل الإطارات) × البكسلات بعد المقاس والاقتصاص
+/// × 0.45 بايت للبكسل، نصف المقيس على تصوير حقيقي (0.91): الشاشات والخلفيات المسطحة تنضغط أكثر،
+/// والخطأ «القرص ممتلئ» يظهر فقط حين لا يتسع الناتج يقينًا
+pub(super) fn sequence_bytes(o: &ConvertOptions, infos: &[MediaInfo], span: f64) -> f64 {
+    const BYTES_PER_PIXEL: f64 = 0.45;
+    let Some(v) = infos.first().and_then(|i| i.video.as_ref()) else {
+        return 0.0;
+    };
+    let fps = o
+        .fps
+        .as_deref()
+        .and_then(|f| f.parse::<f64>().ok())
+        .or(v.fps)
+        .filter(|f| f.is_finite() && *f > 0.0)
+        .unwrap_or(25.0)
+        .min(120.0);
+    let frames = span.max(0.0) / speed_of(o).unwrap_or(1.0) * fps;
+    let (w, h) = output_dims(v.width, v.height, o, None);
+    frames * w as f64 * h as f64 * BYTES_PER_PIXEL
 }
 
 /// مجلد مخفي للملفات غير المكتملة داخل مجلد الحفظ (T-52). كان الملف المؤقت يُكتب في مجلد
@@ -1011,6 +1037,58 @@ mod run_tests {
         let s = short_stem(&long, tail);
         assert!(s.len() + tail.len() + " (999)".len() <= 255, "{}", s.len());
         assert!(long.starts_with(&s) && !s.ends_with(' '));
+    }
+
+    /// EX-39: سلسلة PNG تُقدَّر من الإطارات والمقاس، لا من حجم المصدر
+    #[test]
+    fn png_sequence_estimate_follows_frames_and_size() {
+        let mut info = MediaInfo {
+            path: "a.mp4".into(),
+            name: "a.mp4".into(),
+            size: 1,
+            duration: Some(48.0),
+            container: "mov,mp4".into(),
+            bitrate: None,
+            video: Some(VideoInfo {
+                codec: "h264".into(),
+                profile: None,
+                width: 1920,
+                height: 1080,
+                fps: Some(25.0),
+                vfr: false,
+                pix_fmt: "yuv420p".into(),
+                bit_depth: 8,
+                hdr: false,
+                interlaced: false,
+                start: 0.0,
+            }),
+            audio: vec![],
+            subtitles: 0,
+            thumbnail: None,
+            issues: vec![],
+        };
+        let o = ConvertOptions::default();
+        // 4 ث من clip1 = 100 إطار، 189 MB مقيسة: التقدير دونها (لا خطأ إلا يقينًا) وأكثر من نصفها بقليل
+        let est = sequence_bytes(&o, std::slice::from_ref(&info), 4.0);
+        assert!(est < 189e6 && est > 85e6, "{est}");
+        // 720p ربع… أقل من نصف البكسلات، و«2x» نصف الإطارات، و30 إطارًا بدل 25
+        let small = ConvertOptions {
+            size: Some(720),
+            ..Default::default()
+        };
+        assert!((sequence_bytes(&small, std::slice::from_ref(&info), 4.0) / est - 1280.0 * 720.0 / (1920.0 * 1080.0)).abs() < 1e-6);
+        let fast = ConvertOptions {
+            speed: Some(2.0),
+            ..Default::default()
+        };
+        assert!((sequence_bytes(&fast, std::slice::from_ref(&info), 4.0) / est - 0.5).abs() < 1e-6);
+        let thirty = ConvertOptions {
+            fps: Some("30".into()),
+            ..Default::default()
+        };
+        assert!((sequence_bytes(&thirty, std::slice::from_ref(&info), 4.0) / est - 1.2).abs() < 1e-6);
+        info.video = None;
+        assert_eq!(sequence_bytes(&o, &[info], 4.0), 0.0);
     }
 
     #[test]

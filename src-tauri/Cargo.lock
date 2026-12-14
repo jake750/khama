@@ -2321,6 +2321,7 @@ dependencies = [
  "chardetng",
  "encoding_rs",
  "libc",
+ "libloading 0.9.1",
  "log",
  "ort",
  "rustfft",

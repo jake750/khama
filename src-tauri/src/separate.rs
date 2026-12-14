@@ -170,8 +170,71 @@ const RUNTIME: Option<Asset> = None;
 
 /// تنزيل واحد في كل مرة (لو بدأ المستخدم عمليتين معًا)
 static SETUP: AsyncMutex<()> = AsyncMutex::const_new(());
-/// ONNX Runtime يُحمَّل مرة واحدة في عمر التطبيق
-static ORT_READY: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+/// حالة ONNX Runtime في الجلسة. كان OnceLock يحفظ أي فشل للجلسة كلها، فبعد حذف العلامة (EX-35) وتنزيل
+/// المكتبة من جديد تبقى «تعذّر تحميل» حتى يُعاد تشغيل التطبيق
+enum Ort {
+    NotLoaded,
+    Ready,
+    /// ort::init_from فشل بعد أن نجح فحصنا: حالة ort العامة (OnceLock) نَفِدت ولا يصلحها إلا إعادة التشغيل
+    Broken(String),
+}
+
+static ORT: std::sync::Mutex<Ort> = std::sync::Mutex::new(Ort::NotLoaded);
+
+/// فحوص ort نفسها (تحميل المكتبة، OrtGetApiBase، الإصدار) قبل أن يلمس حالته: في rc.13 يُعلَّم OnceLock
+/// المكتبة «جاهزًا» حتى حين يفشل التحميل، فتعيد المحاولة الثانية Ok على مكتبة غير محمّلة (مقيس).
+/// المكتبة تُغلق بعد الفحص، فيُستبدل ملفها بتنزيل جديد
+fn check_ort_lib(lib: &Path) -> Result<(), String> {
+    // SAFETY: مكتبة ONNX Runtime نفسها التي سيحمّلها ort، ولا تشغّل شيئًا عند التحميل غير ما يشغّله ort
+    let l = unsafe { libloading::Library::new(lib) }.map_err(|e| format!("failed to load from `{}`: {e}", lib.display()))?;
+    // SAFETY: التوقيع من ort_sys (OrtGetApiBase)، والنص الذي يعيده GetVersionString ثابت لا يُحرَّر
+    let version = unsafe {
+        let get: libloading::Symbol<unsafe extern "C" fn() -> *const ort::sys::OrtApiBase> = l
+            .get(b"OrtGetApiBase")
+            .map_err(|_| format!("`{}` has no OrtGetApiBase", lib.display()))?;
+        let base = get();
+        if base.is_null() {
+            return Err(format!("`{}`: OrtGetApiBase returned null", lib.display()));
+        }
+        std::ffi::CStr::from_ptr(((*base).GetVersionString)())
+            .to_string_lossy()
+            .into_owned()
+    };
+    let minor = version.split('.').nth(1).and_then(|m| m.parse::<u32>().ok()).unwrap_or(0);
+    if minor < ort::MINOR_VERSION {
+        return Err(format!(
+            "ONNX Runtime {version} at `{}` is older than 1.{}",
+            lib.display(),
+            ort::MINOR_VERSION
+        ));
+    }
+    Ok(())
+}
+
+fn load_ort(lib: &Path) -> Result<(), String> {
+    let mut st = ORT.lock().unwrap_or_else(|e| e.into_inner());
+    match &*st {
+        Ort::Ready => Ok(()),
+        Ort::Broken(e) => Err(e.clone()),
+        Ort::NotLoaded => {
+            // فشل الفحص لا يُحفظ: المكتبة المنزَّلة من جديد تُحمَّل في المرة التالية بلا إعادة تشغيل
+            check_ort_lib(lib)?;
+            // rc.13: commit يعيد false فقط إن سبقته إعدادات أخرى (لا يحدث هنا)
+            match ort::init_from(lib) {
+                Ok(b) => {
+                    b.with_name("khama").commit();
+                    *st = Ort::Ready;
+                    Ok(())
+                }
+                Err(e) => {
+                    let e = e.to_string();
+                    *st = Ort::Broken(e.clone());
+                    Err(e)
+                }
+            }
+        }
+    }
+}
 
 pub(crate) fn ai_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(app
@@ -782,15 +845,7 @@ pub fn separate_stems(
     progress: &AtomicU64,
     cancel: &AtomicBool,
 ) -> Result<bool, AppError> {
-    let ort_ok = ORT_READY.get_or_init(|| {
-        // rc.13: تحميل المكتبة يفشل هنا، وcommit يعيد false فقط إن سبقته إعدادات أخرى (لا يحدث هنا)
-        ort::init_from(lib)
-            .map(|b| {
-                b.with_name("khama").commit();
-            })
-            .map_err(|e| e.to_string())
-    });
-    if let Err(e) = ort_ok {
+    if let Err(e) = load_ort(lib) {
         // مكتبة تالفة على القرص (علامة «.ok» تقول إنها سليمة) كانت تفشل هكذا في كل مرة بلا علاج: بلا العلامة
         // يعيد ensure_assets تنزيلها في التشغيل التالي، وتسأل الواجهة قبله (ai_ready)
         if let Some(name) = lib.file_name() {
@@ -798,7 +853,7 @@ pub fn separate_stems(
             marker.push(".ok");
             let _ = std::fs::remove_file(lib.with_file_name(marker));
         }
-        return Err(AppError::with_detail("aiLoad", e.clone()));
+        return Err(AppError::with_detail("aiLoad", e));
     }
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let load_err = |e: &dyn std::fmt::Display| AppError::with_detail("aiLoad", e.to_string());
@@ -1085,6 +1140,7 @@ fn drain_stderr(c: &mut std::process::Child) -> Option<std::thread::JoinHandle<S
 /// أمر ffmpeg للناتج النهائي بعد الفصل. `wav` ناتج النموذج، وفي «الاثنان» موسيقاه في music_companion(wav).
 /// - امتداد صوتي: صوت فقط بتلك الصيغة (و«الاثنان»: ملفان من أمر واحد، الموسيقى في music_companion(output))
 /// - وإلا: الفيديو الأصلي + الصوت الجديد (و«الاثنان»: مساران، الحوار أولًا ثم الموسيقى)
+#[cfg(test)]
 pub(crate) fn final_args(
     input: &Path,
     wav: &Path,
@@ -1092,6 +1148,44 @@ pub(crate) fn final_args(
     start: Option<f64>,
     end: Option<f64>,
     keep: Keep,
+) -> Vec<std::ffi::OsString> {
+    final_args_with(input, wav, output, start, end, keep, None, None)
+}
+
+/// هل يُعاد ترميز الصورة في الخطوة الأخيرة؟ القص الدقيق يحتاجه حتى تتطابق مع الصوت المقصوص، والنسخ
+/// في حاوية المصدر نفسها فقط: AVI/WMV/FLV يخرج MP4 (run_stems)، وMP4 لا يحمل wmv2 ولا VP6 ولا MJPEG
+/// من الكاميرات القديمة، فكان النسخ يفشل بعد الفصل كله
+pub(crate) fn reencodes_video(input: &Path, output: &Path, start: Option<f64>, end: Option<f64>) -> bool {
+    if audio_ext(output) {
+        return false;
+    }
+    let ext = |p: &Path| p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    start.is_some() || end.is_some() || ext(input) != ext(output)
+}
+
+/// معدل عيّنات الصوت وحده: معدل المصدر (النموذج يعمل بـ 44.1kHz، فكان مصدر 48kHz يخرج 44.1kHz
+/// ويُعاد تحويله في برنامج المونتاج). فوق 48kHz: 48 أو 44.1 من عائلته، فلا يُرفع صوت النموذج بلا فائدة
+/// ولا يُطلب من MP3/AAC معدل لا يقبلانه
+pub(crate) fn audio_out_rate(src: u32) -> Option<u32> {
+    match src {
+        0 => None,
+        r if r > 48_000 => Some(if r % 48_000 == 0 { 48_000 } else { 44_100 }),
+        r => Some(r.max(8_000)),
+    }
+}
+
+/// final_args بمشفّر صورة (`venc`: وسائط ‎-c:v‎ كاملة، كرت الشاشة مثلًا؛ None = libx264 بالمعالج) ومعدل
+/// عيّنات للصوت وحده (`rate`: معدل المصدر، audio_out_rate)
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn final_args_with(
+    input: &Path,
+    wav: &Path,
+    output: &Path,
+    start: Option<f64>,
+    end: Option<f64>,
+    keep: Keep,
+    venc: Option<&[String]>,
+    rate: Option<u32>,
 ) -> Vec<std::ffi::OsString> {
     let mut a: Vec<std::ffi::OsString> = Vec::new();
     let mut push = |v: &[&str]| a.extend(v.iter().map(std::ffi::OsString::from));
@@ -1107,6 +1201,14 @@ pub(crate) fn final_args(
             "opus" | "ogg" => &["-c:a", "libopus", "-b:a", "192k"],
             _ => &["-c:a", "pcm_s16le"],
         };
+        // Opus يكتب 48kHz دائمًا (يُعيد التشكيل وحده)
+        let rate = rate
+            .filter(|r| *r != SR && !matches!(ext.as_str(), "opus" | "ogg"))
+            .map(|r| r.to_string());
+        let mut codec: Vec<&str> = codec.to_vec();
+        if let Some(r) = &rate {
+            codec.extend(["-ar", r]);
+        }
         push(&["-i"]);
         a.push(wav.into());
         if both {
@@ -1123,13 +1225,7 @@ pub(crate) fn final_args(
         }
         return a;
     }
-    let trimmed = start.is_some() || end.is_some();
-    // نسخ الصورة بلا ترميز في حاوية المصدر نفسها فقط: AVI/WMV/FLV يخرج MP4 (run_stems)، وMP4 لا يحمل
-    // wmv2 ولا VP6 ولا MJPEG من الكاميرات القديمة، فكان النسخ يفشل بعد الفصل كله
-    let same_box = input
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case(&ext));
+    let reencode = reencodes_video(input, output, start, end);
     // TS وMPEG-PS بلا فهرس: ‎-ss‎ يقع على حزمة عادية والفك يبدأ من الإطار المفتاحي التالي، فكان مقطع TS
     // بإطار مفتاحي كل 10 ث يبدأ متأخرًا حتى 0.7 ث (أول وميض ضائع، مقيس) و40ms عن الصوت. يُبحث قبله بـ 15 ث
     // (كمحوّل الفيديو، seek_lead) ويُقص الباقي بعد الفك
@@ -1166,9 +1262,11 @@ pub(crate) fn final_args(
         push(&["-metadata:s:a:0", "title=Voice", "-metadata:s:a:0", "handler_name=Voice"]);
         push(&["-metadata:s:a:1", "title=Music", "-metadata:s:a:1", "handler_name=Music"]);
     }
-    if trimmed || !same_box {
-        // القص الدقيق يحتاج إعادة ترميز الصورة حتى تتطابق مع الصوت المقصوص
-        push(&["-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p"]);
+    if reencode {
+        match venc {
+            Some(v) => push(&v.iter().map(String::as_str).collect::<Vec<_>>()),
+            None => push(&["-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p"]),
+        }
     } else {
         push(&["-c:v", "copy"]);
     }
@@ -1214,6 +1312,76 @@ pub async fn process_file(
         .or(duration)
         .map(|e| duration.map_or(e, |d| e.min(d)) - start.unwrap_or(0.0))
         .filter(|s| *s > 0.0);
+    // الصوت وحده بمعدل المصدر (48kHz يبقى 48kHz)، والصورة على كرت الشاشة كبقية تصدير الفيديو: كان
+    // libx264 بالمعالج دائمًا، فيأخذ WMV طويل (يُعاد ترميزه كله، EX-23) دقائق مع خيار «كرت الشاشة»
+    let rate = if audio_ext(output) {
+        source_rate(tools, input).await.and_then(audio_out_rate)
+    } else {
+        None
+    };
+    use crate::errors::LockExt as _;
+    let use_hw = reencodes_video(input, output, start, end) && app.state::<crate::settings::SettingsState>().0.lock_ok().convert_hw;
+    let hw = if use_hw {
+        crate::convert::hw_list(app, tools)
+            .await
+            .into_iter()
+            .find(|e| e.starts_with("h264_"))
+    } else {
+        None
+    };
+    let venc = hw.as_deref().map(|e| crate::convert::edit_video_args(e, None));
+    let args = final_args_with(input, &wav, output, start, end, keep, venc.as_deref(), rate);
+    let mut out = run_final(app, id, tools, args, span, output, cancel).await;
+    // جلسات NVENC محدودة، ودقة فوق حد العتاد، وتعريف تغيّر، وMediaCodec يُنهي بلا فيديو: نعيد بالمعالج
+    // (كالمحوّل و«جاهز للمونتاج»)، والصوت المفصول ما زال في wav فلا يُعاد الفصل
+    if let Some(enc) = hw.as_deref() {
+        let failed = match &out {
+            Ok(true) => crate::convert::video_packets(tools, output).await == 0,
+            Err(_) => !*cancel.borrow(),
+            Ok(false) => false,
+        };
+        if failed {
+            log::warn!("stems: {enc} failed, retrying on the CPU: {:?}", out.as_ref().err());
+            let _ = std::fs::remove_file(output);
+            let args = final_args_with(input, &wav, output, start, end, keep, None, rate);
+            out = run_final(app, id, tools, args, span, output, cancel).await;
+        }
+    }
+    let _ = std::fs::remove_file(&wav);
+    let _ = std::fs::remove_file(music_companion(&wav));
+    out
+}
+
+/// معدل عيّنات أول مسار صوت في المصدر (ffprobe)
+async fn source_rate(tools: &Tools, input: &Path) -> Option<u32> {
+    let f = input.to_string_lossy();
+    let args = [
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=sample_rate",
+        "-of",
+        "csv=p=0",
+        &f,
+    ];
+    match tools::run_capture(&tools.ffprobe, &args).await {
+        Ok((true, out, _)) => out.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// يشغّل أمر الخطوة الأخيرة بنسبة ووقت باقٍ. false إن أُلغي؛ الفشل والإلغاء يحذفان نصف الملف
+async fn run_final(
+    app: &AppHandle,
+    id: u64,
+    tools: &Tools,
+    mut args: Vec<std::ffi::OsString>,
+    span: Option<f64>,
+    output: &Path,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<bool, AppError> {
     emit(
         app,
         JobUpdate {
@@ -1223,7 +1391,6 @@ pub async fn process_file(
             ..Default::default()
         },
     );
-    let mut args = final_args(input, &wav, output, start, end, keep);
     let out_at = args.len() - 1;
     args.splice(out_at..out_at, ["-progress", "pipe:1", "-nostats"].map(std::ffi::OsString::from));
     let mut cmd = tools::command(&tools.ffmpeg);
@@ -1253,24 +1420,21 @@ pub async fn process_file(
         }
     })
     .await;
-    let _ = std::fs::remove_file(&wav);
-    let _ = std::fs::remove_file(music_companion(&wav));
     match out {
-        Ok(crate::download::RunOutcome::Exited { success: true, .. }) => {}
+        Ok(crate::download::RunOutcome::Exited { success: true, .. }) => Ok(true),
         Ok(crate::download::RunOutcome::Canceled) => {
             let _ = std::fs::remove_file(output);
-            return Ok(false);
+            Ok(false)
         }
         Ok(crate::download::RunOutcome::Exited { stderr, .. }) => {
             let _ = std::fs::remove_file(output);
-            return Err(crate::errors::ffmpeg_error(&stderr, "encodeFailed", 10));
+            Err(crate::errors::ffmpeg_error(&stderr, "encodeFailed", 10))
         }
         Err(e) => {
             let _ = std::fs::remove_file(output);
-            return Err(e);
+            Err(e)
         }
     }
-    Ok(true)
 }
 
 /// يفصل الصوت في [start, end] إلى `work/stem.wav` (وموسيقاه بجانبه في «الاثنان») بتقدّم «separating».
@@ -1472,8 +1636,169 @@ mod tests {
         assert!(voice_snr > mix_snr + 6.0, "separation did not improve the voice");
     }
 
+    /// EX-36: فشل تحميل المكتبة لا يبقى للجلسة: بعد إصلاحها (تنزيل جديد) تُحمَّل بلا إعادة تشغيل.
+    /// KHAMA_AI = مجلد ai فيه onnxruntime؛ وحده (ort عام للعملية)
+    #[test]
+    #[ignore]
+    fn ort_load_failure_is_not_kept() {
+        let ai = PathBuf::from(std::env::var("KHAMA_AI").unwrap());
+        let real = ai.join(if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" });
+        let tmp = std::env::temp_dir().join("khama-ort-retry");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let lib = tmp.join(real.file_name().unwrap());
+        // مكتبة تالفة في مكانها
+        std::fs::write(&lib, b"not a library").unwrap();
+        let first = load_ort(&lib);
+        let second = load_ort(&lib);
+        println!("{first:?} / {second:?}");
+        assert!(first.is_err() && second.is_err());
+        // «التنزيل الجديد» يستبدل الملف نفسه (لم يُقفل)، والتحميل التالي ينجح
+        std::fs::copy(&real, &lib).unwrap();
+        load_ort(&lib).unwrap();
+        assert!(matches!(*ORT.lock().unwrap(), Ort::Ready));
+        assert!(ort::session::Session::builder().is_ok());
+    }
+
+    /// EX-37/EX-38 على ملفات حقيقية: KHAMA_AI (مجلد ai)، KHAMA_RATE_SRC (صوت 48kHz)، KHAMA_MARKED (فيديو بومضات
+    /// ونغمات)، KHAMA_HW (مشفّر كرت الشاشة، h264_qsv مثلًا)، KHAMA_OUT (مجلد النواتج، تُقاس تزامنًا بعده)
+    #[test]
+    #[ignore]
+    fn real_final_step_rate_and_hw() {
+        let ai = PathBuf::from(std::env::var("KHAMA_AI").unwrap());
+        let out = PathBuf::from(std::env::var("KHAMA_OUT").unwrap());
+        std::fs::create_dir_all(&out).unwrap();
+        let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/ffmpeg/bin");
+        let ffmpeg = bin.join(format!("ffmpeg{}", tools::EXE));
+        let ffprobe = bin.join(format!("ffprobe{}", tools::EXE));
+        let lib = ai.join(if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" });
+        let model = ai.join(VOICE.asset.name);
+        let (p, c) = (AtomicU64::new(0), AtomicBool::new(false));
+        let probe = |f: &Path, what: &str| -> String {
+            let o = std::process::Command::new(&ffprobe)
+                .args(["-v", "error", "-show_entries", what, "-of", "csv=p=0"])
+                .arg(f)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&o.stdout).trim().replace('\n', " ")
+        };
+        let ffrun = |a: Vec<std::ffi::OsString>| {
+            let t0 = std::time::Instant::now();
+            let o = std::process::Command::new(&ffmpeg).args(a).output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            t0.elapsed().as_secs_f64()
+        };
+        // الصوت وحده بمعدل المصدر
+        let src = PathBuf::from(std::env::var("KHAMA_RATE_SRC").unwrap());
+        let stem = out.join("rate-stem.wav");
+        assert!(separate_blocking(&ffmpeg, &lib, &VOICE, &model, &src, None, None, Keep::Voice, &stem, &p, &c).unwrap());
+        let rate = probe(&src, "stream=sample_rate").parse().ok().and_then(audio_out_rate);
+        for ext in ["wav", "m4a", "mp3", "flac"] {
+            let o = out.join(format!("rate [no music].{ext}"));
+            ffrun(final_args_with(&src, &stem, &o, None, None, Keep::Voice, None, rate));
+            println!(
+                "{ext}: src {} → {} / {} s (src {} s)",
+                probe(&src, "stream=sample_rate"),
+                probe(&o, "stream=sample_rate"),
+                probe(&o, "format=duration"),
+                probe(&src, "format=duration")
+            );
+        }
+        // الصورة على كرت الشاشة مقابل المعالج، المدى نفسه
+        let marked = PathBuf::from(std::env::var("KHAMA_MARKED").unwrap());
+        let hw = std::env::var("KHAMA_HW").unwrap();
+        let (s, e) = (Some(10.0), Some(20.0));
+        let wav = out.join("hw-stem.wav");
+        assert!(separate_blocking(&ffmpeg, &lib, &VOICE, &model, &marked, s, e, Keep::Voice, &wav, &p, &c).unwrap());
+        // النموذج يزيل نغمات التزامن: نسخة بصوت المصدر نفسه في المدى نفسه (كما يكتبه الفصل) لقياس التزامن
+        let plain = out.join("plain-stem.wav");
+        ffrun(
+            ["-v", "error", "-y", "-ss", "10", "-to", "20", "-i"]
+                .map(Into::into)
+                .into_iter()
+                .chain([marked.clone().into_os_string()])
+                .chain(["-map", "0:a:0", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le"].map(Into::into))
+                .chain([plain.clone().into_os_string()])
+                .collect(),
+        );
+        let venc = crate::convert::edit_video_args(&hw, None);
+        for (stem, tag) in [(&wav, ""), (&plain, " plain")] {
+            for (name, v) in [("hw", Some(venc.as_slice())), ("cpu", None)] {
+                let o = out.join(format!("{name}{tag} [no music].mp4"));
+                let secs = ffrun(final_args_with(&marked, stem, &o, s, e, Keep::Voice, v, None));
+                println!(
+                    "{name}{tag}: {secs:.1}s, {} | {}",
+                    probe(&o, "stream=codec_name,duration,sample_rate"),
+                    probe(&o, "format=duration")
+                );
+            }
+        }
+    }
+
     fn strs(a: &[std::ffi::OsString]) -> Vec<String> {
         a.iter().map(|x| x.to_string_lossy().into_owned()).collect()
+    }
+
+    /// EX-37: الصوت وحده بمعدل المصدر؛ EX-38: الصورة بمشفّر كرت الشاشة حين يُعاد ترميزها فقط
+    #[test]
+    fn final_step_keeps_source_rate_and_hw_encoder() {
+        assert_eq!(audio_out_rate(48_000), Some(48_000));
+        assert_eq!(audio_out_rate(22_050), Some(22_050));
+        assert_eq!(audio_out_rate(96_000), Some(48_000));
+        assert_eq!(audio_out_rate(88_200), Some(44_100));
+        assert_eq!(audio_out_rate(0), None);
+        let (i, w) = (Path::new("in.mp4"), Path::new("s.wav"));
+        let both = strs(&final_args_with(
+            i,
+            w,
+            Path::new("o.mp3"),
+            None,
+            None,
+            Keep::Both,
+            None,
+            Some(48_000),
+        ));
+        assert_eq!(both.iter().filter(|x| *x == "48000").count(), 2, "{both:?}");
+        let same = strs(&final_args_with(
+            i,
+            w,
+            Path::new("o.wav"),
+            None,
+            None,
+            Keep::Voice,
+            None,
+            Some(44_100),
+        ));
+        assert!(!same.contains(&"-ar".to_string()));
+        let opus = strs(&final_args_with(
+            i,
+            w,
+            Path::new("o.opus"),
+            None,
+            None,
+            Keep::Voice,
+            None,
+            Some(48_000),
+        ));
+        assert!(!opus.contains(&"-ar".to_string()));
+
+        let nv: Vec<String> = ["-c:v", "h264_nvenc", "-cq", "19"].map(String::from).to_vec();
+        let cut = strs(&final_args_with(
+            i,
+            w,
+            Path::new("o.mp4"),
+            Some(10.0),
+            Some(20.0),
+            Keep::Voice,
+            Some(&nv),
+            None,
+        ));
+        assert!(cut.join(" ").contains("-c:v h264_nvenc -cq 19") && !cut.contains(&"libx264".to_string()));
+        // نسخ بلا ترميز: لا مشفّر أصلًا
+        let copy = strs(&final_args_with(i, w, Path::new("o.mp4"), None, None, Keep::Voice, Some(&nv), None));
+        assert!(copy.join(" ").contains("-c:v copy") && !copy.contains(&"h264_nvenc".to_string()));
+        assert!(reencodes_video(Path::new("a.wmv"), Path::new("a.mp4"), None, None));
+        assert!(!reencodes_video(Path::new("a.MP4"), Path::new("b.mp4"), None, None));
+        assert!(!reencodes_video(i, Path::new("o.wav"), Some(1.0), None));
     }
 
     /// «الاثنان» (R3-F21): الصوت ملفان من أمر واحد، والفيديو مساران بالترتيب والاسمين

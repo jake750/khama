@@ -105,14 +105,34 @@ The user asked for exactly 100 more items across the five logs, 20 here. Commit 
 | Stems on `clip1.wmv` (untrimmed) and trimmed `clip1.webm` | Result | FFmpeg «Nothing was written» (both) | MP4 with H.264 + AAC, full length |
 | Voice stem peaks, six «قرة أعين» recordings | Peak level | −0.24…−0.71 dBFS, one sample at the peak: no clipping, so float WAV (old Next 9) is not needed | |
 
+## Third round (2026-12-14): EX-36..EX-39
+
+Four items from «Next», one commit (E4). Real-file runs: the ignored tests `ort_load_failure_is_not_kept` and `real_final_step_rate_and_hw` in `separate.rs` (`KHAMA_AI`, `KHAMA_RATE_SRC`, `KHAMA_MARKED`, `KHAMA_HW`, `KHAMA_OUT`), sync measured with the QA `sync.py` (flash/beep onsets).
+
+| ID | Area | Problem | Fix | Checked | Commit |
+|---|---|---|---|---|---|
+| EX-36 | Model | `ORT_READY` (a OnceLock) kept a load failure for the whole session: after EX-35 dropped the marker, the new download was loaded only after a restart. Simply forgetting the failure was not safe: in ort rc.13 a failed `init_from` marks its own OnceLock as done with no library in it, so a second call returned Ok over an unloaded library (measured) | `check_ort_lib` runs ort's own checks first (load the file with `libloading`, `OrtGetApiBase`, version ≥ 1.`MINOR_VERSION`) and closes it again; a failure there is not kept, so a fresh download loads in the same session. Only a failure inside `ort::init_from` after a passing check is kept (`Ort::Broken`), because ort itself can't retry it. New dependency `libloading = "0.9"` (already in the lock through ort) | real, unit | E4 |
+| EX-37 | Stems (audio only) | The stem stayed 44.1 kHz (the model's rate) even when the source was 48 kHz | `final_args_with` writes it at the source's rate (ffprobe of `a:0`): above 48 kHz, 48 or 44.1 by family; Opus left as is (always 48 kHz); a 44.1 kHz source gets no `-ar` | real, unit | E4 |
+| EX-38 | Stems (video) | A trimmed or re-boxed video (EX-23: a whole WMV) was re-encoded with `libx264` on the CPU, ignoring the «use the graphics card» setting | Same choice as the other exports: the setting `convert_hw`, the first `h264_*` encoder from `hw_list`, `edit_video_args` (the edit H.264 preset). If it fails or writes no video packets (`video_packets`), it runs again on the CPU from the same stem, without separating again. Copy (untrimmed, same container) is unchanged | real, unit | E4 |
+| EX-39 | Disk | `check_space` estimated a PNG sequence as ¼ of the source share: 4 s of clip1 came to 0.65 MB, while the real frames are 189 MB | `sequence_bytes`: frames (span ÷ speed × fps, chosen or source) × output pixels (`output_dims`: rotate, aspect, size) × 0.45 bytes per pixel, half the 0.91 measured on clip1, so the error still appears only when the frames surely can't fit | real, unit | E4 |
+
+### Measurements (third round)
+
+| Case | Measure | Before | After |
+|---|---|---|---|
+| Damaged `onnxruntime.dll` (13 bytes) loaded twice, then replaced by the real one, same process | Results | 1st Err, 2nd **Ok over no library** (ort's spent OnceLock); old code: Err until restart | Err, Err, then **loaded** (`Session::builder` Ok) |
+| Stems, audio only: clip1's audio (AAC 48 kHz, 47.98 s) → wav, m4a, mp3, flac | Rate / length | 44.1 kHz | **48 kHz** / 47.98 s (all four) |
+| Stems, video: marked clip1 10–20 s, QSV vs CPU | Codec, length, frames | libx264 only | h264 (QSV) 10.0 s v + a, 250 frames, same as CPU |
+| | A/V sync, 10 flashes (source audio through the same final command; the model removes the beeps) | | **0 ms** (0…0) with QSV and with CPU |
+| | Final step time (machine busy with other builds) | 8.5 s (CPU) | 3.2 s (QSV) |
+| Whole `clip1.wmv` (48 s) re-encoded, same encoder options | Time | 13.9 s (libx264) | **5.4 s** (h264_qsv) |
+| PNG sequence, clip1 10–14 s (1080p, 100 frames) | Estimate vs real 189 MB | 0.65 MB | 93 MB (+ 32 MB slack) |
+
 ## Next
 
 Ideas found but not done, to resume from:
 
 1. The `real_voice` baseline (28 s range) failed once with `aiRun` «bad allocation» while other sessions were running; worth re-running alone to see if ONNX needs smaller chunks on low memory. (It passed in this round, with other sessions compiling.)
 2. Re-measure the full `reels.py` suite (only the cases above were re-run) and the round-3 general converter suite: `args.rs` changed again (`apad`, `badRange`, progress duration).
-3. `ORT_READY` keeps a load failure for the whole session: after EX-35 the library is downloaded again only after a restart.
-4. Stems preset, audio-only output: the stem stays 44.1 kHz (the model's rate) even when the source is 48 kHz; the video outputs are 48 kHz.
-5. `final_args` re-encodes with `libx264 -preset fast -crf 17` on the CPU, ignoring the hardware encoder setting; a long WMV now takes minutes (EX-23).
-6. `rename_export` (`timeline.rs`, SW's file) renames the Reel to the topic title without the 255-byte limit of EX-18.
-7. `check_space` is an estimate from the source size; image sequences (PNG) are underestimated.
+3. `rename_export` (`timeline.rs`, SW's file) renames the Reel to the topic title without the 255-byte limit of EX-18.
+4. EX-38 was run with QSV only (this machine's GPU); NVENC, AMF and Android MediaCodec take the same `edit_video_args` and CPU retry as the converter, but were not run on the stems path.

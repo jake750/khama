@@ -49,6 +49,8 @@ base64 = "0.23"
 
 # إزالة الموسيقى: ONNX Runtime يُحمَّل وقت التشغيل (يُنزَّل على الكمبيوتر، ومضمّن في تطبيق أندرويد)
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic"] }
+# فحص مكتبة ONNX Runtime قبل ort (EX-36): فشل ort::init_from يُنفد حالته العامة فلا يُعاد التحميل في الجلسة
+libloading = "0.9"
 rustfft = "6"
 sha2 = "0.11"
 # ترجمات بترميز قديم (Windows-1256 وغيره) تُقرأ صحيحة بدل رموز مكسورة (RC10)
