@@ -79,7 +79,13 @@ const STOP_DIALECT: &str = "دلوقتي دلوقت ازاي إزاي ليه ف�
     متاعنا هذاكا هاذاكا هاكا هكا هكاكا توا دابا درك ضرك دروك راهو راهي راه راني راك راكم غادي غادا باش باه نحب نحبو مازال \
     مزال زادة زادا كيما فما فماش مافماش ماكانش كاين كاينة ماكاينش بصح خويا والو برك هذيكا ياخي والله بالله تالله \
     وده ودي وداه عندنا عندك عندكم عندهم كله كلها كلهم كلنا هنعمل هنعمله هنعملها هنشوف هنبدأ هنبدا هنروح هنتكلم \
-    هتلاقي هتلاقيه هتحس هتعمل هيكون هتكون انشالله إنشالله شاء";
+    هتلاقي هتلاقيه هتحس هتعمل هيكون هتكون انشالله إنشالله شاء \
+    أكتر اكتر بقت بقا تاني تانية تانيه التاني التانية التانيه أبدا ابدا حرفيا بتاعتك بتاعتي بتاعتنا بتاعتهم بتاعهم بتاعكم \
+    قلنا قلت قلتلك نقول أقول اقول يقولون تقدر أقدر اقدر يقدر نقدر تحس أحس احس نحس";
+
+/// أداة التعريف وحدها، كما تقطعها الترجمة المتدحرجة في آخر السطر («والـ» ثم الكلمة في السطر التالي):
+/// كانت «والـ» عنوانًا في محاضرة يوتيوب (TA52)
+const BARE_ARTICLES: &str = "ال وال بال كال فال لل ولل فلل وبال فبال";
 
 /// صيغ التعظيم والدعاء والتحية: تتكرر في كل موضوع من الدرس، فكانت «صلى» و«وسلم» و«رضي» تصير عناوين.
 /// تُحذف كاملة قبل اختيار الكلمات (كلمة «الله» وحدها تبقى لتقرر أهميتها ندرتها بين المواضيع)
@@ -138,7 +144,7 @@ const FORMULAS: &[&str] = &[
 fn stopwords() -> &'static HashSet<String> {
     static SET: OnceLock<HashSet<String>> = OnceLock::new();
     SET.get_or_init(|| {
-        [STOP_EN, STOP_FR, STOP_AR, STOP_AR_MSA, STOP_DIALECT]
+        [STOP_EN, STOP_FR, STOP_AR, STOP_AR_MSA, STOP_DIALECT, BARE_ARTICLES]
             .iter()
             .flat_map(|s| s.split_whitespace())
             .map(normalize_word)
@@ -231,9 +237,23 @@ pub fn keywords(text: &str) -> Vec<(String, String)> {
                     break;
                 }
             }
-            // جمع إنجليزي بسيط: topics = topic
-            if n.is_ascii() && n.len() > 3 && n.ends_with('s') && !n.ends_with("ss") {
+            // تنوين الفتح وألفه: «ظلمًا» «كتاباً» هي «ظلم» «كتاب» (كانت مفتاحين، فيتوزع تكرار الكلمة) (TA56).
+            // بعد مطابقة الصيغ والأدوات، فـ«خيرًا» في «جزاكم الله خيرًا» تبقى كما كُتبت الصيغة
+            if surface.contains('\u{064B}') && n.ends_with('ا') && n.chars().count() >= 4 {
                 n.pop();
+            }
+            // جمع إنجليزي بسيط: topics = topic
+            // «boxes» «patches» «classes» ← «box» «patch» «class»، و«status» «analysis» «focus» تبقى
+            // (كانت «boxe» غير «box»، و«statu» «analysi») (TA54)
+            if n.is_ascii() && n.len() > 3 && n.ends_with('s') {
+                if let Some(stem) = ["sses", "xes", "ches", "shes", "zzes"]
+                    .iter()
+                    .find_map(|e| n.strip_suffix(e).map(|s| format!("{s}{}", &e[..e.len() - 2])))
+                {
+                    n = stem;
+                } else if !["ss", "us", "is"].iter().any(|e| n.ends_with(e)) {
+                    n.pop();
+                }
             }
             // آآآ، ممم: حرف واحد مكرر
             let distinct = n.chars().collect::<HashSet<_>>().len();
@@ -436,13 +456,28 @@ fn cue_keywords(cues: &[Cue]) -> Vec<Vec<(String, String)>> {
     let mut keys: Vec<Vec<(String, String)>> = cues.iter().map(|c| keywords(&c.text)).collect();
     let seen: HashSet<String> = keys.iter().flatten().map(|(k, _)| k.clone()).collect();
     let stop = stopwords();
-    for (k, _) in keys.iter_mut().flatten() {
+    for (k, surface) in keys.iter_mut().flatten() {
         if let Some(rest) = k.strip_prefix(['و', 'ف'])
             && rest.chars().count() >= 3
             && seen.contains(rest)
             && !stop.contains(rest)
         {
             *k = rest.to_string();
+        }
+        // ضمير متصل: «يعرفونه» «كتابهم» «بيتنا» تُعدّ مع «يعرفون» «كتاب» «بيت» حين تُقال الكلمة وحدها في الملف
+        // (كان العنوان «يعرفونه · يعرفون»). «ه» وحدها بعد و/ن/ت فقط («يعرفونه» «شافوه» «عرفته»): التاء المربوطة
+        // تُكتب هاءً كثيرًا في الترجمة التلقائية («الصوتيه» «دقيقه»)، فلا تصير «مدرسه» «مدرس» (TA57)
+        let no_ha = surface.trim_end_matches(is_mark).ends_with('ة') || !k.strip_suffix('ه').is_some_and(|r| r.ends_with(['و', 'ن', 'ت']));
+        for suf in ["هما", "كم", "هم", "ها", "نا", "ه", "ك"] {
+            if let Some(rest) = k.strip_suffix(suf)
+                && rest.chars().count() >= 3
+                && !(suf == "ه" && no_ha)
+                && seen.contains(rest)
+                && !stop.contains(rest)
+            {
+                *k = rest.to_string();
+                break;
+            }
         }
     }
     keys
@@ -694,17 +729,53 @@ pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
                 scored.retain(|(k, _)| !everywhere(k));
             }
             scored.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(y.0)));
-            let title = scored
-                .iter()
-                .take(3)
-                .filter_map(|(k, _)| {
-                    forms[*k]
-                        .iter()
-                        .max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0)))
-                        .map(|(s, _)| s.clone())
-                })
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let form = |k: &str| {
+                forms[k]
+                    .iter()
+                    .max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0)))
+                    .map(|(s, _)| s.clone())
+            };
+            // كلمتان تأتيان معًا في أغلب ما قيلتا (اسم من كلمتين، مقطعا كلمة فيتنامية) خانة واحدة بترتيبهما:
+            // كان العنوان «بكر · أبو» و«البيت · الحرام» و«thư · mục» و«الكي · ماسك · فريمز» (TA55)
+            let mut pairs: HashMap<(&str, &str), f64> = HashMap::new();
+            for ks in &keys[a..b] {
+                for w in ks.windows(2) {
+                    if w[0].0 != w[1].0 {
+                        *pairs.entry((w[0].0.as_str(), w[1].0.as_str())).or_default() += 1.0;
+                    }
+                }
+            }
+            let near: Vec<&str> = scored.iter().take(6).map(|(k, _)| k.as_str()).collect();
+            let mut used: HashSet<&str> = HashSet::new();
+            let mut slots: Vec<String> = Vec::new();
+            for (k, _) in &scored {
+                if slots.len() == 3 {
+                    break;
+                }
+                let k = k.as_str();
+                if used.contains(k) {
+                    continue;
+                }
+                used.insert(k);
+                let together = |x: &str, y: &str| {
+                    let n = pairs.get(&(x, y)).copied().unwrap_or(0.0);
+                    n >= 2.0 && n >= 0.6 * tf[x] && n >= 0.6 * tf[y]
+                };
+                let partner = near
+                    .iter()
+                    .copied()
+                    .find(|q| !used.contains(q) && (together(k, q) || together(q, k)));
+                let shown = match partner {
+                    Some(q) => {
+                        used.insert(q);
+                        let (x, y) = if together(k, q) { (k, q) } else { (q, k) };
+                        form(x).zip(form(y)).map(|(x, y)| format!("{x} {y}"))
+                    }
+                    None => form(k),
+                };
+                slots.extend(shown);
+            }
+            let title = slots.join(" · ");
             let mut text = String::new();
             for c in &cues[a..b] {
                 if text.chars().count() > 160 {
@@ -719,9 +790,16 @@ pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
                 let cut: String = text.chars().take(160).collect();
                 text = format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(h, _)| h));
             }
+            // ينتهي الموضوع قبل أن يبدأ التالي: جملة طويلة متداخلة كانت تمدّه فوق بداية التالي (في درس ben_1_1
+            // 1087–1326 والتالي من 1322)، فيتكرر الكلام نفسه في آخر ريل وأول الذي بعده (TA51)
+            let next = cues.get(b).map_or(f64::INFINITY, |c| c.start);
             Topic {
                 start: cues[a].start,
-                end: cues[a..b].iter().map(|c| c.end).fold(cues[a].start, f64::max),
+                end: cues[a..b]
+                    .iter()
+                    .map(|c| c.end)
+                    .fold(cues[a].start, f64::max)
+                    .min(next.max(cues[a].start)),
                 title,
                 text,
             }
@@ -1351,6 +1429,21 @@ async fn transcribe_cached(
     Ok(found.map(drop_loops))
 }
 
+/// ما يكتبه whisper في الصمت والموسيقى من ترجمات الأفلام ونهايات الفيديوهات التي تدرّب عليها
+const WHISPER_FILLERS: &[&str] = &[
+    "ترجمة نانسي قنقر",
+    "اشتركوا في القناة",
+    "اشترك في القناة",
+    "شكرا للمشاهدة",
+    "شكرا على المشاهدة",
+    "شكرا لكم على المشاهدة",
+    "thanks for watching",
+    "thank you for watching",
+    "subtitles by the amara org community",
+    "merci d avoir regardé",
+    "sous titres réalisés par la communauté d amara org",
+];
+
 /// الجمل التي يكرّر فيها whisper نفسه بلا كلام: على 40 ث من ضجيج وردي (−50 dB) كتب «Felly, mae'r bwysig…
 /// sydd wedi'i gweld i'r bwysig…» بالويلزية حتى امتلأ السطر، فتصير كلماته مواضيع وعناوين. سطر من 10 كلمات
 /// فأكثر أقل من 40% منها مختلف حلقةٌ لا كلام («الله أكبر» ×4 ثماني كلمات فيبقى). تُترك كلماته معه (TA45).
@@ -1365,7 +1458,20 @@ fn drop_loops((cues, words): (Vec<Cue>, Vec<Word>)) -> (Vec<Cue>, Vec<Word>) {
         let distinct = tokens.iter().collect::<HashSet<_>>().len();
         tokens.len() >= 10 && (distinct as f64) < tokens.len() as f64 * 0.4
     };
-    let (keep, gone): (Vec<Cue>, Vec<Cue>) = cues.into_iter().partition(|c| !looping(&c.text));
+    // وجمل يكتبها whisper من بيانات تدريبه حين لا كلام (في آخر الملف أو في موسيقى)، سطرًا كاملًا (TA58)
+    let filler = |text: &str| {
+        let line: Vec<String> = text
+            .split(|c: char| !c.is_alphanumeric() && !is_mark(c))
+            .filter(|w| !w.is_empty())
+            .map(normalize_word)
+            .collect();
+        let line = line.join(" ");
+        WHISPER_FILLERS.iter().any(|f| {
+            let f: Vec<String> = f.split_whitespace().map(normalize_word).collect();
+            line == f.join(" ")
+        })
+    };
+    let (keep, gone): (Vec<Cue>, Vec<Cue>) = cues.into_iter().partition(|c| !looping(&c.text) && !filler(&c.text));
     if gone.is_empty() {
         return (keep, words);
     }
@@ -1778,12 +1884,19 @@ mod tests {
         // أداة ملتصقة بواو أو فاء ليست كلمة، و«فهم» «فلم» تبقيان
         assert_eq!(keys("فقال وانت فهم فلم"), vec!["فهم", "فلم"]);
         assert_eq!(keys("قال رسول الله صلى الله عليه وسلم"), vec!["رسول", "الله"]);
-        assert_eq!(keys("دلوقتي أنا عايز أقولك بقى حاجة تانية والله"), vec!["اقولك", "تانيه"]);
+        assert_eq!(keys("دلوقتي أنا عايز أقولك بقى حاجة تانية والله"), vec!["اقولك"]);
         assert_eq!(keys("وبعد ذلك حيث أولئك إليه"), Vec::<String>::new());
         assert_eq!(keys("didn't won't the keyframes"), vec!["keyframe"]);
         assert_eq!(keys("les débutants pour les animations"), vec!["débutants", "animation"]);
         // كلمات تشبه الحشو لكنها مواضيع: النبي، النحو، الحول، الدول
         assert_eq!(keys("النبي النحو الحول الدول"), vec!["نبي", "نحو", "حول", "دول"]);
+        // TA52، TA53
+        assert_eq!(keys("والـ الكتاب قلنا تقدر أكتر التانية"), vec!["كتاب"]);
+        // TA54
+        assert_eq!(
+            keys("boxes box patches classes status analysis focus videos menus"),
+            vec!["box", "box", "patch", "class", "status", "analysis", "focus", "video", "menus"]
+        );
         // TA39: صيغ بشكل آخر، و«إن شاء» في آخر سطر و«الله» في التالي
         assert_eq!(keys("جزيتم خيرًا يا شباب في الإكسبورت"), vec!["شباب", "اكسبورت"]);
         assert_eq!(keys("النبي صلى الله عليه و سلم قال تعالى الصيام"), vec!["نبي", "صيام"]);
@@ -1802,6 +1915,22 @@ mod tests {
         assert_eq!(k[0], vec!["صلاه", "صلاه", "صلاه"]);
         // «ضوء» لم تُقل وحدها: «وضوء» تبقى كلمتها
         assert_eq!(k[1], vec!["وضوء", "وضوء"]);
+    }
+
+    /// TA56، TA57: تنوين الفتح والضمير المتصل
+    #[test]
+    fn tanween_and_attached_pronouns_join_their_word() {
+        assert_eq!(keys("ظلمًا كتاباً خيرًا"), vec!["ظلم", "كتاب", "خير"]);
+        let cues = vec![cue(0.0, 2.0, "يعرفون يعرفونه كتاب كتابهم"), cue(2.0, 4.0, "مدرس مدرسة مدرسه")];
+        let k: Vec<Vec<String>> = cue_keywords(&cues)
+            .into_iter()
+            .map(|c| c.into_iter().map(|(k, _)| k).collect())
+            .collect();
+        assert_eq!(k[0], vec!["يعرفون", "يعرفون", "كتاب", "كتاب"]);
+        // «مدرسة» و«مدرسه» (تاء مربوطة كُتبت هاءً) تبقيان، و«عرفته» مع «عرفت»
+        assert_eq!(k[1], vec!["مدرس", "مدرسه", "مدرسه"]);
+        let k = cue_keywords(&[cue(0.0, 1.0, "عرفت عرفته")]);
+        assert_eq!(k[0].iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), vec!["عرفت", "عرفت"]);
     }
 
     #[test]
@@ -1874,12 +2003,11 @@ mod tests {
         }
         let topics = topics_from(&cues, &SegParams::default());
         // كلمتا الموضوع أولًا، وكانت «chúng» (أكثر الكلمات تكرارًا) أول العنوان
-        let firsts: Vec<Vec<&str>> = topics.iter().map(|t| t.title.split(" · ").take(2).collect()).collect();
-        assert_eq!(firsts, vec![vec!["easing", "keyframe"], vec!["layers", "masking"]], "{topics:?}");
-        // TA42: ولا تملأ الخانة الثالثة وهي في كل قطع الملف
+        // TA42: ولا تملأ الخانة الثالثة وهي في كل قطع الملف. TA55: الكلمتان معًا دائمًا فخانة واحدة بترتيبهما
         assert_eq!(
             topics.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
-            vec!["easing · keyframe", "layers · masking"]
+            vec!["keyframe easing", "masking layers"],
+            "{topics:?}"
         );
     }
 
@@ -1904,6 +2032,26 @@ mod tests {
         assert_eq!(min_pause(&o(None)), 0.6);
         assert_eq!(min_pause(&o(Some(0.01))), 0.1);
         assert_eq!(min_pause(&o(Some(1.5))), 1.5);
+    }
+
+    /// TA55: كلمتان تأتيان معًا خانة واحدة؛ TA51: الموضوع لا يمتد فوق بداية التالي
+    #[test]
+    fn names_stay_together_and_topics_do_not_overlap() {
+        let mut cues = Vec::new();
+        for j in 0..30 {
+            let t = j as f64 * 4.0;
+            let words = if j < 15 {
+                "خلافة أبو بكر الصديق ومبايعته"
+            } else {
+                "football striker referee stadium goal"
+            };
+            // آخر جملة في الموضوع الأول أطول من مكانها (ترجمة متداخلة)
+            cues.push(cue(t, if j == 14 { t + 9.0 } else { t + 4.0 }, words));
+        }
+        let topics = topics_from(&cues, &SegParams::default());
+        assert_eq!(topics.len(), 2, "{topics:?}");
+        assert!(topics[0].title.split(" · ").any(|w| w == "أبو بكر"), "{}", topics[0].title);
+        assert!(topics[0].end <= topics[1].start, "{topics:?}");
     }
 
     #[test]
@@ -2098,6 +2246,8 @@ mod tests {
                     "Yn ymwneud, mae'r ddweud yn ymwneud yn ymwneud, mae'r ddweud yn ymwneud yn ymwneud.",
                 ),
                 cue(40.0, 44.0, "الله أكبر الله أكبر الله أكبر الله أكبر"),
+                cue(50.0, 52.0, "ترجمة نانسي قنقر"),
+                cue(52.0, 54.0, "Thanks for watching!"),
                 cue(44.0, 50.0, "ثم نبدأ بشرح شروط الصلاة وأولها الطهارة من الحدث والنجس في البدن"),
             ],
             vec![w(1.0, 2.0), w(41.0, 42.0)],
