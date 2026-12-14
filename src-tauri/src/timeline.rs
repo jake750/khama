@@ -501,6 +501,40 @@ fn edl_header(title: &str, r: Rate) -> String {
     )
 }
 
+/// أقصى أحداث ملف EDL واحد: رقم الحدث في CMX 3600 ثلاث خانات (001–999)، وPremiere وAvid يرفضان ما بعده
+const EDL_EVENTS: usize = 999;
+/// أقصى عدد ملفات EDL لتايم لاين واحد (ما زاد يُوزَّع عليها)
+const EDL_PARTS: usize = 9;
+const EDL_TAILS: [&str; EDL_PARTS] = [
+    ".edl",
+    " part 2.edl",
+    " part 3.edl",
+    " part 4.edl",
+    " part 5.edl",
+    " part 6.edl",
+    " part 7.edl",
+    " part 8.edl",
+    " part 9.edl",
+];
+const MARKER_TAILS: [&str; EDL_PARTS] = [
+    " markers.edl",
+    " markers part 2.edl",
+    " markers part 3.edl",
+    " markers part 4.edl",
+    " markers part 5.edl",
+    " markers part 6.edl",
+    " markers part 7.edl",
+    " markers part 8.edl",
+    " markers part 9.edl",
+];
+
+/// محاضرة ساعتين بلا صمت فيها أكثر من 999 قطعة: كانت الأحداث تُرقَّم 1000 و1001… في ملف واحد خارج
+/// المواصفة. تُقسم على ملفات بـ 999 حدثًا، كل منها مرقّم من 001 وبمواضعه نفسها على التايم لاين
+/// (يُستورد كل جزء فيقع مكانه). فوق 9 أجزاء يزيد ما في كل جزء
+fn edl_chunks<T>(items: &[T]) -> std::slice::Chunks<'_, T> {
+    items.chunks(EDL_EVENTS.max(items.len().div_ceil(EDL_PARTS)).max(1))
+}
+
 /// قائمة قطع: حدث لكل قطعة، بتايم كود المصدر (من تايم كود الملف إن كان له) وموضعها من 01:00:00:00.
 /// المسار "V" لملف فيه صورة (Resolve يقرأ الصورة وحدها من EDL)، و"AA" لملف صوت
 pub fn edl_cuts(m: &Media, clips: &[Clip], title: &str) -> String {
@@ -814,13 +848,30 @@ pub fn render(req: &TimelineRequest, m: &Media) -> Result<Vec<(&'static str, Str
         return Err(AppError::new("markersEmpty"));
     }
     let mut files = vec![(".xml", xmeml_marked(std::slice::from_ref(m), &clips, &req.name, &marks))];
+    let part_title = |k: usize| {
+        if k == 0 {
+            req.name.clone()
+        } else {
+            format!("{} ({})", req.name, k + 1)
+        }
+    };
+    let marker_parts = |tails: &[&'static str; EDL_PARTS]| {
+        edl_chunks(&marks)
+            .enumerate()
+            .map(|(k, ch)| (tails[k], edl_markers(ch, m.rate, &part_title(k))))
+            .collect::<Vec<_>>()
+    };
     if req.markers_only {
-        files.push((".edl", edl_markers(&marks, m.rate, &req.name)));
+        files.extend(marker_parts(&EDL_TAILS));
         files.push((".csv", csv_markers(&marks, m.rate)));
     } else {
-        files.push((".edl", edl_cuts(m, &clips, &req.name)));
+        files.extend(
+            edl_chunks(&clips)
+                .enumerate()
+                .map(|(k, ch)| (EDL_TAILS[k], edl_cuts(m, ch, &part_title(k)))),
+        );
         if !marks.is_empty() {
-            files.push((" markers.edl", edl_markers(&marks, m.rate, &req.name)));
+            files.extend(marker_parts(&MARKER_TAILS));
         }
     }
     let cues = timeline_cues(&req.cues, &OutputMap::new(pieces, m.rate, m.frames));
@@ -1224,6 +1275,40 @@ mod tests {
         // صوت فقط
         let a = edl_cuts(&media(30.0, false), &clips, "x");
         assert!(a.contains("001  AX       AA    C        "));
+    }
+
+    /// 2500 قطعة (محاضرة ساعات بلا صمت): ثلاثة ملفات EDL بـ 999 حدثًا على الأكثر، كل منها من 001،
+    /// والجزء الثاني يبدأ حيث انتهى الأول على التايم لاين
+    #[test]
+    fn long_cut_lists_split_into_edl_parts() {
+        let m = media(25.0, true);
+        let pieces: Vec<[f64; 2]> = (0..2500).map(|k| [k as f64 * 2.0, k as f64 * 2.0 + 1.0]).collect();
+        let req = TimelineRequest {
+            input: "x".into(),
+            pieces,
+            cues: vec![],
+            name: "x".into(),
+            keep_cuts: false,
+            markers: vec![],
+            markers_only: false,
+        };
+        let mut m = m;
+        m.frames = 25 * 6000;
+        let files = render(&req, &m).unwrap();
+        let tails: Vec<&str> = files.iter().map(|f| f.0).collect();
+        assert_eq!(tails, [".xml", ".edl", " part 2.edl", " part 3.edl"]);
+        let events = |e: &str| e.lines().filter(|l| l.contains("  AX  ")).count();
+        assert_eq!((events(&files[1].1), events(&files[2].1), events(&files[3].1)), (999, 999, 502));
+        assert!(files[1].1.contains("\n999  AX") && !files[1].1.contains("1000  AX"));
+        // الحدث الأول في الجزء الثاني: القطعة 1000، ثانيتها 999 على التايم لاين (01:16:39:00 = 1 س + 999 ث)
+        assert!(files[2].1.starts_with("TITLE: x (2)\n"));
+        assert!(
+            files[2]
+                .1
+                .contains("001  AX       V     C        00:33:18:00 00:33:19:00 01:16:39:00 01:16:40:00"),
+            "{}",
+            &files[2].1[..300]
+        );
     }
 
     #[test]
