@@ -73,6 +73,28 @@ true mono −16.7 dB, old path −19.7 dB). Auto thresholds follow, but **a manu
 3 dB lower against stereo files**. The voice notes lose 10 short pauses (0.60–0.68 s, at the minimum) and the
 lecture gains 52; neither was checked by ear.
 
+**Topics** (`khama-bench topics`), before → after this round:
+
+| Material | topics | starts inside a measured pause |
+|---|---|---|
+| YouTube lecture (json3 + audio) | 17 → 18 | 7/16 → 10/17 |
+| ben_1_1 (SRT + audio) | 24 → 24 | 4/23, same |
+| hajj | 4 → 4 | 1/3, same |
+| course lessons 1 / 3 / 5 | 6 / 11 / 8 → 6 / 12 / 9 | 0/5, 6/10, 3/7 → 0/5, 6/11, 4/8 |
+
+Boundary error on the cut course (nearest cut to each true boundary, s): c90 [8.1, 13.6, 2.6, 12.2] →
+[8.1, 1.8, 6.4, 12.2]; c150 [2.1, 7.8, 2.6, 7.0] → [2.1, 1.8, 2.6, 12.2]; c240 the same. Extra cuts: 1 / 4 / 12, the
+same. Sum of errors 74.7 → 65.9 s; the cuts move because the word bags changed (stop words, merged forms), not
+because of a segmentation change. Topics that overlap the next one: 2 → 0 (TA51).
+
+**Titles:** 306 → 315 slots, of which 36 are now two-word phrases (TA55). Gone from titles: «شاء» «جزيتم · خيرًا»
+«عندنا» «كله» «كلها» «كلهم» «هنعمل» «هتعمل» «تانية» «أكتر» «بقت» «أبدًا» «بتاعتك» «والـ» «قلنا» «تقدر» «أقدر» «تحس»
+«تمامًا», and the double «يعرفونه · يعرفون».
+
+**Whisper on noise** (TA45): 40 s of pink noise at −50 dB, whisper-cli small `-l auto` as the app runs it: two cues of
+looping Welsh; after `drop_loops`, none («no speech»). Note: that run took 52 min with other sessions' whisper and
+cargo jobs on the same CPU, because the loop runs to the token limit.
+
 ## Items
 
 | ID | Area | Problem | Fix | Checked | Commit |
@@ -127,23 +149,30 @@ lecture gains 52; neither was checked by ear.
 | TA48 | silence | The voice-note «room noise» floor (−37 dB) was a DC offset (0.012–0.018 of full scale, measured with astats), not hum: every quiet frame read the offset | `highpass=f=80` after `aresample` | **real** (see «Second round» below) | b8da884 |
 | TA49 | silence | A long recording with under 10% speech (a recorder left running) had its 90th percentile on the noise too, so «no contrast» and no silence at all | When 80% of frames sit within 3 dB of the floor, the speech level is the 99th percentile; steady music is unchanged | unit + **real** (4 min: 3 s of clip1 speech + 57 s quiet ×4: 0 pauses → 5, 194.9 s) | b8da884 |
 | TA50 | tests | TA15, TA17, TA18 were checked by code review only, and the range clamp was written twice (file and URL paths) | `fit_topics` and `min_pause` shared by both paths, with a unit test | unit (`topics_fit_the_range_and_pauses_keep_their_default`) | b8da884 |
+| TA51 | segmentation | A topic ended at its longest line's end, which with overlapping captions ran past the next topic's start (ben_1_1: 1087–1326 and the next from 1322), so the same speech was in two reels | A topic ends no later than the next one starts | unit (`names_stay_together_and_topics_do_not_overlap`) + **real** (overlaps in the 9 files: 2 → 0) | 8f034ad |
+| TA52 | keywords | A bare article cut at a line end by rolling captions («والـ») was a title word (YouTube lecture) | `BARE_ARTICLES` are stop words | unit + **real** (yt_json3 «والـ · تبدأ · يهذبون» → «تبدأ · يهذبون · الناس») | 8f034ad |
+| TA53 | keywords | Generic verbs and particles were titles: «قلنا» «تقدر» «أقدر» «تحس» (lecture), «أكتر» «بقت» «التانية» «أبدًا» «بتاعتك» (course) | Added to `STOP_DIALECT` | unit + **real** (titles below) | 8f034ad |
+| TA54 | keywords | English plural rule: «boxes» «patches» «classes» kept «e» («boxe» ≠ «box»), «status» «analysis» «focus» lost their last letter | -sses/-xes/-ches/-shes/-zzes drop «es»; words in -ss/-us/-is are left alone | unit | 8f034ad |
+| TA55 | titles | Two words said together showed as two slots, often reversed: «بكر · أبو», «الجنة · أهل», «thư · mục» (Vietnamese syllables of one word), «الكي · ماسك · فريمز» | Two of the top six words adjacent in ≥ 60% of both words' uses (and ≥ 2 times) take one slot, in spoken order | unit + **real** (0 → 36 two-word slots in 315: «أبو بكر», «أهل الجنة», «مادة حافظة», «السوشيال ميديا», «thư mục», «hiệu ứng», «الكي فريمز») | 8f034ad |
+| TA56 | keywords | Tanween alif made a second key: «ظلمًا» ≠ «ظلم», «كتاباً» ≠ «كتاب»; «تمامًا» escaped the stop word «تمام» | With fathatan in the word, a final ا is dropped (after formula matching) | unit + **real** (c90 «تمامًا» left the title) | 8f034ad |
+| TA57 | keywords | Attached pronouns split a word: title «يعرفونه · يعرفون» | -هما -كم -هم -ها -نا -ك, and -ه after و/ن/ت, join the word when the file says it alone; ة written as ه («الصوتيه», «مدرسه») is left alone | unit + **real** (yt_json3 448 s) | 8f034ad |
+| TA58 | whisper | whisper writes lines from its training data in silence and music: «ترجمة نانسي قنقر», «اشتركوا في القناة», «Thanks for watching» | A cue that is exactly one of these is dropped with its words (`WHISPER_FILLERS`, with TA45) | unit (known whisper output; not reproduced here: the noise test gave Welsh loops, TA45) | 8f034ad |
 
 ## Next (not done)
 
-- Formula variants still seen in titles: «جزيتم خيرًا» (course lesson 5), «شاء» from «إن شاء الله» written another
-  way (lesson 1); «قال تعالى». Also the dialect «عندنا» «كله».
-- Listen to a sample of the 94 new lecture pauses (TA8). If some are breaths, use 1 frame instead of 2.
-- Verify TA21 (`first_pts`) on a real file with delayed audio (a copy of clip1 with `-itsoffset 0.5`), with
-  whisper word times before and after.
-- Highpass (~80 Hz) before measuring levels: hum and air conditioning raise the floor in the voice notes
-  (−37 dB).
-- Boundary accuracy on the cut course is unchanged on balance: c240 still has 12 extra cuts. Try depth cutoff
-  and `min_len` scaled to file length, and measure on c90/c150/c240.
-- TA36 ranks a spread word after the topic words, but when a topic has fewer than 3 words of its own the
-  spread word still fills the third title slot (seen in a unit test, not in the 9 real files). Leave out words
-  found in more than ~¾ of the blocks when there are 2 topics or more.
-- Move the cache fingerprint and JSON I/O off the async thread (`spawn_blocking` in `Memo`).
-- Sidecar names compared after Unicode NFC (macOS writes NFD names for Arabic files).
-- Light Arabic stemming beyond و/ف (ب/ل/ك + «ال», suffixes «ها» «هم»), measured on titles.
-- Unit tests for the items checked by code review only: TA10, TA14, TA15, TA17, TA18, TA22.
+- Listen to a sample of the pauses that changed: the 94 lecture pauses of TA8, the 52 more after TA48, and the 10
+  short voice-note pauses (0.60–0.68 s) that TA48 dropped. If some new ones are breaths, use 1 blip frame instead of 2.
+- TA48 reads stereo files 3 dB louder (true downmix). Auto thresholds follow; a manual threshold saved by the user
+  does not. Decide whether the release notes say so or the UI shifts saved manual values once.
+- Whisper path of TA21: run whisper on `delayed.mp4` and clip1 and compare word times (the silence path is checked).
+- Whisper takes its language from the first 30 s (`-l auto`): on noise it chose Welsh. A music intro may do the same
+  to a lecture; try `-l` from the site language or a second detection after the first pause.
+- Boundary accuracy on the cut course: c240 still has 12 extra cuts (topics of 40–80 s inside 4-minute lessons).
+  Try depth cutoff and `min_len` scaled to file length, measured on c90/c150/c240.
+- TA55 joins adjacent keywords after stop words are removed, so a pair split by a stop word can join
+  («بتلف إتجاه», «الالوان هيشتغل»). Require adjacency in the original token stream if such titles are seen often.
+- Two writers of the same cache entry share one `.tmp` name (`persist::write_atomic`, not a TA file): a race gives a
+  failed write, logged, and the analysis is recomputed next time. A unique temp name would remove it.
+- Vietnamese and other syllable-spaced languages: TA55 joins the most common two-syllable words; a stop list for them
+  («mới» «đưa» «bước») is not there.
 - Needs from other sessions: none.
