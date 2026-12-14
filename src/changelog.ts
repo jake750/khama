@@ -7,6 +7,17 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.72",
+    en: [
+      "Videos found on ordinary web pages can be trimmed: their length is now read from the file itself, and the trim panel shows a preview.",
+      "A page that shows the same video twice lists it once.",
+    ],
+    ar: [
+      "فيديوهات الصفحات العادية أصبحت قابلة للقص: مدتها تُقرأ الآن من الملف نفسه، ولوحة القص تعرض معاينة.",
+      "الصفحة التي تعرض الفيديو نفسه مرتين يظهر فيها مرة واحدة.",
+    ],
+  },
+  {
     version: "0.3.71",
     en: [
       "The Reels project panel says which stage the analysis is in: reading captions, extracting the audio, transcribing or finding topics.",

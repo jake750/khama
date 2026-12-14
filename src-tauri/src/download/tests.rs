@@ -998,3 +998,35 @@ fn impersonate_real_ytdlp_passes_the_gate() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn direct_file_link() {
+    // وسم <video> في صفحة عادية: yt-dlp يعيده direct بلا مدة، فتُقرأ المدة بـ ffprobe
+    let j = serde_json::json!({ "direct": true, "url": "https://example.com/a/showreel.mp4", "ext": "mp4" });
+    assert_eq!(direct_file_url(&j), Some("https://example.com/a/showreel.mp4"));
+    let not_direct = serde_json::json!({ "url": "https://example.com/a.mp4" });
+    assert_eq!(direct_file_url(&not_direct), None);
+    let bad = serde_json::json!({ "direct": true, "url": "file:///c/a.mp4" });
+    assert_eq!(direct_file_url(&bad), None);
+}
+
+/// مدة ملف مباشر حقيقي عبر الشبكة بالكود نفسه الذي تستعمله لوحة القص.
+/// KHAMA_FFMPEG=<مجلد bin> KHAMA_DIRECT_URL=<رابط mp4> cargo test -- --ignored direct_duration_real --nocapture
+#[test]
+#[ignore]
+fn direct_duration_real() {
+    let bin = PathBuf::from(std::env::var("KHAMA_FFMPEG").expect("KHAMA_FFMPEG"));
+    let url = std::env::var("KHAMA_DIRECT_URL").expect("KHAMA_DIRECT_URL");
+    let tools = Tools {
+        ytdlp: PathBuf::new(),
+        ytdlp_prefix: vec![],
+        env: vec![],
+        js_runtime: String::new(),
+        ffmpeg: bin.join(format!("ffmpeg{}", tools::EXE)),
+        ffprobe: bin.join(format!("ffprobe{}", tools::EXE)),
+        ffmpeg_dir: bin.clone(),
+    };
+    let d = tauri::async_runtime::block_on(direct_duration(&tools, &url, Some("Mozilla/5.0")));
+    println!("duration {d:?}");
+    assert!(d.is_some_and(|d| d > 0.0));
+}

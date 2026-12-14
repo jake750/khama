@@ -65,6 +65,8 @@ fn str_field(e: &Value, keys: &[&str]) -> Option<String> {
 /// عناصر قائمة من مخرجات `yt-dlp -J --flat-playlist`
 pub fn entries_from_ytdlp(j: &Value) -> Vec<Entry> {
     let Some(list) = j["entries"].as_array() else { return vec![] };
+    // صفحة عادية قد تضع الملف نفسه في وسمَي <video> (للحاسوب وللهاتف): يُعرض ويُنزَّل مرة واحدة
+    let mut seen = std::collections::HashSet::new();
     list.iter()
         .filter(|e| !e.is_null())
         // قائمة داخل قائمة (مثل تبويبات قناة) لا تُنزَّل كملف واحد
@@ -77,6 +79,9 @@ pub fn entries_from_ytdlp(j: &Value) -> Vec<Entry> {
         .filter_map(|e| {
             let url =
                 str_field(e, &["url", "webpage_url", "original_url"]).filter(|u| u.starts_with("http://") || u.starts_with("https://"))?;
+            if !seen.insert(url.clone()) {
+                return None;
+            }
             let title = str_field(e, &["title", "track"]).unwrap_or_else(|| title_from_url(&url));
             // أصغر صورة مصغّرة تكفي للقائمة
             let thumbnail = e["thumbnails"]
@@ -259,7 +264,8 @@ mod tests {
             { "url": "https://soundcloud.com/forss/city-ports", "ie_key": "Soundcloud" },
             { "url": "https://www.youtube.com/@x/shorts", "ie_key": "YoutubeTab", "title": "Shorts" },
             null,
-            { "url": "not-a-link", "title": "bad" }
+            { "url": "not-a-link", "title": "bad" },
+            { "url": "https://www.youtube.com/watch?v=a", "title": "A again" }
         ]});
         let e = entries_from_ytdlp(&j);
         assert_eq!(e.len(), 2);

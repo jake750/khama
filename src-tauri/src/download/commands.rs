@@ -544,6 +544,30 @@ pub(super) fn preview_url(j: &Value) -> Option<String> {
         .map(String::from)
 }
 
+/// رابط ملف مباشر (مثل وسم <video> في صفحة عادية): yt-dlp يقرأ رؤوس HTTP فقط ولا يعرف المدة
+pub(super) fn direct_file_url(j: &Value) -> Option<&str> {
+    if j["direct"].as_bool() != Some(true) {
+        return None;
+    }
+    j["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+}
+
+/// مدة الملف المباشر من ffprobe: خادم يدعم Range يكفيه جزء صغير من الملف.
+/// مهلة قصيرة حتى لا يعلّق خادم بطيء لوحة القص (العملية تُقتل حين تنتهي المهلة).
+pub(super) async fn direct_duration(tools: &Tools, url: &str, user_agent: Option<&str>) -> Option<f64> {
+    let mut args = vec!["-v", "error", "-rw_timeout", "10000000"];
+    if let Some(ua) = user_agent {
+        args.extend(["-user_agent", ua]);
+    }
+    args.extend(["-show_entries", "format=duration", "-of", "default=nw=1:nk=1", url]);
+    let run = tools::run_capture(&tools.ffprobe, &args);
+    let (ok, out, _) = tokio::time::timeout(std::time::Duration::from_secs(15), run).await.ok()?.ok()?;
+    if !ok {
+        return None;
+    }
+    out.trim().parse::<f64>().ok().filter(|d| d.is_finite() && *d > 0.0)
+}
+
 /// قائمة سبوتيفاي: نجلب صفحة المشغّل المضمَّن بـ yt-dlp ونقرأ منها أسماء الأغاني
 pub(super) async fn probe_spotify(tools: &Tools, embed: String) -> Result<ProbeInfo, AppError> {
     let mut args = tools::ytdlp_base_args(tools);
@@ -654,17 +678,28 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
         .unwrap_or_default();
     heights.sort_unstable_by(|a, b| b.cmp(a));
     heights.dedup();
+    let direct = direct_file_url(&j);
+    let duration = match (j["duration"].as_f64(), direct) {
+        (Some(d), _) => Some(d),
+        (None, Some(u)) => direct_duration(&tools, u, j["http_headers"]["User-Agent"].as_str()).await,
+        (None, None) => None,
+    };
     Ok(ProbeInfo {
         title: j["title"].as_str().unwrap_or("Untitled").to_string(),
         thumbnail: j["thumbnail"].as_str().map(String::from),
-        duration: j["duration"].as_f64(),
+        duration,
         uploader: j["uploader"].as_str().or(j["channel"].as_str()).map(String::from),
         site: j["extractor_key"].as_str().map(String::from),
         heights,
         is_live: j["is_live"].as_bool().unwrap_or(false),
         entries: None,
         subtitles: sub_langs(&j),
-        preview_url: preview_url(&j),
+        // ملف mp4 أو webm مباشر يُعرض هو نفسه في المعاينة
+        preview_url: preview_url(&j).or_else(|| {
+            direct
+                .filter(|u| u.starts_with("https://") && matches!(j["ext"].as_str(), Some("mp4" | "m4v" | "webm")))
+                .map(String::from)
+        }),
         original: j["extractor_key"].as_str().is_some_and(|k| k.starts_with("GoogleDrive")),
         video_sizes: format_sizes(&j).0,
         audio_size: format_sizes(&j).1,
