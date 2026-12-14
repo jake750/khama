@@ -33,7 +33,8 @@ pub struct Topic {
 
 // ======================= النص =======================
 
-const ARTICLES: &[&str] = &["وال", "بال", "كال", "فال", "لل", "ال"];
+/// الأطول أولًا. «وبال» «فلل»…: حرفا عطف وجر قبل «ال» («وبالصلاة» «فللوضوء») كانت مفتاحًا غير «صلاه» (TA41)
+const ARTICLES: &[&str] = &["وبال", "فبال", "وكال", "فكال", "ولل", "فلل", "وال", "بال", "كال", "فال", "لل", "ال"];
 
 const STOP_EN: &str = "the a an and or but if then so of to in on at by for with from as is are was were be been being am \
     it its this that these those there here i you he she we they me him her us them my your his our their what which who whom \
@@ -77,7 +78,8 @@ const STOP_DIALECT: &str = "دلوقتي دلوقت ازاي إزاي ليه ف�
     ترى تراه ترا مب مافي جذي چذي اوكي واش علاش كيفاش وقتاش فاين شكون شنوة شنية برشا بزاف ديال متاع متاعي متاعك \
     متاعنا هذاكا هاذاكا هاكا هكا هكاكا توا دابا درك ضرك دروك راهو راهي راه راني راك راكم غادي غادا باش باه نحب نحبو مازال \
     مزال زادة زادا كيما فما فماش مافماش ماكانش كاين كاينة ماكاينش بصح خويا والو برك هذيكا ياخي والله بالله تالله \
-    وده ودي وداه";
+    وده ودي وداه عندنا عندك عندكم عندهم كله كلها كلهم كلنا هنعمل هنعمله هنعملها هنشوف هنبدأ هنبدا هنروح هنتكلم \
+    هتلاقي هتلاقيه هتحس هتعمل هيكون هتكون انشالله إنشالله شاء";
 
 /// صيغ التعظيم والدعاء والتحية: تتكرر في كل موضوع من الدرس، فكانت «صلى» و«وسلم» و«رضي» تصير عناوين.
 /// تُحذف كاملة قبل اختيار الكلمات (كلمة «الله» وحدها تبقى لتقرر أهميتها ندرتها بين المواضيع)
@@ -118,6 +120,19 @@ const FORMULAS: &[&str] = &[
     "سبحان الله",
     "ما شاء الله",
     "لا حول ولا قوة إلا بالله",
+    // صيغ كتبتها الترجمة بشكل آخر: «و» منفصلة، و«جزيتم خيرًا» (درس الموشن)، و«قال تعالى»
+    "صلى الله عليه و سلم",
+    "عليه الصلاة و السلام",
+    "سبحانه و تعالى",
+    "عز و جل",
+    "جل و علا",
+    "جزاكم الله خير",
+    "جزاك الله خيرا",
+    "جزيتم خيرا",
+    "انشاء الله",
+    "قال الله تعالى",
+    "قال تعالى",
+    "الله تعالى",
 ];
 
 fn stopwords() -> &'static HashSet<String> {
@@ -445,7 +460,10 @@ fn cosine(a: &Bag, b: &Bag) -> f64 {
 /// الوقفة قبل الجملة j: الفجوة بين الجملتين، أو وقفة مقيسة من الصوت تنتهي عند بدايتها.
 /// ترجمة يوتيوب المتدحرجة جملها متلاصقة (لا فجوات)، فكان الحدّ يقع على أقرب جملة ولو في وسط كلام متصل
 fn pause_before(cues: &[Cue], j: usize, pauses: &[[f64; 2]]) -> f64 {
-    let gap = cues[j].start - cues[j - 1].end;
+    // نهاية أبعد جملة قبلها لا الجملة السابقة وحدها: في الترجمة المتدحرجة جملة طويلة قد تبدأ قبل
+    // السابقة وتنتهي بعدها، فكانت «فجوة» تُرى وسط كلام ما زال يُقال (TA44)
+    let said_until = cues[..j].iter().map(|c| c.end).fold(f64::MIN, f64::max);
+    let gap = cues[j].start - said_until;
     let at = cues[j].start;
     let heard = pauses
         .iter()
@@ -580,6 +598,14 @@ fn display_form(surface: &str, key: &str) -> String {
     };
     let n = normalize_word(surface);
     let first = n.chars().next();
+    // «وبالصلاة» «فللوضوء»: العطف أولًا، ثم ما بعده كما يُعرض وحده
+    if matches!(first, Some('و' | 'ف'))
+        && matches!(n.chars().nth(1), Some('ب' | 'ك' | 'ل'))
+        && normalize_word(after(2)).starts_with(if n.chars().nth(1) == Some('ل') { "ل" } else { "ال" })
+        && n.chars().count() >= 6
+    {
+        return display_form(after(1), key);
+    }
     let rest = after(1);
     let rest_n = normalize_word(rest);
     // «وال…» «فال…» «بال…» «كال…»
@@ -601,7 +627,8 @@ fn display_form(surface: &str, key: &str) -> String {
 /// كلمة تتكرر في كل مكان من الكلام أداةٌ أيًّا كانت اللغة («chúng» و«tôi» في درس فيتنامي، حشو عامي
 /// لا تعرفه القائمة، «الله» في كل دقيقة من درس شرعي): كان وزنها في العنوان كأي كلمة فتغلب بكثرتها
 /// كلمات الموضوع نفسه. ملف قصير بقطعة واحدة: الوزن واحد للكل (التكرار وحده)
-fn block_idf(cues: &[Cue], keys: &[Vec<(String, String)>], block: f64) -> HashMap<String, f64> {
+/// ومعه نسبة القطع التي قيلت فيها الكلمة (0–1)
+fn block_idf(cues: &[Cue], keys: &[Vec<(String, String)>], block: f64) -> HashMap<String, (f64, f64)> {
     let Some(first) = cues.first() else { return HashMap::new() };
     let t0 = first.start;
     let t1 = cues.iter().map(|c| c.end).fold(t0, f64::max);
@@ -616,7 +643,10 @@ fn block_idf(cues: &[Cue], keys: &[Vec<(String, String)>], block: f64) -> HashMa
     // بين 0 و1: كلمة في قطعة واحدة 1، وفي كل القطع قرب الصفر
     let total = (n + 1) as f64;
     seen.into_iter()
-        .map(|(k, blocks)| (k.to_string(), (total / blocks.len() as f64).ln() / total.ln()))
+        .map(|(k, blocks)| {
+            let b = blocks.len() as f64;
+            (k.to_string(), ((total / b).ln() / total.ln(), b / n as f64))
+        })
         .collect()
 }
 
@@ -653,10 +683,16 @@ pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
             let mut scored: Vec<(&String, f64)> = tf
                 .iter()
                 .map(|(k, v)| {
-                    let w = spread.get(k.as_str()).copied().unwrap_or(1.0);
+                    let w = spread.get(k.as_str()).map_or(1.0, |s| s.0);
                     (k, v * w * (1.0 + (nt / df[k.as_str()]).ln()) + if *v >= 2.0 { 0.5 } else { 0.0 })
                 })
                 .collect();
+            // كلمة في أكثر من ¾ قطع الملف لا تُعرّف موضوعًا: كانت تملأ خانة العنوان الثالثة حين للموضوع
+            // كلمتان فقط من كلماته (TA42). موضوع واحد، أو موضوع لا كلمات له غيرها: تبقى
+            let everywhere = |k: &str| nt >= 2.0 && spread.get(k).is_some_and(|s| s.1 > 0.75);
+            if scored.iter().any(|(k, _)| !everywhere(k)) {
+                scored.retain(|(k, _)| !everywhere(k));
+            }
             scored.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(y.0)));
             let title = scored
                 .iter()
@@ -695,15 +731,54 @@ pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
 
 // ======================= مصادر النص =======================
 
+/// الاسم للمقارنة: حروف صغيرة، والحروف المفكوكة مركّبة. macOS (وملفات نُسخت منه) يكتب «أ» ألفًا ثم همزة
+/// (NFD) و«é» حرفين، فكان «درس أول.srt» لا يطابق «درس أول.mp4» المكتوب بالشكل المركّب (TA47)
+fn name_key(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars().flat_map(char::to_lowercase) {
+        let composed = match (out.chars().last(), c) {
+            (Some('ا'), '\u{0653}') => Some('آ'),
+            (Some('ا'), '\u{0654}') => Some('أ'),
+            (Some('ا'), '\u{0655}') => Some('إ'),
+            (Some('و'), '\u{0654}') => Some('ؤ'),
+            (Some('ي'), '\u{0654}') => Some('ئ'),
+            (Some('ه'), '\u{0654}') => Some('ۀ'),
+            _ => None,
+        };
+        match composed {
+            Some(k) => {
+                out.pop();
+                out.push(k);
+            }
+            // علامات لاتينية مفكوكة (é = e + ́): تُترك من الجهتين فيتطابق الشكلان
+            None if ('\u{0300}'..='\u{036F}').contains(&c) => {}
+            None => out.push(c),
+        }
+    }
+    // والشكل المركّب في الجهة الأخرى بلا علامته اللاتينية
+    out.chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ò' | 'ó' | 'ô' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            _ => c,
+        })
+        .collect()
+}
+
 /// ملف ترجمة بجانب الملف: «اسم.srt» أو «اسم.ar.vtt»…
 fn sidecar(input: &Path) -> Option<PathBuf> {
     let dir = input.parent()?;
-    let stem = input.file_stem()?.to_string_lossy().to_lowercase();
+    let stem = name_key(&input.file_stem()?.to_string_lossy());
     let files: Vec<(PathBuf, String)> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .map(|p| {
-            let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let name = p.file_name().map(|n| name_key(&n.to_string_lossy())).unwrap_or_default();
             (p, name)
         })
         .collect();
@@ -1179,19 +1254,37 @@ struct Memo {
     fingerprint: String,
 }
 
+/// البصمة وقراءة الذاكرة وكتابتها على خيط للقراءة والكتابة لا على خيط المهام: ملف على قرص شبكة أو
+/// قرص نائم كان يوقف كل ما يجري في التطبيق (أحداث التقدّم، المهام الأخرى) حتى يُقرأ (TA46)
 impl Memo {
-    fn open(c: &Ctx<'_>, input: &Path) -> Option<Self> {
+    async fn open(c: &Ctx<'_>, input: &Path) -> Option<Self> {
         if input.starts_with(c.work) {
             return None;
         }
         let cache = crate::analysis_cache::Cache::for_app(c.app)?;
-        match crate::analysis_cache::fingerprint(input) {
-            Ok(fingerprint) => Some(Memo { cache, fingerprint }),
-            Err(e) => {
+        let path = input.to_path_buf();
+        let fp = tauri::async_runtime::spawn_blocking(move || crate::analysis_cache::fingerprint(&path)).await;
+        match fp {
+            Ok(Ok(fingerprint)) => Some(Memo { cache, fingerprint }),
+            Ok(Err(e)) => {
                 log::info!("analysis cache: no fingerprint for {}: {e}", input.display());
                 None
             }
+            Err(_) => None,
         }
+    }
+
+    async fn get<T: serde::de::DeserializeOwned + Send + 'static>(&self, kind: &'static str, params: &str) -> Option<T> {
+        let (cache, fp, params) = (self.cache.clone(), self.fingerprint.clone(), params.to_string());
+        tauri::async_runtime::spawn_blocking(move || cache.get::<T>(kind, &fp, &params))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn put<T: Serialize + Send + 'static>(&self, kind: &'static str, params: &str, data: T) {
+        let (cache, fp, params) = (self.cache.clone(), self.fingerprint.clone(), params.to_string());
+        let _ = tauri::async_runtime::spawn_blocking(move || cache.put(kind, &fp, &params, &data)).await;
     }
 }
 
@@ -1240,22 +1333,48 @@ async fn transcribe_cached(
 ) -> Result<Option<(Vec<Cue>, Vec<Word>)>, AppError> {
     let params = speech_params(o);
     if let Some(m) = memo
-        && let Some(rows) = m.cache.get::<SpeechRows>("speech", &m.fingerprint, &params)
+        && let Some(rows) = m.get::<SpeechRows>("speech", &params).await
     {
         log::info!(
             "analysis cache: transcript reused ({} lines, {} words)",
             rows.cues.len(),
             rows.words.len()
         );
-        return Ok(Some(rows.into_parts()));
+        return Ok(Some(drop_loops(rows.into_parts())));
     }
     let found = transcribe(c, info, o, cancel).await?;
     // تفريغ بلا كلام يُحفظ أيضًا: نشيد أو موسيقى بلا كلام كانت تُعيد whisper كله (40 دقيقة لساعة) في
     // كل تحليل ثم «لا كلام» من جديد. ما يصل هنا انتهى whisper فيه وكتب ملفه، فالفراغ نتيجته لا عطل
     if let (Some(m), Some((cues, words))) = (memo, &found) {
-        m.cache.put("speech", &m.fingerprint, &params, &SpeechRows::new(cues, words));
+        m.put("speech", &params, SpeechRows::new(cues, words)).await;
     }
-    Ok(found)
+    Ok(found.map(drop_loops))
+}
+
+/// الجمل التي يكرّر فيها whisper نفسه بلا كلام: على 40 ث من ضجيج وردي (−50 dB) كتب «Felly, mae'r bwysig…
+/// sydd wedi'i gweld i'r bwysig…» بالويلزية حتى امتلأ السطر، فتصير كلماته مواضيع وعناوين. سطر من 10 كلمات
+/// فأكثر أقل من 40% منها مختلف حلقةٌ لا كلام («الله أكبر» ×4 ثماني كلمات فيبقى). تُترك كلماته معه (TA45).
+/// تُطبّق عند القراءة لا الحفظ، فتفريغ محفوظ قبلها يُنظَّف أيضًا
+fn drop_loops((cues, words): (Vec<Cue>, Vec<Word>)) -> (Vec<Cue>, Vec<Word>) {
+    let looping = |text: &str| {
+        let tokens: Vec<String> = text
+            .split(|c: char| !c.is_alphanumeric() && !is_mark(c))
+            .filter(|w| !w.is_empty())
+            .map(normalize_word)
+            .collect();
+        let distinct = tokens.iter().collect::<HashSet<_>>().len();
+        tokens.len() >= 10 && (distinct as f64) < tokens.len() as f64 * 0.4
+    };
+    let (keep, gone): (Vec<Cue>, Vec<Cue>) = cues.into_iter().partition(|c| !looping(&c.text));
+    if gone.is_empty() {
+        return (keep, words);
+    }
+    log::info!("transcript: {} looping whisper lines dropped", gone.len());
+    let words = words
+        .into_iter()
+        .filter(|w| !gone.iter().any(|g| w.start >= g.start - 0.01 && w.end <= g.end + 0.01))
+        .collect();
+    (keep, words)
 }
 
 /// الصمت من الذاكرة بالخيارات نفسها، وإلا القياس ثم الحفظ
@@ -1268,7 +1387,7 @@ async fn silences_cached(
 ) -> Result<Option<(Vec<[f64; 2]>, Option<super::SilenceLevels>)>, AppError> {
     let params = silence_params(o);
     if let Some(m) = memo
-        && let Some(rows) = m.cache.get::<SilenceRows>("silences", &m.fingerprint, &params)
+        && let Some(rows) = m.get::<SilenceRows>("silences", &params).await
     {
         log::info!("analysis cache: silences reused ({})", rows.silences.len());
         return Ok(Some((rows.silences, rows.levels)));
@@ -1279,7 +1398,7 @@ async fn silences_cached(
             silences: silences.clone(),
             levels: levels.clone(),
         };
-        m.cache.put("silences", &m.fingerprint, &params, &rows);
+        m.put("silences", &params, rows).await;
     }
     Ok(found)
 }
@@ -1314,7 +1433,7 @@ pub(super) async fn run_topics(
     }
     let input = Path::new(&info.path);
     // ذاكرة التحليل (R3-F19): تحليل الملف نفسه مرة ثانية لا يعيد whisper ولا قياس الصمت
-    let memo = Memo::open(c, input);
+    let memo = Memo::open(c, input).await;
     let (lo, hi) = range_of(o);
     // ترجمة فيلم كامل بجانب نسخة مقصوصة منه، أو ترجمة فيديو آخر: ما بعد نهاية الملف لا يُعدّ
     let in_file = hi.min(info.duration.map_or(f64::INFINITY, |d| d + 1.0));
@@ -1425,13 +1544,7 @@ pub(super) async fn run_topics(
             ..SegParams::default()
         },
     );
-    let end_max = info.duration.unwrap_or(f64::INFINITY).min(hi);
-    for t in &mut topics {
-        t.start = t.start.max(lo);
-        t.end = t.end.min(end_max);
-    }
-    // ترجمة أطول من الملف (ترجمة الفيديو الكامل بجانب نسخة مقصوصة): لا موضوع بطول سالب
-    topics.retain(|t| t.end > t.start);
+    fit_topics(&mut topics, lo, info.duration.unwrap_or(f64::INFINITY).min(hi));
     Ok(Some(TopicsResult {
         silences,
         levels,
@@ -1442,6 +1555,21 @@ pub(super) async fn run_topics(
     }))
 }
 
+/// المواضيع داخل المدى المحلَّل [lo، end_max]. ترجمة أطول من الملف (ترجمة الفيديو الكامل بجانب نسخة
+/// مقصوصة): لا موضوع بطول سالب ولا بعد نهاية الملف. مشتركة بين الملف والرابط (TA50)
+fn fit_topics(topics: &mut Vec<Topic>, lo: f64, end_max: f64) {
+    for t in topics.iter_mut() {
+        t.start = t.start.max(lo);
+        t.end = t.end.min(end_max);
+    }
+    topics.retain(|t| t.end > t.start);
+}
+
+/// أقصر وقفة كما في قياس الصمت: قيمة غير رقمية (NaN من الواجهة) = الافتراضية، لا «لا وقفات» (TA17)
+fn min_pause(o: &ConvertOptions) -> f64 {
+    o.silence_min.filter(|v| v.is_finite()).unwrap_or(0.6).clamp(0.1, 30.0)
+}
+
 /// وقفات من أوقات الكلمات (ترجمة الموقع بلا صوت منزَّل): فجوة بين كلمتين أو جملتين لا تقل عن `min`
 pub fn gaps_as_silences(cues: &[Cue], words: &[Word], min: f64) -> Vec<[f64; 2]> {
     let spans: Vec<(f64, f64)> = if words.is_empty() {
@@ -1450,13 +1578,17 @@ pub fn gaps_as_silences(cues: &[Cue], words: &[Word], min: f64) -> Vec<[f64; 2]>
         // نهاية الكلمة هنا بداية التالية، فالفجوة تظهر فقط حين تنتهي جملتها قبل التالية
         words.iter().map(|w| (w.start, w.end)).collect()
     };
-    spans
-        .windows(2)
-        .filter_map(|p| {
-            let (a, b) = (p[0].1, p[1].0);
-            (b - a >= min).then_some([a, b])
-        })
-        .collect()
+    // الفجوة بعد أبعد نهاية حتى الآن: جمل الترجمة المتدحرجة تتداخل، وجملة قصيرة داخل أطول منها كانت
+    // تعطي «وقفة» بعدها والكلام مستمر في الجملة الطويلة (TA43)
+    let mut out = Vec::new();
+    let mut until = f64::MIN;
+    for (i, &(s, e)) in spans.iter().enumerate() {
+        if i > 0 && s - until >= min {
+            out.push([until, s]);
+        }
+        until = until.max(e);
+    }
+    out
 }
 
 /// صيغة الصوت للتحليل: أفضل صوت حتى 70k بلا DRC، وإلا أي صوت بلا DRC، وإلا أي شيء
@@ -1492,8 +1624,7 @@ pub(super) async fn run_topics_url(
         words.retain(|w| w.end > lo && w.start < hi);
         if !cues.is_empty() {
             // أقصر وقفة كما في قياس الصمت (قيمة غير رقمية = الافتراضية، لا «لا وقفات»)
-            let min = o.silence_min.filter(|v| v.is_finite()).unwrap_or(0.6).clamp(0.1, 30.0);
-            let silences = gaps_as_silences(&cues, &words, min);
+            let silences = gaps_as_silences(&cues, &words, min_pause(o));
             let mut topics = topics_from(
                 &cues,
                 &SegParams {
@@ -1502,12 +1633,7 @@ pub(super) async fn run_topics_url(
                 },
             );
             // أبعد نهاية لا نهاية آخر جملة بدايةً: جملة طويلة قبلها قد تنتهي بعدها فيُقصّ موضوعها
-            let end_max = cues.iter().map(|q| q.end).fold(lo, f64::max).min(hi);
-            for t in &mut topics {
-                t.start = t.start.max(lo);
-                t.end = t.end.min(end_max);
-            }
-            topics.retain(|t| t.end > t.start);
+            fit_topics(&mut topics, lo, cues.iter().map(|q| q.end).fold(lo, f64::max).min(hi));
             return Ok(Some(TopicsResult {
                 silences,
                 levels: None,
@@ -1658,6 +1784,12 @@ mod tests {
         assert_eq!(keys("les débutants pour les animations"), vec!["débutants", "animation"]);
         // كلمات تشبه الحشو لكنها مواضيع: النبي، النحو، الحول، الدول
         assert_eq!(keys("النبي النحو الحول الدول"), vec!["نبي", "نحو", "حول", "دول"]);
+        // TA39: صيغ بشكل آخر، و«إن شاء» في آخر سطر و«الله» في التالي
+        assert_eq!(keys("جزيتم خيرًا يا شباب في الإكسبورت"), vec!["شباب", "اكسبورت"]);
+        assert_eq!(keys("النبي صلى الله عليه و سلم قال تعالى الصيام"), vec!["نبي", "صيام"]);
+        assert_eq!(keys("بريسيتس إن شاء"), vec!["بريسيتس"]);
+        // TA40: «عندنا» «كله» «هنعمله» كانت عناوين دروس الموشن
+        assert_eq!(keys("عندنا الصوت كله اللي هنعمله"), vec!["صوت"]);
     }
 
     #[test]
@@ -1682,6 +1814,11 @@ mod tests {
         assert_eq!(display_form("وضوء", "وضوء"), "وضوء");
         assert_eq!(display_form("لله", "لله"), "لله");
         assert_eq!(display_form("والد", "والد"), "والد");
+        // TA41: عطف وجر معًا قبل «ال»
+        assert_eq!(display_form("وبالصلاة", "صلاه"), "الصلاة");
+        assert_eq!(display_form("فللوضوء", "وضوء"), "الوضوء");
+        assert_eq!(display_form("وبلال", "وبلال"), "وبلال");
+        assert_eq!(keys("وبالصلاة فللوضوء وكالصيام"), vec!["صلاه", "وضوء", "صيام"]);
     }
 
     /// موضوعان بينهما 50 ث موسيقى بلا كلام: أوضح حدّ في الملف، وكان يضيع لأن لا جملة تبدأ قربه
@@ -1739,6 +1876,34 @@ mod tests {
         // كلمتا الموضوع أولًا، وكانت «chúng» (أكثر الكلمات تكرارًا) أول العنوان
         let firsts: Vec<Vec<&str>> = topics.iter().map(|t| t.title.split(" · ").take(2).collect()).collect();
         assert_eq!(firsts, vec![vec!["easing", "keyframe"], vec!["layers", "masking"]], "{topics:?}");
+        // TA42: ولا تملأ الخانة الثالثة وهي في كل قطع الملف
+        assert_eq!(
+            topics.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+            vec!["easing · keyframe", "layers · masking"]
+        );
+    }
+
+    /// TA50: ما كان مراجعةً فقط (TA15، TA17، TA18) صار باختبار
+    #[test]
+    fn topics_fit_the_range_and_pauses_keep_their_default() {
+        let t = |s: f64, e: f64| Topic {
+            start: s,
+            end: e,
+            title: String::new(),
+            text: String::new(),
+        };
+        let mut topics = vec![t(0.0, 40.0), t(40.0, 95.0), t(130.0, 160.0)];
+        // مدى من 10 ث، والملف 101 ث وترجمته أطول منه
+        fit_topics(&mut topics, 10.0, 101.0);
+        assert_eq!(topics, vec![t(10.0, 40.0), t(40.0, 95.0)]);
+        let o = |m: Option<f64>| ConvertOptions {
+            silence_min: m,
+            ..ConvertOptions::default()
+        };
+        assert_eq!(min_pause(&o(Some(f64::NAN))), 0.6);
+        assert_eq!(min_pause(&o(None)), 0.6);
+        assert_eq!(min_pause(&o(Some(0.01))), 0.1);
+        assert_eq!(min_pause(&o(Some(1.5))), 1.5);
     }
 
     #[test]
@@ -1905,6 +2070,40 @@ mod tests {
         assert_eq!(gaps_as_silences(&[], &words, 0.6), vec![[2.0, 3.0]]);
         let cues = vec![cue(0.0, 2.0, "a"), cue(2.2, 4.0, "b"), cue(5.0, 6.0, "c")];
         assert_eq!(gaps_as_silences(&cues, &[], 0.6), vec![[4.0, 5.0]]);
+        // TA43: جملة قصيرة داخل أطول منها (متدحرجة): لا وقفة بعدها والطويلة ما زالت تُقال
+        let rolling = vec![cue(0.0, 6.0, "a"), cue(1.0, 2.0, "b"), cue(3.0, 7.0, "c"), cue(8.0, 9.0, "d")];
+        assert_eq!(gaps_as_silences(&rolling, &[], 0.6), vec![[7.0, 8.0]]);
+        // TA44: والحدّ لا يرى فجوة قبل «c» (كانت 1 ث بعد نهاية «b»)
+        assert_eq!(pause_before(&rolling, 2, &[]), 0.0);
+        assert_eq!(pause_before(&rolling, 3, &[]), 1.0);
+    }
+
+    /// TA45: ما كتبه whisper على 40 ث من الضجيج (ملف noise.srt من الاختبار الحقيقي)، وكلام حقيقي يبقى
+    #[test]
+    fn whisper_loops_on_noise_are_dropped() {
+        let noise = "Felly, mae'r bwysig yng Nghymru wedi'i gweld i'r bwysig sydd wedi'u gweld i'r bwysig sydd wedi'i \
+            gweld i'r bwysig sydd wedi'i gweld i'r bwysig sydd wedi'i gweld i'r bwysig sydd wedi'i gweld i'";
+        let w = |s: f64, e: f64| Word {
+            w: "x".into(),
+            start: s,
+            end: e,
+            last: false,
+        };
+        let (cues, words) = drop_loops((
+            vec![
+                cue(0.0, 30.0, noise),
+                cue(
+                    30.0,
+                    40.0,
+                    "Yn ymwneud, mae'r ddweud yn ymwneud yn ymwneud, mae'r ddweud yn ymwneud yn ymwneud.",
+                ),
+                cue(40.0, 44.0, "الله أكبر الله أكبر الله أكبر الله أكبر"),
+                cue(44.0, 50.0, "ثم نبدأ بشرح شروط الصلاة وأولها الطهارة من الحدث والنجس في البدن"),
+            ],
+            vec![w(1.0, 2.0), w(41.0, 42.0)],
+        ));
+        assert_eq!(cues.iter().map(|c| c.start).collect::<Vec<_>>(), vec![40.0, 44.0]);
+        assert_eq!(words.len(), 1);
     }
 
     #[test]
@@ -1927,6 +2126,12 @@ mod tests {
         let cues = read_subs(&found);
         assert_eq!(cues.len(), 1);
         assert_eq!((cues[0].start, cues[0].text.as_str()), (1.0, "مرحبا"));
+        // TA47: ترجمة باسم مفكوك (NFD كما يكتبه macOS) لفيديو باسم مركّب
+        let v2 = dir.join("درس أول café.mp4");
+        std::fs::write(&v2, b"").unwrap();
+        std::fs::write(dir.join("درس ا\u{0654}ول cafe\u{0301}.srt"), "").unwrap();
+        assert!(sidecar(&v2).is_some_and(|p| p.to_string_lossy().contains("cafe\u{0301}")));
+        assert_eq!(name_key("إ ا\u{0655} Ä"), "إ إ a");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

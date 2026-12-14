@@ -68,7 +68,18 @@ pub fn floor_and_speech(db: &[f32]) -> Option<(f64, f64)> {
         s = db.to_vec();
     }
     s.sort_by(f32::total_cmp);
-    Some((f64::from(percentile(&s, 0.10)), f64::from(percentile(&s, 0.90))))
+    let lo = percentile(&s, 0.10);
+    let mut hi = percentile(&s, 0.90);
+    // كلام قليل في تسجيل طويل (أقل من 10% من الإطارات: مسجّل يعمل ساعة وفيه دقائق كلام): المئين 90
+    // ضجيجٌ أيضًا، فكان «لا فرق بين الكلام والضجيج» ولا صمت أبدًا. حين يكون أغلب الملف (80%) أرضية ثابتة
+    // (3 dB حول المئين 10) فالكلام من أعلى 1%. الموسيقى المتصلة لا أرضية ثابتة فيها فلا تتغيّر (TA49)
+    if hi - lo < 10.0 {
+        let steady = s.partition_point(|d| *d <= lo + 3.0);
+        if steady as f64 >= s.len() as f64 * 0.8 {
+            hi = hi.max(percentile(&s, 0.99));
+        }
+    }
+    Some((f64::from(lo), f64::from(hi)))
 }
 
 /// العتبة التلقائية: فوق مستوى الضجيج بـ 30% من المسافة إلى الكلام (بين 4 و15 dB).
@@ -242,7 +253,7 @@ fn levels_with_stall(
         "-sn",
         // العينة الأولى عند بداية المدى: صوت يبدأ بعد الصورة (0.5 ث) كان يُعدّ من أول عينة فتسبق كل علامة بقدره
         "-af",
-        "aresample=async=1:first_pts=0",
+        "aresample=async=1:first_pts=0,highpass=f=80",
         "-ac",
         "1",
         "-ar",
@@ -463,6 +474,22 @@ mod tests {
         let lv = noisy(&[(-16.0, 100), (-37.0, 50), (-16.0, 100)]);
         assert!(find_silences(&lv, Some(-40.0), None).0.is_empty());
         assert_eq!(find_silences(&lv, Some(-30.0), None).0.len(), 1);
+    }
+
+    /// TA49: ساعة مسجّل فيها 5% كلام: كانت بلا صمت كلها لأن المئين 90 ضجيج
+    #[test]
+    fn little_speech_in_a_long_recording() {
+        let mut p = vec![(-50.0, 300)];
+        for _ in 0..5 {
+            p.extend([(-15.0, 3), (-50.0, 57)]);
+        }
+        let lv = noisy(&p);
+        let (runs, thr) = find_silences(&lv, None, None);
+        assert!(thr.is_some_and(|t| t > -48.0 && t < -30.0), "{thr:?}");
+        assert_eq!(runs.len(), 6);
+        // موسيقى متصلة بمستويات مختلفة: لا أرضية ثابتة، فلا صمت كما كانت
+        let music = noisy(&[(-20.0, 100), (-26.0, 100), (-23.0, 100), (-14.0, 5)]);
+        assert_eq!(find_silences(&music, None, None).1, None);
     }
 
     #[test]
