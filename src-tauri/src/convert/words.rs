@@ -253,7 +253,8 @@ const LOOP: usize = 3;
 
 /// whisper في صمت أو ضجيج خفيف يدور على جملة واحدة: على ملف ضجيج 40 ث كتب «ومصادر الثاني» تسع مرات،
 /// مقطعًا كل 4 ث، فكانت تصير أسطر ترجمة ومواضيع من كلام لم يُقل. ثلاثة مقاطع متتالية فأكثر بالنص نفسه
-/// (بتهجئة موحّدة): يبقى أولها وحده، فتكرار حقيقي مرتين («الله أكبر، الله أكبر») يبقى
+/// (بتهجئة موحّدة) وأطوالها واحدة: يبقى أولها وحده. تكرار حقيقي مرتين («الله أكبر، الله أكبر») يبقى، وكذلك
+/// التلقين (المعلم يعيد الآية ثلاثًا): أطوال الكلام المكرر تختلف، ودوران whisper مقاطع بطول واحد (4.000 ث)
 fn whisper_loops(segs: &[&Value]) -> Vec<bool> {
     let keys: Vec<String> = segs
         .iter()
@@ -274,12 +275,24 @@ fn whisper_loops(segs: &[&Value]) -> Vec<bool> {
         while j < keys.len() && keys[j] == keys[i] {
             j += 1;
         }
-        if j - i >= LOOP && !keys[i].is_empty() {
+        if j - i >= LOOP && !keys[i].is_empty() && even_lengths(&segs[i..j]) {
             drop[i + 1..j].fill(true);
         }
         i = j;
     }
     drop
+}
+
+/// مقاطع بطول واحد (±0.15 ث)، إلا واحدًا قد يقطعه آخر الملف
+fn even_lengths(segs: &[&Value]) -> bool {
+    let mut lens: Vec<f64> = segs
+        .iter()
+        .map(|s| (s["offsets"]["to"].as_f64().unwrap_or(0.0) - s["offsets"]["from"].as_f64().unwrap_or(0.0)) / 1000.0)
+        .collect();
+    lens.sort_by(f64::total_cmp);
+    let mid = lens[lens.len() / 2];
+    let close = lens.iter().filter(|l| (*l - mid).abs() <= 0.15).count();
+    close >= LOOP && close + 1 >= lens.len()
 }
 
 /// كلمة تبدأ قبل وقت مقطعها بأكثر من هذا (ث) بدأت في الصمت قبله
@@ -848,6 +861,16 @@ mod tests {
         let w = parse_whisper_json(&format!(r#"{{"transcription":[{}]}}"#, segs.join(",")), 0.0);
         let text: Vec<&str> = w.iter().map(|w| w.w.as_str()).collect();
         assert_eq!(text, ["الله", "أكبر", "الله", "أكبر", "بحاجة", "لتجمع", "ومصادر", "الثاني"]);
+        // التلقين: الآية نفسها ثلاث مرات بأطوال مختلفة تبقى كلها
+        let teach = |from: u32, to: u32| {
+            format!(
+                r#"{{"offsets":{{"from":{from},"to":{to}}},"text":" قل هو الله أحد","tokens":[{{"text":" قل","offsets":{{"from":0,"to":0}},"t_dtw":{}}}]}}"#,
+                from / 10
+            )
+        };
+        let segs = [teach(0, 2600), teach(5000, 8100), teach(10000, 12300)];
+        let w = parse_whisper_json(&format!(r#"{{"transcription":[{}]}}"#, segs.join(",")), 0.0);
+        assert_eq!(w.len(), 3);
     }
 
     /// «النبي» في محاضرة يوتيوب: DTW 1.1 ث قبل مقطعها (110.2 ث)، وترجمة يوتيوب عند 110.16
