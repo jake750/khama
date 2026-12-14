@@ -214,8 +214,15 @@ pub fn parse_whisper_json(text: &str, offset: f64) -> Vec<Word> {
                 }
             }
         }
+        // وقت المقطع نفسه (من رموز الوقت لا من DTW): كلمة يضعها DTW قبله بأكثر من 0.3 ث بدأت في الصمت قبله
+        // («النبي» 1.1 ث قبل مقطعها، و«الضن» 1 ث، وترجمة يوتيوب تضعهما عند بداية المقطع). لا يحدث في
+        // تسجيلات قرة أعين الست
+        let seg_from = seg["offsets"]["from"].as_f64().map(|f| f / 1000.0 + offset);
         for (p, k) in parts.iter_mut().zip(&toks) {
             p.1 = word_start(k);
+            if let Some(f) = seg_from.filter(|f| p.1 < f - SEG_EARLY) {
+                p.1 = f - SEG_LEAD;
+            }
         }
         // «[موسيقى]» و«(تصفيق)» و«♪»: وصف للصوت يكتبه whisper حين لا كلام، كما في ترجمة يوتيوب.
         // كان كلمة بوقتها تظهر في سطر الترجمة
@@ -274,6 +281,11 @@ fn whisper_loops(segs: &[&Value]) -> Vec<bool> {
     }
     drop
 }
+
+/// كلمة تبدأ قبل وقت مقطعها بأكثر من هذا (ث) بدأت في الصمت قبله
+const SEG_EARLY: f64 = 0.3;
+/// ما يسبق به أول الكلام وقت المقطع عادة (ث)
+const SEG_LEAD: f64 = 0.05;
 
 /// قفزة بين رمزين من كلمة واحدة لا يأخذها نطق حروفها (ث)
 const TOKEN_JUMP: f64 = 0.75;
@@ -606,7 +618,13 @@ pub fn align(cues: &[Cue], heard: &[Word]) -> Vec<Word> {
             let mut from = out.last().map_or(0.0, |w| w.end).max(cue.start.min(next - room));
             // لا مكان بين كلمتين مسموعتين متلاصقتين: ما لم يُسمع قيل داخل التي قبله (التفريغ ألصقه بها أو
             // أسقطه)، فيأخذ من وقتها بطوله. كان يأخذ 0.05 ث لكل كلمة فوق الكلمة التالية، فتتأخر هي وما بعدها
-            if prev_heard && let Some(p) = out.last_mut() {
+            // وكذلك كلمة مسموعة ممدودة حتى التالية في جملتها نفسها (SW-47). من جملة قبلها لا: كانت الفائتة تبدأ
+            // قبل جملتها («وش ظلمًا» 1.4 ث قبل سطرها في محاضرة يوتيوب)
+            let same_cue = i > 0 && script[i - 1].1 == ci;
+            if prev_heard
+                && (same_cue || next - from < room)
+                && let Some(p) = out.last_mut()
+            {
                 let own = (p.w.chars().count() + 1) as f64;
                 let cut = p.start + (next.max(p.start) - p.start) * own / (own + total as f64);
                 if cut > p.start + 0.02 && cut < from {
@@ -830,6 +848,45 @@ mod tests {
         let w = parse_whisper_json(&format!(r#"{{"transcription":[{}]}}"#, segs.join(",")), 0.0);
         let text: Vec<&str> = w.iter().map(|w| w.w.as_str()).collect();
         assert_eq!(text, ["الله", "أكبر", "الله", "أكبر", "بحاجة", "لتجمع", "ومصادر", "الثاني"]);
+    }
+
+    /// «النبي» في محاضرة يوتيوب: DTW 1.1 ث قبل مقطعها (110.2 ث)، وترجمة يوتيوب عند 110.16
+    #[test]
+    fn word_far_before_its_segment_starts_with_the_segment() {
+        let j = r#"{"transcription":[{"offsets":{"from":110200,"to":112300},"tokens":[
+            {"text":" الن","offsets":{"from":110200,"to":110200},"t_dtw":10916},
+            {"text":"بي","offsets":{"from":110200,"to":110200},"t_dtw":11036},
+            {"text":" صلى","offsets":{"from":110200,"to":110200},"t_dtw":11050}
+        ]}]}"#;
+        let w = parse_whisper_json(j, 0.0);
+        assert!((w[0].start - (110.2 - SEG_LEAD)).abs() < 1e-9, "{}", w[0].start);
+        assert!((w[1].start - (110.5 - DTW_LEAD)).abs() < 1e-9);
+    }
+
+    /// ما لم يُسمع في أول جملة لا يأخذ من كلمة مسموعة في الجملة قبلها: يبقى في جملته
+    #[test]
+    fn unheard_words_do_not_start_before_their_own_line() {
+        let cues = vec![
+            Cue {
+                start: 3.0,
+                end: 5.8,
+                text: "هذا أبو بكر".into(),
+            },
+            Cue {
+                start: 6.0,
+                end: 7.6,
+                text: "وش ظلمًا كثيرًا".into(),
+            },
+        ];
+        let h = |w: &str, s: f64, e: f64| Word {
+            w: w.into(),
+            start: s,
+            end: e,
+            last: false,
+        };
+        let heard = [h("هذا", 3.2, 3.4), h("هو", 3.4, 3.5), h("بكر", 3.5, 4.7), h("كثيرا", 6.6, 7.0)];
+        let out = align(&cues, &heard);
+        assert!(out[3].start >= 6.0 - 1e-9, "«وش» في سطرها: {}", out[3].start);
     }
 
     /// «فهذا» على الملف الحقيقي: «ف» عند 39.2 ث في الصمت و«هذا» عند 41.06. البداية بعد القفزة لا قبلها،
