@@ -165,11 +165,54 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         return run_stems(&c, &p, &infos[0], o, cancel).await;
     }
 
+    // ---- مكان الناتج ----
+    // قبل فصل الصوت وقياس العلوّ: مجلد لا يُنشأ (قرص منزوع، بلا إذن) أو قرص ممتلئ كان يظهر بعد دقائق
+    // من عمل النموذج، فتضيع كلها
+    let dir = output_dir_for(app, o, &first_path)?;
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
+    let parts = PartDir::new(&dir)?;
+    let voice_only = wants_voice_only(&p, o, &infos);
+    check_space(&p, o, &infos, &parts.0, &work, voice_only)?;
+    let stem = first_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    let stem = if infos.len() > 1 { format!("{stem} merged") } else { stem };
+    let folder_out = p.kind == PKind::Sequence || !o.split_at.is_empty();
+    let tail_name = if folder_out {
+        format!(" {}", if p.kind == PKind::Sequence { p.suffix } else { "parts" })
+    } else {
+        format!(" [{}].{}", p.suffix, p.ext)
+    };
+    let stem = short_stem(&stem, &tail_name);
+    let final_name = format!("{stem}{tail_name}");
+    // رقم العملية في الاسم: أرقام المهام تبدأ من 1 كل جلسة، فمجلد أجزاء بقي من جلسة أُغلقت وسط تقسيم
+    // كان يُكمل به تقسيم جديد بالرقم نفسه ويُسلَّم معه
+    let temp = parts.0.join(format!(
+        "{}-{id}-part{}",
+        std::process::id(),
+        if folder_out { String::new() } else { format!(".{}", p.ext) }
+    ));
+    // ترجمة المقطع (توقيتها من صفره) تُكتب الآن بجانب الجزء وتُنقل معه: كانت تُكتب بعد التسليم وفشلها
+    // يُسجَّل فقط، فيصل الريل بلا ترجمة ولا خطأ
+    let mut srt = TempFile(
+        (!folder_out)
+            .then_some(o.sidecar_srt.as_deref())
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| -> Result<PathBuf, AppError> {
+                let f = temp.with_extension("srt");
+                std::fs::write(&f, s).map_err(|e| crate::errors::ffmpeg_error(&e.to_string(), "outputDirCreate", 2))?;
+                Ok(f)
+            })
+            .transpose()?,
+    );
+
     // ---- إزالة الموسيقى قبل القص (مقاطع الريلز) ----
     // يُفصل مدى المقطع وحده [start, end] فيبدأ الصوت النظيف من صفره كالصورة المقصوصة، ثم يحلّ محلّ
     // صوت الملف: الحذف (cut) وتوحيد الصوت يمرّان عليه بأوقات القص نفسها (args.rs، replace_idx)
     let voiced;
-    let o = if wants_voice_only(&p, o, &infos) {
+    let o = if voice_only {
         let start = o.start.filter(|v| *v > 0.0);
         let model = separate::sep_model("voice");
         let Some(wav) = separate::separate_wav(
@@ -222,29 +265,7 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         }
     }
 
-    // ---- مكان الناتج ----
-    let dir = output_dir_for(app, o, &first_path)?;
-    std::fs::create_dir_all(&dir).map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
-    let stem = first_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".into());
-    let stem = if infos.len() > 1 { format!("{stem} merged") } else { stem };
-    let folder_out = p.kind == PKind::Sequence || !o.split_at.is_empty();
-    let final_name = if folder_out {
-        format!("{stem} {}", if p.kind == PKind::Sequence { p.suffix } else { "parts" })
-    } else {
-        format!("{stem} [{}].{}", p.suffix, p.ext)
-    };
-    // نكتب في مجلد مؤقت مخفي داخل مجلد الحفظ (نفس القرص)، ثم نعيد التسمية (لحظية) عند النجاح
-    let parts = PartDir::new(&dir)?;
-    // رقم العملية في الاسم: أرقام المهام تبدأ من 1 كل جلسة، فمجلد أجزاء بقي من جلسة أُغلقت وسط تقسيم
-    // كان يُكمل به تقسيم جديد بالرقم نفسه ويُسلَّم معه
-    let temp = parts.0.join(format!(
-        "{}-{id}-part{}",
-        std::process::id(),
-        if folder_out { String::new() } else { format!(".{}", p.ext) }
-    ));
+    // ---- الناتج: مجلد مؤقت مخفي داخل مجلد الحفظ (نفس القرص)، ثم إعادة تسمية (لحظية) عند النجاح ----
     let target = if folder_out {
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp)?;
@@ -346,7 +367,94 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         cleanup();
         return Err(AppError::with_detail("moveFailed", e.to_string()));
     }
+    if let Some(srt) = srt.keep() {
+        // الاسم محجوز بجانبه (unique_path_beside لا يعطي اسمًا بجانبه .srt)
+        let to = dest.with_extension("srt");
+        match std::fs::rename(&srt, &to) {
+            Err(e) => {
+                let _ = std::fs::remove_file(&srt);
+                log::error!("convert {id}: srt: {e}");
+            }
+            // الهاتف: الترجمة تُنقل إلى مجلد الحفظ العام مع المقطع (كانت تُكتب بجانب مساره داخل التطبيق)
+            Ok(()) => {
+                if let Err(e) = deliver(app, to).await {
+                    log::error!("convert {id}: srt: {e:?}");
+                }
+            }
+        }
+    }
     Ok(Some((deliver(app, dest).await?, None)))
+}
+
+/// ملف مؤقت يُحذف إن لم يُسلَّم (إلغاء، خطأ، أي return مبكر)
+struct TempFile(Option<PathBuf>);
+
+impl TempFile {
+    fn keep(&mut self) -> Option<PathBuf> {
+        self.0.take()
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        if let Some(f) = &self.0 {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+/// أطول جذع اسم (بايت UTF-8) يبقى معه الاسم كاملًا («جذع [لاحقة].ext (12)») تحت حد 255 لاسم الملف في
+/// Windows (255 وحدة UTF-16) وAndroid/Linux (255 بايت): عنوان طويل (عنوان فيديو يوتيوب، اسم موضوع) كان
+/// يُفشل التسليم بعد انتهاء الترميز كله. القص على حرف كامل، بلا مسافة أو نقطة في آخره (Windows يرفضهما)
+pub(super) fn short_stem(stem: &str, tail: &str) -> String {
+    // « (999)» من unique_path، وهامش لـ «_%05d» في مجلد التسلسل
+    let max = 255usize.saturating_sub(tail.len() + 12).max(16);
+    if stem.len() <= max {
+        return stem.to_string();
+    }
+    let mut cut = max;
+    while !stem.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    stem[..cut].trim_end_matches([' ', '.', '\u{200f}', '\u{200e}']).to_string()
+}
+
+/// المساحة الحرة قبل البدء: قرص ممتلئ كان يظهر بعد الترميز كله (وفي الريلز بعد دقائق من فصل الصوت) بخطأ
+/// FFmpeg «No space left». التقدير بحجم المصدر في المدى المطلوب: صيغ المونتاج أكبر من المصدر عادة، والصيغ
+/// المضغوطة ربعه أو أقل، فالخطأ لا يظهر إلا حين لا يتسع الناتج يقينًا. وصوت النموذج (WAV) في مجلد العمل
+fn check_space(p: &Preset, o: &ConvertOptions, infos: &[MediaInfo], out: &Path, work: &Path, voice: bool) -> Result<(), AppError> {
+    let total: f64 = infos.iter().map(|i| i.duration.unwrap_or(0.0)).sum();
+    let bytes: u64 = infos.iter().filter_map(|i| std::fs::metadata(&i.path).ok()).map(|m| m.len()).sum();
+    if total <= 0.0 || bytes == 0 {
+        return Ok(());
+    }
+    let span = o.end.unwrap_or(total).min(total) - o.start.unwrap_or(0.0).max(0.0);
+    let share = (span / total).clamp(0.0, 1.0) * bytes as f64;
+    let factor = if is_edit_preset(p.id) { 1.0 } else { 0.25 };
+    const SLACK: f64 = 32e6;
+    let need_out = share * factor + SLACK;
+    // الصوت وحده بعد النموذج: ستيريو 44.1kHz بـ 16 بت
+    let need_work = if voice { span.max(0.0) * 176_400.0 + SLACK } else { 0.0 };
+    let short = |dir: &Path, need: f64| match crate::download::disk_free(dir) {
+        Some(free) if (free as f64) < need => Some(format!(
+            "{}: {} MB free, about {} MB needed",
+            dir.display(),
+            free / 1_000_000,
+            (need / 1e6).ceil()
+        )),
+        _ => None,
+    };
+    // القرص نفسه للاثنين: الحاجة مجموعة
+    let same = crate::download::disk_free(out) == crate::download::disk_free(work) && voice;
+    let detail = if same {
+        short(out, need_out + need_work)
+    } else {
+        short(out, need_out).or_else(|| short(work, need_work))
+    };
+    match detail {
+        Some(d) => Err(AppError::with_detail("diskFull", d)),
+        None => Ok(()),
+    }
 }
 
 /// مجلد مخفي للملفات غير المكتملة داخل مجلد الحفظ (T-52). كان الملف المؤقت يُكتب في مجلد
@@ -480,7 +588,6 @@ pub fn queue_convert(app: &AppHandle, request: ConvertRequest, id: Option<u64>) 
     let app2 = app.clone();
     // للسجلّ: التحويلات (ومنها المجلدات المراقَبة) تُسجَّل كالتنزيلات (U-62، U-75)
     let (source, preset_id) = (request.inputs.first().cloned().unwrap_or_default(), request.preset.clone());
-    let sidecar = request.options.sidecar_srt.clone().filter(|s| !s.trim().is_empty());
     tauri::async_runtime::spawn(async move {
         emit(
             &app2,
@@ -549,12 +656,6 @@ pub fn queue_convert(app: &AppHandle, request: ConvertRequest, id: Option<u64>) 
             let _ = tokio::fs::remove_dir_all(root.join(format!("c{id}"))).await;
         }
         app2.state::<Jobs>().cancels.lock_ok().remove(&id);
-        // ترجمة المقطع بجانبه، بتوقيت يبدأ من صفره (حسبتها الواجهة بعد حذف الصمت)
-        if let (Some(file), Some(srt)) = (update.file.as_deref().filter(|_| update.state == "done"), sidecar.as_deref())
-            && let Err(e) = tokio::fs::write(Path::new(file).with_extension("srt"), srt).await
-        {
-            log::error!("convert {id}: srt: {e}");
-        }
         if let Some(file) = update.file.as_deref().filter(|_| update.state == "done") {
             let entry = convert_history_entry(
                 &source,
@@ -644,7 +745,7 @@ async fn run_detect(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOption
     if p.id != "detect_silence" && info.video.is_none() {
         return Err(AppError::new("noVideoStream"));
     }
-    let dur = o.end.unwrap_or(info.duration.unwrap_or(0.0)) - o.start.unwrap_or(0.0);
+    let dur = detect_span(o, info);
     if p.id == "detect_silence" {
         let Some((found, levels)) = detect_silences(c, info, o, cancel).await? else {
             return Ok(None);
@@ -691,6 +792,17 @@ async fn run_detect(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOption
     Ok(Some((PathBuf::from(&info.path), Some(parse_markers(p.id, &log).into()))))
 }
 
+/// مدة ما يُحلَّل، للنسبة: نهاية بعد آخر الملف (موضوع «حتى النهاية»، مدة مقرّبة للأعلى) كانت تُبقي النسبة
+/// دون 100% حتى ينتهي التحليل فجأة
+pub(super) fn detect_span(o: &ConvertOptions, info: &MediaInfo) -> f64 {
+    let end = match (o.end, info.duration) {
+        (Some(e), Some(d)) if d > 0.0 => e.min(d),
+        (Some(e), _) => e,
+        (None, d) => d.unwrap_or(0.0),
+    };
+    end - o.start.unwrap_or(0.0)
+}
+
 /// فترات الصمت بعتبة الملف نفسه (انظر silence.rs)، مع تقدّم «تحليل» على البطاقة
 pub(super) async fn detect_silences(
     c: &Ctx<'_>,
@@ -699,7 +811,7 @@ pub(super) async fn detect_silences(
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<(Vec<[f64; 2]>, Option<silence::SilenceLevels>)>, AppError> {
     let t0 = o.start.unwrap_or(0.0);
-    let dur = o.end.unwrap_or(info.duration.unwrap_or(0.0)) - t0;
+    let dur = detect_span(o, info);
     let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let levels = silence::levels_file(
         c.tools,
@@ -741,8 +853,10 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
         return Err(AppError::new("noAudioStream"));
     }
     let src_ext = first_path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let trimmed = o.start.is_some_and(|v| v > 0.0) || o.end.is_some();
     let ext = if info.video.is_some() {
-        if matches!(src_ext.as_str(), "mp4" | "mov" | "mkv" | "webm") {
+        // مقطع من WebM يُعاد ترميز صورته بـ H.264 (final_args)، وWebM لا يقبله: كان يفشل بعد الفصل كله
+        if matches!(src_ext.as_str(), "mp4" | "mov" | "mkv") || (src_ext == "webm" && !trimmed) {
             src_ext.as_str()
         } else {
             "mp4"
@@ -767,6 +881,8 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
         .unwrap_or_else(|| "file".into());
     let parts = PartDir::new(&dir)?;
     let temp = parts.0.join(format!("{}-part.{ext}", c.id));
+    let suffix = if two_files { "no music" } else { p.suffix };
+    let stem = short_stem(&stem, &format!(" [{}].{ext}", if two_files { "music only" } else { suffix }));
     let start = o.start.filter(|v| *v > 0.0);
     let ok = separate::process_file(
         c.app,
@@ -797,10 +913,12 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
             return Err(e);
         }
     }
-    let suffix = if two_files { "no music" } else { p.suffix };
     let dest = unique_path(&dir, &format!("{stem} [{suffix}].{ext}"));
+    // الجزء (وموسيقاه) يُحذف أيضًا: كان يبقى في المجلد المخفي يومًا بحجم الفيديو كله
     std::fs::rename(&temp, &dest).map_err(|e| {
         let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_file(&temp);
+        let _ = std::fs::remove_file(&music_temp);
         AppError::with_detail("moveFailed", e.to_string())
     })?;
     if two_files {
@@ -879,4 +997,44 @@ fn first_part(temp: &Path, folder: bool) -> Option<PathBuf> {
         .collect();
     files.sort();
     files.into_iter().next()
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    #[test]
+    fn long_names_fit_the_file_name_limit() {
+        let tail = " [reel].mp4";
+        assert_eq!(short_stem("محاضرة", tail), "محاضرة");
+        let long = "عنوان طويل جدًا ".repeat(30);
+        let s = short_stem(&long, tail);
+        assert!(s.len() + tail.len() + " (999)".len() <= 255, "{}", s.len());
+        assert!(long.starts_with(&s) && !s.ends_with(' '));
+    }
+
+    #[test]
+    fn detection_span_stops_at_the_file_end() {
+        let info = MediaInfo {
+            path: "a.mp4".into(),
+            name: "a.mp4".into(),
+            size: 1,
+            duration: Some(48.0),
+            container: "mov,mp4".into(),
+            bitrate: None,
+            video: None,
+            audio: vec![],
+            subtitles: 0,
+            thumbnail: None,
+            issues: vec![],
+        };
+        let o = |s: Option<f64>, e: Option<f64>| ConvertOptions {
+            start: s,
+            end: e,
+            ..Default::default()
+        };
+        assert_eq!(detect_span(&o(Some(40.0), Some(60.0)), &info), 8.0);
+        assert_eq!(detect_span(&o(Some(10.0), Some(20.0)), &info), 10.0);
+        assert_eq!(detect_span(&o(None, None), &info), 48.0);
+    }
 }

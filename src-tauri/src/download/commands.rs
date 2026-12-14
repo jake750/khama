@@ -455,7 +455,7 @@ pub async fn free_space(app: AppHandle, path: String) -> Option<u64> {
 }
 
 #[cfg(windows)]
-fn disk_free(p: &std::path::Path) -> Option<u64> {
+pub(crate) fn disk_free(p: &std::path::Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     let wide: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     let mut free = 0u64;
@@ -467,7 +467,7 @@ fn disk_free(p: &std::path::Path) -> Option<u64> {
 }
 
 #[cfg(unix)]
-fn disk_free(p: &std::path::Path) -> Option<u64> {
+pub(crate) fn disk_free(p: &std::path::Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };

@@ -1141,8 +1141,8 @@ fn ts_lead_spares_the_replacement_audio_and_odd_rates_stay() {
         .unwrap(),
     );
     assert!(s.contains("-to 12.000 -i in.ts -i voice.wav"), "{s}");
-    // بمعدل عينات المصدر فقط، بلا حذف فترة البحث المبكر
-    assert!(s.contains("[1:a:0]aresample=48000[aout]"), "{s}");
+    // بمعدل عينات المصدر فقط، بلا حذف فترة البحث المبكر، ويُمدّ بصمت حتى نهاية الصورة (apad)
+    assert!(s.contains("[1:a:0]aresample=48000,apad[aout]"), "{s}");
     // بلا نهاية: لا حد للمدة (مدة حاوية TS قد تكون أقصر من الحقيقة)
     let open = ConvertOptions {
         start: Some(20.0),

@@ -718,6 +718,12 @@ pub fn build_plan_tracks(
     } else {
         o
     };
+    // نهاية قبل البداية أو عندها: كانت النهاية تُهمل فيُصدَّر من البداية إلى آخر الملف كله
+    if let (Some(st), Some(e)) = (o.start.filter(|v| *v > 0.0), o.end)
+        && e <= st + 1e-3
+    {
+        return Err(AppError::with_detail("badRange", format!("start {st:.3} ≥ end {e:.3}")));
+    }
     let adjusted = preset_defaults(p, o);
     let o = adjusted.as_ref().unwrap_or(o);
     // بداية القص كما طلبها المستخدم: الصوت البديل يبدأ عندها، لا عند بداية البحث المبكر
@@ -732,6 +738,12 @@ pub fn build_plan_tracks(
         .flatten();
     let o = lead.as_ref().unwrap_or(o);
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    // في فيديو بنهاية (‎-t‎ في آخر الأمر): صوت صيغة «صوت» بلا صورة لا يُمدّ، فلا شيء أقصر منه يوقفه
+    let pad_replaced = o.replace_audio.is_some()
+        && !merging
+        && o.end.is_some_and(|e| e > o.start.unwrap_or(0.0))
+        && p.kind == PKind::Video
+        && first.video.is_some();
 
     let needs_video = matches!(p.kind, PKind::Video | PKind::Gif | PKind::Frame | PKind::Sequence);
     if needs_video && first.video.is_none() {
@@ -751,12 +763,15 @@ pub fn build_plan_tracks(
     let end = o.end.filter(|e| *e > start.unwrap_or(0.0));
     let total: f64 = infos.iter().map(|i| i.duration.unwrap_or(0.0)).sum();
     let speed = speed_of(o).unwrap_or(1.0);
-    let removed: f64 = cut_ranges(o)
-        .iter()
-        .map(|(s, e)| e.min(end.unwrap_or(total)) - s)
-        .filter(|d| *d > 0.0)
-        .sum();
-    let span = end.unwrap_or(total) - start.unwrap_or(0.0) - removed;
+    // للنسبة فقط: نهاية بعد آخر الملف (موضوع «حتى النهاية») كانت تُبقي النسبة دون 100% والوقت الباقي فوق صفر.
+    // ‎-t‎ لا يُقص بها: مدة حاوية TS ملصوق أو VOB أقصر من الحقيقة
+    let last = match end {
+        Some(e) if total > 0.0 && !merging => e.min(total),
+        Some(e) => e,
+        None => total,
+    };
+    let removed: f64 = cut_ranges(o).iter().map(|(s, e)| e.min(last) - s).filter(|d| *d > 0.0).sum();
+    let span = last - start.unwrap_or(0.0) - removed;
     let duration = (span / if p.kind == PKind::Copy { 1.0 } else { speed }).max(0.0);
 
     // الترجمة المحروقة والتايم كود يحتاجان التوقيت الأصلي بعد القص
@@ -938,7 +953,7 @@ pub fn build_plan_tracks(
                 .first()
                 .map(|a| a.sample_rate)
                 .filter(|r| replace_idx.is_some() && p.kind == PKind::Video && *r >= 8000);
-            graph.push(audio_graph(
+            let mut g = audio_graph(
                 o,
                 &acuts,
                 &src,
@@ -948,7 +963,14 @@ pub fn build_plan_tracks(
                 "aout",
                 (replace_idx.is_some()).then_some(aoff),
                 rate,
-            ));
+            );
+            // الصوت البديل بنهاية: يُمدّ بصمت فتحدد الصورة نهاية الناتج (‎-t‎ و‎-shortest‎)، بدل أن يقطعها
+            // ‎-shortest‎ عند آخر عينة منه (صوت أقصر ببضع عينات، أو ينتهي قبل نهاية المقطع، كان يُسقط آخر إطار)
+            if pad_replaced {
+                g.truncate(g.len() - "[aout]".len());
+                g.push_str(",apad[aout]");
+            }
+            graph.push(g);
             alabels.push("aout".to_string());
         }
     }
@@ -962,6 +984,8 @@ pub fn build_plan_tracks(
     for al in &alabels {
         a.extend(["-map".into(), format!("[{al}]")]);
     }
+    // مع apad: الصوت لا ينتهي، فالصورة (المقطوعة بـ ‎-t‎) هي الأقصر وتحدد النهاية، حتى لو امتدت النهاية
+    // المطلوبة بعد آخر الملف
     if replace_idx.is_some() {
         a.push("-shortest".into());
     }
@@ -1411,6 +1435,74 @@ mod frame_tests {
         assert_eq!(out, vec!["-/filter_complex".to_string(), "g.txt".into(), "o.mp4".into()]);
         assert_eq!(std::fs::read_to_string(dir.join("g.txt")).unwrap(), long_graph);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn clip(dur: f64) -> MediaInfo {
+        MediaInfo {
+            path: "in.mp4".into(),
+            name: "in.mp4".into(),
+            size: 1,
+            duration: Some(dur),
+            container: "mov,mp4".into(),
+            bitrate: None,
+            video: Some(VideoInfo {
+                codec: "h264".into(),
+                profile: None,
+                width: 1920,
+                height: 1080,
+                fps: Some(25.0),
+                vfr: false,
+                pix_fmt: "yuv420p".into(),
+                bit_depth: 8,
+                hdr: false,
+                interlaced: false,
+                start: 0.0,
+            }),
+            audio: vec![AudioInfo {
+                codec: "aac".into(),
+                channels: 2,
+                sample_rate: 48000,
+            }],
+            subtitles: 0,
+            thumbnail: None,
+            issues: vec![],
+        }
+    }
+
+    #[test]
+    fn end_before_start_is_an_error() {
+        let p = preset("edit_h264").unwrap();
+        let e = build_plan(
+            &p,
+            &opts(Some(20.0), Some(10.0), vec![]),
+            &[clip(60.0)],
+            &[],
+            Path::new("o.mp4"),
+            None,
+        );
+        assert_eq!(e.err().map(|e| e.code), Some("badRange"));
+        assert!(build_plan(&p, &opts(None, Some(10.0), vec![]), &[clip(60.0)], &[], Path::new("o.mp4"), None).is_ok());
+    }
+
+    /// الصوت البديل بنهاية يُمدّ بصمت (الصورة تحدد النهاية)، والنسبة لا تتجاوز آخر الملف
+    #[test]
+    fn replaced_audio_is_padded_and_progress_stops_at_the_file_end() {
+        let p = preset("edit_h264").unwrap();
+        let o = ConvertOptions {
+            replace_audio: Some("stem.wav".into()),
+            ..opts(Some(40.0), Some(60.0), vec![])
+        };
+        let plan = build_plan(&p, &o, &[clip(48.0)], &[], Path::new("o.mp4"), None).unwrap();
+        let s = plan.args.join(" ");
+        assert!(s.contains(",apad[aout]") && s.contains("-shortest"), "{s}");
+        assert!((plan.duration - 8.0).abs() < 1e-6, "{}", plan.duration);
+        // بلا نهاية: كما كان
+        let o = ConvertOptions { end: None, ..o };
+        let s = build_plan(&p, &o, &[clip(48.0)], &[], Path::new("o.mp4"), None)
+            .unwrap()
+            .args
+            .join(" ");
+        assert!(!s.contains("apad") && s.contains("-shortest"), "{s}");
     }
 
     #[test]
