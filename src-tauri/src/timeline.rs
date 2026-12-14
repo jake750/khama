@@ -88,7 +88,9 @@ impl Rate {
             let (d, m) = (f / per_10, f % per_10);
             f += drop * 9 * d + if m > drop { drop * ((m - drop) / per_min) } else { 0 };
         }
-        let (h, m, s, ff) = (f / (tb * 3600), f / (tb * 60) % 60, f / tb % 60, f % tb);
+        // الساعات على 24 كالساعة: كاميرا بتايم كود الوقت بدأت 23:30 كانت تكتب مصدرها «24:05:00:00»، وCMX 3600
+        // لا يعرف ما بعد 23 فيرفض برنامج المونتاج الحدث
+        let (h, m, s, ff) = (f / (tb * 3600) % 24, f / (tb * 60) % 60, f / tb % 60, f % tb);
         format!("{h:02}:{m:02}:{s:02}{}{ff:02}", if drop > 0 { ';' } else { ':' })
     }
 
@@ -1309,6 +1311,15 @@ mod tests {
             "{}",
             &files[2].1[..300]
         );
+    }
+
+    #[test]
+    fn timecodes_wrap_at_midnight() {
+        let r = Rate::new(25.0, false);
+        assert_eq!(r.tc(24 * 3600 * 25), "00:00:00:00");
+        assert_eq!(r.tc(24 * 3600 * 25 + 5 * 60 * 25), "00:05:00:00");
+        let df = Rate::new(29.97, true);
+        assert_eq!(df.tc(df.parse_tc("23:59:59;29").unwrap() + 1), "00:00:00;00");
     }
 
     #[test]

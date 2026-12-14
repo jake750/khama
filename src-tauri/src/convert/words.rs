@@ -762,7 +762,9 @@ fn untangle(words: &mut [Word]) {
     let mut i = 0;
     while i < n {
         let mut j = i + 1;
-        while j < n && words[j].start < words[j - 1].start + MIN_WORD {
+        // والكلمة التي يبلغها توزيع المجموعة (كل كلمة 20 ms على الأقل) تدخل فيها: ثلاث كلمات على إطار DTW واحد
+        // ثم كلمة بعد 30 ms كانت المجموعة تمتد فوقها فتبدأ قبل سابقتها
+        while j < n && (words[j].start < words[j - 1].start + MIN_WORD || words[j].start < words[i].start + MIN_WORD * (j - i) as f64) {
             j += 1;
         }
         if j - i > 1 {
@@ -1210,6 +1212,15 @@ mod tests {
         assert!(w.iter().all(|w| w.end - w.start >= MIN_WORD - 1e-9));
         assert_eq!(w[0].start, 1.0);
         assert!(w[2].end <= 1.5 + 1e-9);
+    }
+
+    /// ثلاث كلمات على إطار واحد وكلمة بعده بـ 30 ms: لا تبدأ كلمة قبل سابقتها
+    #[test]
+    fn untangle_keeps_starts_in_order_after_a_crowded_frame() {
+        let mut w = vec![wd("في", 1.0, 1.05), wd("من", 1.0, 1.05), wd("ما", 1.0, 1.05), wd("الذي", 1.03, 1.5)];
+        untangle(&mut w);
+        assert!(w.windows(2).all(|p| p[1].start >= p[0].end - 1e-9), "{w:?}");
+        assert!(w.iter().all(|w| w.end - w.start >= MIN_WORD - 1e-9));
     }
 
     #[test]
