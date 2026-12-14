@@ -260,11 +260,23 @@ pub(crate) async fn fetch(
     #[allow(unreachable_code)]
     let _ = app;
     let mut cmd = tools::command(&curl());
-    cmd.args(["-L", "--fail", "--silent", "--show-error", "--retry", "3", "-o"])
-        .arg(dest)
-        .arg(url)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+    // مهلة اتصال، ونقل متوقف (أقل من 1 KB/s دقيقة كاملة) يُعدّ فشلًا: بلاهما كانت شبكة انقطعت وسط التنزيل
+    // تُبقي «تجهيز» على 37% بلا نهاية، والمصدر البديل لا يُجرَّب أبدًا
+    cmd.args([
+        "-L",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--retry",
+        "3",
+        "--connect-timeout",
+        "30",
+    ])
+    .args(["--speed-limit", "1024", "--speed-time", "60", "-o"])
+    .arg(dest)
+    .arg(url)
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| AppError::with_detail("aiDownload", format!("curl: {e}")))?;
     loop {
         tokio::select! {
@@ -276,6 +288,8 @@ pub(crate) async fn fetch(
                         use tokio::io::AsyncReadExt;
                         let _ = s.read_to_string(&mut err).await;
                     }
+                    // نصف ملف (حتى 140 MB) كان يبقى في مجلد النماذج بعد كل محاولة فاشلة
+                    let _ = std::fs::remove_file(dest);
                     return Err(AppError::with_detail("aiDownload", tail(&err, 5)));
                 }
                 on_bytes(std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0));
@@ -335,7 +349,11 @@ pub fn ai_ready(app: AppHandle, model: Option<String>) -> bool {
     let Ok(dir) = ai_dir(&app) else { return false };
     let model_ok = std::fs::metadata(dir.join(m.asset.name)).is_ok_and(|f| f.len() == m.asset.size);
     #[cfg(not(target_os = "android"))]
-    let lib_ok = RUNTIME.is_some_and(|r| dir.join(r.name).exists());
+    // والعلامة التي يكتبها ensure_assets بعد التحقق: مكتبة بلا علامتها (استخراج انقطع) يُعاد تنزيلها هناك،
+    // فكانت الواجهة تقول «جاهز» ثم يبدأ تنزيل لم يُسأل عنه المستخدم
+    let lib_ok = RUNTIME.is_some_and(|r| {
+        dir.join(r.name).exists() && std::fs::read_to_string(dir.join(format!("{}.ok", r.name))).is_ok_and(|s| s.trim() == r.sha256)
+    });
     #[cfg(target_os = "android")]
     let lib_ok = true;
     model_ok && lib_ok
@@ -392,6 +410,20 @@ pub async fn ensure_assets(
     }
 
     let total = (if need_lib { runtime.size } else { 0 }) + (if need_model { m.asset.size } else { 0 });
+    // المساحة قبل التنزيل: الأرشيف ومحتواه المستخرج معًا لحظة الاستخراج. قرص ممتلئ كان يظهر بعد التنزيل
+    // برسالة curl «Failure writing output» خطأً عامًا في «تنزيل النموذج»
+    let need = total * 2 + 16_000_000;
+    if let Some(free) = crate::download::disk_free(&dir).filter(|f| *f < need) {
+        return Err(AppError::with_detail(
+            "diskFull",
+            format!(
+                "{}: {} MB free, about {} MB needed",
+                dir.display(),
+                free / 1_000_000,
+                need / 1_000_000
+            ),
+        ));
+    }
     let mut done_before = 0u64;
     let mut last = std::time::Instant::now() - Duration::from_secs(1);
     emit(
@@ -467,6 +499,7 @@ pub async fn ensure_assets(
                     .await
                     .map_err(|e| AppError::with_detail("aiDownload", format!("tar: {e}")))?;
                 if !out.status.success() {
+                    let _ = std::fs::remove_file(&tmp);
                     return Err(AppError::with_detail(
                         "aiDownload",
                         String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -758,6 +791,13 @@ pub fn separate_stems(
             .map_err(|e| e.to_string())
     });
     if let Err(e) = ort_ok {
+        // مكتبة تالفة على القرص (علامة «.ok» تقول إنها سليمة) كانت تفشل هكذا في كل مرة بلا علاج: بلا العلامة
+        // يعيد ensure_assets تنزيلها في التشغيل التالي، وتسأل الواجهة قبله (ai_ready)
+        if let Some(name) = lib.file_name() {
+            let mut marker = name.to_os_string();
+            marker.push(".ok");
+            let _ = std::fs::remove_file(lib.with_file_name(marker));
+        }
         return Err(AppError::with_detail("aiLoad", e.clone()));
     }
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
@@ -954,13 +994,14 @@ pub fn separate_stems(
     match result {
         Ok(true) => {
             let (dok, derr) = finish(&mut dec, dec_err);
+            // بسبب FFmpeg إن عُرف (قرص ممتلئ، ملف بلا إذن، ملف تالف…) بدل «لا صوت» و«فشل الترميز» دائمًا
             if !dok {
-                return Err(AppError::with_detail("noAudioStream", tail(&derr, 6)));
+                return Err(crate::errors::ffmpeg_error(&derr, "noAudioStream", 6));
             }
             for ((_, c), e) in encs.iter_mut().zip(enc_errs) {
                 let (eok, eerr) = finish(c, e);
                 if !eok {
-                    return Err(AppError::with_detail("encodeFailed", tail(&eerr, 6)));
+                    return Err(crate::errors::ffmpeg_error(&eerr, "encodeFailed", 6));
                 }
             }
             Ok(true)
@@ -982,7 +1023,7 @@ pub fn separate_stems(
                 let _ = std::fs::remove_file(p);
             }
             match died {
-                Some(err) => Err(AppError::with_detail("encodeFailed", tail(&err, 6))),
+                Some(err) => Err(crate::errors::ffmpeg_error(&err, "encodeFailed", 6)),
                 None => other,
             }
         }
@@ -1083,18 +1124,41 @@ pub(crate) fn final_args(
         return a;
     }
     let trimmed = start.is_some() || end.is_some();
+    // نسخ الصورة بلا ترميز في حاوية المصدر نفسها فقط: AVI/WMV/FLV يخرج MP4 (run_stems)، وMP4 لا يحمل
+    // wmv2 ولا VP6 ولا MJPEG من الكاميرات القديمة، فكان النسخ يفشل بعد الفصل كله
+    let same_box = input
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(&ext));
+    // TS وMPEG-PS بلا فهرس: ‎-ss‎ يقع على حزمة عادية والفك يبدأ من الإطار المفتاحي التالي، فكان مقطع TS
+    // بإطار مفتاحي كل 10 ث يبدأ متأخرًا حتى 0.7 ث (أول وميض ضائع، مقيس) و40ms عن الصوت. يُبحث قبله بـ 15 ث
+    // (كمحوّل الفيديو، seek_lead) ويُقص الباقي بعد الفك
+    let lead = start
+        .filter(|_| crate::convert::needs_lead(&input.to_string_lossy()))
+        .map_or(0.0, |s| s.min(15.0));
+    // ست خانات كما في فك الصوت (decode_args): الصوت الجديد يبدأ عند البداية نفسها بالضبط
     if let Some(s) = start {
-        a.extend(["-ss".into(), format!("{s:.3}").into()]);
+        a.extend(["-ss".into(), format!("{:.6}", s - lead).into()]);
     }
     if let Some(e) = end {
-        a.extend(["-to".into(), format!("{e:.3}").into()]);
+        a.extend(["-to".into(), format!("{e:.6}").into()]);
     }
     a.extend(["-i".into(), input.into(), "-i".into(), wav.into()]);
     if both {
         a.extend(["-i".into(), music.into_os_string()]);
     }
     let mut push = |v: &[&str]| a.extend(v.iter().map(std::ffi::OsString::from));
-    push(&["-map", "0:v:0", "-map", "1:a:0"]);
+    if lead > 1e-6 {
+        push(&[
+            "-filter_complex",
+            &format!("[0:v:0]trim=start={lead:.6},setpts=PTS-STARTPTS[v]"),
+            "-map",
+            "[v]",
+        ]);
+    } else {
+        push(&["-map", "0:v:0"]);
+    }
+    push(&["-map", "1:a:0"]);
     if both {
         // مساران في الفيديو نفسه: الحوار أولًا (الافتراضي) ثم الموسيقى، باسميهما في برنامج المونتاج.
         // MP4 يكتب title في «name» وMOV في «title»، وبعض البرامج تعرض handler_name: نكتب الاثنين
@@ -1102,7 +1166,7 @@ pub(crate) fn final_args(
         push(&["-metadata:s:a:0", "title=Voice", "-metadata:s:a:0", "handler_name=Voice"]);
         push(&["-metadata:s:a:1", "title=Music", "-metadata:s:a:1", "handler_name=Music"]);
     }
-    if trimmed {
+    if trimmed || !same_box {
         // القص الدقيق يحتاج إعادة ترميز الصورة حتى تتطابق مع الصوت المقصوص
         push(&["-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p"]);
     } else {
@@ -1144,34 +1208,67 @@ pub async fn process_file(
     };
 
     // ---- الناتج النهائي ----
+    // بنسبة ووقت باقٍ: فيديو يُعاد ترميزه كله (مقطع، أو حاوية غير حاوية المصدر) قد يأخذ دقائق،
+    // وكانت البطاقة «معالجة» بلا أي تقدّم طوالها
+    let span = end
+        .or(duration)
+        .map(|e| duration.map_or(e, |d| e.min(d)) - start.unwrap_or(0.0))
+        .filter(|s| *s > 0.0);
     emit(
         app,
         JobUpdate {
             id,
             state: "processing",
+            percent: span.map(|_| 0.0),
             ..Default::default()
         },
     );
+    let mut args = final_args(input, &wav, output, start, end, keep);
+    let out_at = args.len() - 1;
+    args.splice(out_at..out_at, ["-progress", "pipe:1", "-nostats"].map(std::ffi::OsString::from));
     let mut cmd = tools::command(&tools.ffmpeg);
-    cmd.args(final_args(input, &wav, output, start, end, keep));
-    // الإلغاء يصل إلى الدمج الأخير أيضًا (RC9): ffmpeg يُقتل بإسقاط أمره (kill_on_drop)، ويُحذف نصف الملف،
+    cmd.args(args);
+    let mut last = std::time::Instant::now() - Duration::from_secs(1);
+    let mut speed: Option<f64> = None;
+    // الإلغاء يصل إلى الدمج الأخير أيضًا (RC9): run_streaming يقتل ffmpeg ويُحذف نصف الملف،
     // فلا تصير البطاقة «اكتمل» بعد أن ضغط المستخدم «إلغاء»
-    let out = tokio::select! {
-        out = cmd.output() => Some(out),
-        _ = crate::download::canceled(cancel) => None,
-    };
+    let out = crate::download::run_streaming(cmd, cancel, |line| {
+        if let Some(v) = line.strip_prefix("speed=") {
+            speed = v.trim().trim_end_matches('x').parse().ok().filter(|s: &f64| *s > 0.0);
+        } else if let (Some(us), Some(total)) = (line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<f64>().ok()), span)
+            && last.elapsed() >= Duration::from_millis(250)
+        {
+            last = std::time::Instant::now();
+            let done = (us / 1e6).max(0.0);
+            emit(
+                app,
+                JobUpdate {
+                    id,
+                    state: "processing",
+                    percent: Some((done / total * 100.0).clamp(0.0, 100.0)),
+                    eta: speed.map(|s| ((total - done) / s).max(0.0)),
+                    ..Default::default()
+                },
+            );
+        }
+    })
+    .await;
     let _ = std::fs::remove_file(&wav);
     let _ = std::fs::remove_file(music_companion(&wav));
-    let Some(out) = out else {
-        let _ = std::fs::remove_file(output);
-        return Ok(false);
-    };
-    let out = out?;
-    if !out.status.success() {
-        return Err(AppError::with_detail(
-            "encodeFailed",
-            tail(&String::from_utf8_lossy(&out.stderr), 10),
-        ));
+    match out {
+        Ok(crate::download::RunOutcome::Exited { success: true, .. }) => {}
+        Ok(crate::download::RunOutcome::Canceled) => {
+            let _ = std::fs::remove_file(output);
+            return Ok(false);
+        }
+        Ok(crate::download::RunOutcome::Exited { stderr, .. }) => {
+            let _ = std::fs::remove_file(output);
+            return Err(crate::errors::ffmpeg_error(&stderr, "encodeFailed", 10));
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(output);
+            return Err(e);
+        }
     }
     Ok(true)
 }
@@ -1219,7 +1316,10 @@ pub async fn separate_wav(
     let mut handle = tauri::async_runtime::spawn_blocking(move || {
         separate_blocking(&ffmpeg, &lib, m, &model, &input_p, start, end, keep, &wav_p, &p2, &s2)
     });
-    let span = end.or(duration).map(|e| e - start.unwrap_or(0.0)).filter(|s| *s > 0.0);
+    // نهاية بعد آخر الملف (موضوع حتى «النهاية» بمدة مقرَّبة للأعلى): النموذج يتوقف عند آخر عينة، فكانت
+    // النسبة تقف دون 100% والوقت الباقي لا يصل صفرًا
+    let last = end.map_or(duration, |e| Some(duration.map_or(e, |d| e.min(d))));
+    let span = last.map(|e| e - start.unwrap_or(0.0)).filter(|s| *s > 0.0);
     let total = span.map(|s| s * SR as f64);
     let began = std::time::Instant::now();
     let ok = loop {
@@ -1433,6 +1533,41 @@ mod tests {
         ));
         assert_eq!(one.iter().filter(|x| *x == "-i").count(), 2);
         assert!(!one.iter().any(|x| x.contains("title=")));
+    }
+
+    /// الصورة تُنسخ في حاوية المصدر نفسها فقط، وتُعاد ترميزًا إن تغيّرت (WMV/AVI إلى MP4)
+    #[test]
+    fn copy_only_into_the_same_container() {
+        let vcodec = |i: &str, o: &str| {
+            let a = strs(&final_args(Path::new(i), Path::new("s.wav"), Path::new(o), None, None, Keep::Voice));
+            a[a.iter().position(|x| x == "-c:v").unwrap() + 1].clone()
+        };
+        assert_eq!(vcodec("in.mp4", "x.mp4"), "copy");
+        assert_eq!(vcodec("IN.MKV", "x.mkv"), "copy");
+        assert_eq!(vcodec("in.wmv", "x.mp4"), "libx264");
+        assert_eq!(vcodec("in.avi", "x.mp4"), "libx264");
+
+        // مقطع TS: بحث قبل البداية بـ 15 ث ثم قص الصورة بعد الفك
+        let ts = strs(&final_args(
+            Path::new("a.ts"),
+            Path::new("s.wav"),
+            Path::new("x.mp4"),
+            Some(20.0),
+            Some(30.0),
+            Keep::Voice,
+        ));
+        let after = |k: &str| ts[ts.iter().position(|x| x == k).unwrap() + 1].clone();
+        assert_eq!(after("-ss"), "5.000000");
+        assert_eq!(after("-filter_complex"), "[0:v:0]trim=start=15.000000,setpts=PTS-STARTPTS[v]");
+        let mp4 = strs(&final_args(
+            Path::new("a.mp4"),
+            Path::new("s.wav"),
+            Path::new("x.mp4"),
+            Some(20.0),
+            Some(30.0),
+            Keep::Voice,
+        ));
+        assert!(mp4.contains(&"20.000000".to_string()) && !mp4.contains(&"-filter_complex".to_string()));
     }
 
     /// اختبار حقيقي (يدوي) لـ«الاثنان»: مرور واحد للنموذج بدل مرورين، ثم أوامر الناتج كما يبنيها الكود
