@@ -147,3 +147,86 @@ export function selectedClips(
   });
   return out.sort((a, b) => a.range[0] - b.range[0]);
 }
+
+// ======================= الحكم على المقاطع بحدودها الآن =======================
+
+/** المدة في مدى الريل (بهامش تقريب صغير) */
+const inReel = (len: number, reel: [number, number]) => len >= reel[0] - 1e-6 && len <= reel[1] + 1e-6;
+
+/**
+ * نوع كل موضوع وما يصلح ريلًا بالحدود بعد السحب (RV-55، RV-56). النوع كان يُحسب مرة من الحدود المقترحة:
+ * موضوع قُصّ إلى 40 ث بقي «لا يصلح»، وموضوع مُدّ إلى دقيقتين بقي «يصلح ريلًا» ودخل الباقة، وجزء مُدّ فوق الحد كذلك.
+ * موضوع لم يُحرَّك يبقى كما صنّفه planTopic. `kept` طول المدى بعد حذف الصمت
+ */
+export function judgeClips(
+  rows: { start: number; end: number }[],
+  plans: TopicPlan[],
+  shift: Record<string, Range>,
+  kept: (r: Range) => number,
+  reel: [number, number],
+): { plans: TopicPlan[]; fitting: Set<string> } {
+  const fitting = new Set<string>();
+  const out = rows.map((r, i): TopicPlan => {
+    const plan = plans[i] ?? { kind: "no", parts: [] };
+    let judged = plan;
+    const d = shift[`${i}`];
+    if (d && (d[0] || d[1])) {
+      const len = kept(adjusted([r.start, r.end], d));
+      judged = inReel(len, reel)
+        ? { kind: "reel", parts: plan.parts }
+        : plan.parts.length
+          ? { kind: "split", parts: plan.parts }
+          : { kind: "no", parts: [], reason: len < reel[0] ? "short" : "long" };
+    }
+    if (judged.kind === "reel") fitting.add(`${i}`);
+    if (judged.kind === "split")
+      judged.parts.forEach((p, k) => inReel(kept(adjusted(p, shift[`${i}.${k}`])), reel) && fitting.add(`${i}.${k}`));
+    return judged;
+  });
+  return { plans: out, fitting };
+}
+
+/**
+ * تعديلات الأجزاء بعد تغيّر الأجزاء نفسها (RV-60): «طبّق مدة أخرى» يعيد التقسيم، فكان فرق «جزء 2» القديم يُطبَّق
+ * على «جزء 2» الجديد (مدى آخر) ويبقى اختياره. أجزاء موضوع تغيّرت تفقد حدودها المعدّلة واختيارها، والباقي كما هو.
+ * `saved` الأجزاء التي عُدّلت عليها (فارغ = تعديلات من نسخة أقدم، تبقى)
+ */
+export function pruneParts<T extends { shift: Record<string, Range>; picked: string[] }>(
+  edits: T,
+  saved: Range[][] | undefined,
+  plans: TopicPlan[],
+): T {
+  if (!saved) return edits;
+  const same = (a: Range[] = [], b: Range[] = []) =>
+    a.length === b.length && a.every((p, k) => Math.abs(p[0] - b[k][0]) < 1e-6 && Math.abs(p[1] - b[k][1]) < 1e-6);
+  const changed = new Set(plans.map((p, i) => (same(p.parts, saved[i]) ? -1 : i)).filter((i) => i >= 0));
+  if (!changed.size) return edits;
+  const stale = (key: string) => key.includes(".") && changed.has(Number(key.split(".")[0]));
+  return {
+    ...edits,
+    shift: Object.fromEntries(Object.entries(edits.shift).filter(([k]) => !stale(k))),
+    picked: edits.picked.filter((k) => !stale(k)),
+  };
+}
+
+/** أول الكلام كما يكتبه التحليل: حتى ~160 حرفًا، مقطوعًا عند كلمة بـ«…» */
+export function summaryOf(text: string, max = 160): string {
+  if ([...text].length <= max) return text;
+  const cut = [...text].slice(0, max).join("");
+  const sp = cut.lastIndexOf(" ");
+  return `${sp > 0 ? cut.slice(0, sp) : cut}…`;
+}
+
+/**
+ * كلام المدى من الترجمة (RV-58): جملة تبدأ فيه، أو يقع منتصفها فيه. بعد تأخير البداية إلى وسط جملة كانت
+ * تلك الجملة لا تظهر في النص الكامل ولا في نسخه
+ */
+export function rangeText(cues: { start: number; end: number; text: string }[], [start, end]: Range): string {
+  return cues
+    .filter((c) => {
+      const mid = (c.start + c.end) / 2;
+      return (c.start >= start - 0.05 && c.start < end) || (mid >= start && mid < end);
+    })
+    .map((c) => c.text)
+    .join(" ");
+}

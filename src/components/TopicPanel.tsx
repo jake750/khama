@@ -6,7 +6,7 @@ import { useI18n } from "../i18n";
 import { AUTO_SECS, type Range, type SilenceEdits, type TopicPlan } from "../reels";
 import { isMobile } from "../platform";
 import { REELS_PACK, fittingKeys, studioClips } from "../studio";
-import { adjusted, edgeAt, NUDGE, nudged, selectedClips, topicMarkers } from "../topics";
+import { adjusted, edgeAt, judgeClips, NUDGE, nudged, pruneParts, rangeText, selectedClips, summaryOf, topicMarkers } from "../topics";
 import { Icon } from "./Icon";
 import type { TopicRow } from "./JobCard";
 import { LineWords } from "./LineWords";
@@ -45,6 +45,8 @@ export interface ClipEdits {
   titles: Record<number, string>;
   picked: string[];
   o: ExportOptions;
+  /** أجزاء كل موضوع حين حُفظت التعديلات: إن تغيّرت (مدة ريل أخرى) لا تُطبَّق تعديلات الأجزاء القديمة عليها */
+  parts?: Range[][];
 }
 
 /** طلبات فتح الاستوديو التي فُتح لها: البطاقة المبنية من جديد بعدها لا تفتحه مرة ثانية */
@@ -61,6 +63,8 @@ function RangeChip(props: {
   name?: string;
   onNudge?: (edge: 0 | 1, by: number) => void;
   canNudge?: (edge: 0 | 1, by: number) => boolean;
+  /** يعيد الحدّين المقترحين (يظهر بعد تحريكهما فقط): الرجوع كان بالنقر على الأسهم نصف ثانية في كل مرة */
+  onReset?: () => void;
 }) {
   const { t } = useI18n();
   const [s, e] = props.range;
@@ -91,6 +95,17 @@ function RangeChip(props: {
       {button(0, NUDGE, t.nudgeStart(true), "›")}–{button(1, -NUDGE, t.nudgeEnd(false), "‹")}
       {formatTimecode(e)}
       {button(1, NUDGE, t.nudgeEnd(true), "›")}
+      {props.onReset && (
+        <button
+          type="button"
+          className="topic-nudge"
+          aria-label={props.name ? `${t.topicEdgesReset} · ${props.name}` : t.topicEdgesReset}
+          title={t.topicEdgesReset}
+          onClick={props.onReset}
+        >
+          <Icon name="rotateCcw" size={12} />
+        </button>
+      )}
     </span>
   );
 }
@@ -158,23 +173,21 @@ export function TopicPanel(props: {
       return next;
     });
   /** كلام المدى كله من الترجمة: بالحدود الآن لا المقترحة (بعد تحريك الحدّين كان يُعرض ويُنسخ كلام المدى الأول) */
-  const fullText = ([start, end]: Range) =>
-    (props.cues ?? [])
-      .filter((c) => c.start >= start - 0.05 && c.start < end)
-      .map((c) => c.text)
-      .join(" ");
+  const fullText = (r: Range) => rangeText(props.cues ?? [], r);
   // «انسخ النص» بلا أي أثر كان لا يُعرف أنسخ أم لا: يصير «نُسخ» لحظة
-  const [copied, setCopied] = useState<number | null>(null);
+  // والفشل يُقال (RV-63): كان يُبلع، فيظن المستخدم أنه نسخ ويلصق ما كان في الحافظة قبله
+  const [copied, setCopied] = useState<{ i: number; ok: boolean } | null>(null);
   useEffect(() => {
     if (copied == null) return;
-    const id = window.setTimeout(() => setCopied(null), 1600);
+    const id = window.setTimeout(() => setCopied(null), copied.ok ? 1600 : 4000);
     return () => window.clearTimeout(id);
   }, [copied]);
   const copyText = (i: number, text: string) =>
     writeText(text)
-      .then(() => setCopied(i))
-      .catch(() => {});
-  const init = props.clipEdits;
+      .then(() => setCopied({ i, ok: true }))
+      .catch(() => setCopied({ i, ok: false }));
+  // تعديلات أجزاء تغيّرت منذ حُفظت (مدة ريل أخرى) لا تُطبَّق على الأجزاء الجديدة (RV-60)
+  const [init] = useState(() => props.clipEdits && pruneParts(props.clipEdits, props.clipEdits.parts, props.plans));
   const [picked, setPicked] = useState<Set<string>>(() => new Set(init?.picked));
   const [o, setO] = useState<ExportOptions>(() => init?.o ?? exportDefaults());
   const [studio, setStudio] = useState(false);
@@ -200,13 +213,24 @@ export function TopicPanel(props: {
       firstEdits.current = false;
       return;
     }
-    pendingEdits.current = { shift, titles, picked: [...picked], o };
+    pendingEdits.current = { shift, titles, picked: [...picked], o, parts: props.plans.map((p) => p.parts) };
     const id = window.setTimeout(() => {
       if (pendingEdits.current) onClipEdits.current?.(pendingEdits.current);
       pendingEdits.current = null;
     }, 400);
     return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shift, titles, picked, o]);
+  // أجزاء تغيّرت والبطاقة مفتوحة («طبّق مدة أخرى» من شاشة الريلز): تسقط حدودها المعدّلة واختيارها
+  const partsSeen = useRef(props.plans.map((p) => p.parts));
+  useEffect(() => {
+    const before = partsSeen.current;
+    partsSeen.current = props.plans.map((p) => p.parts);
+    const next = pruneParts({ shift, picked: [...picked] }, before, props.plans);
+    if (next.shift !== shift) setShift(next.shift);
+    if (next.picked.length !== picked.size) setPicked(new Set(next.picked));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.plans]);
   useEffect(
     () => () => {
       if (pendingEdits.current) onClipEdits.current?.(pendingEdits.current);
@@ -228,18 +252,30 @@ export function TopicPanel(props: {
   const canNudge = (key: string, base: Range) => (edge: 0 | 1, by: number) =>
     Math.abs(adjusted(base, nudged(base, shift[key], edge, by, edgeMax()))[edge] - at(key, base)[edge]) > 1e-6;
   const titleOf = (i: number) => titles[i] ?? props.rows[i]?.title ?? "";
+  // نوع كل موضوع وما يصلح بالحدود الآن لا المقترحة (RV-55، RV-56): القائمة والباقة و«حدّد ما يصلح» والعلامات والاستوديو
+  const judged = props.reel ? judgeClips(props.rows, props.plans, shift, props.partLength, props.reel) : null;
+  const plans = judged?.plans ?? props.plans;
+  const moved = (key: string) => !!shift[key] && (shift[key][0] !== 0 || shift[key][1] !== 0);
+  const reset = (key: string) => () =>
+    setShift((cur) => {
+      const next = { ...cur };
+      delete next[key];
+      return next;
+    });
+  /** ملخص الموضوع: بعد تحريك حدّيه من كلام المدى الجديد (RV-58)، وكان يبقى أول كلام المدى المقترح */
+  const textOf = (i: number, r: Range) => (moved(`${i}`) && props.cues?.length ? summaryOf(fullText(r)) : (props.rows[i]?.text ?? ""));
   /** اسم الموضوع لقارئ الشاشة: عنوانه، أو «الموضوع n» إن كان بلا عنوان (كان مربع الاختيار يُسمّى بالأوقات وحدها) */
   const nameOf = (i: number) => titleOf(i).trim() || t.markerTopic(i + 1);
-  const clips = selectedClips(props.rows, props.plans, picked, at, titleOf, t.topicPart);
+  const clips = selectedClips(props.rows, plans, picked, at, titleOf, t.topicPart);
   const sections = clips.map((c) => c.range);
   const names = clips.map((c) => c.name);
   /** المواضيع بحدودها وعناوينها بعد التعديل */
   const rowsNow = () =>
     props.rows.map((r, i) => {
       const [start, end] = at(`${i}`, [r.start, r.end]);
-      return { ...r, start, end, title: titleOf(i) };
+      return { ...r, start, end, title: titleOf(i), text: textOf(i, [start, end]) };
     });
-  const plansNow = () => props.plans.map((p, i) => ({ ...p, parts: p.parts.map((q, k) => at(`${i}.${k}`, q)) }));
+  const plansNow = () => plans.map((p, i) => ({ ...p, parts: p.parts.map((q, k) => at(`${i}.${k}`, q)) }));
   const marks = () => topicMarkers(rowsNow(), plansNow(), { topic: t.markerTopic, part: t.topicPart, kind: t.topicKind });
   /** المواضيع كلها بالترتيب: مدى ما يُنزَّل لتحليل رابط */
   const allTopics = () =>
@@ -273,10 +309,12 @@ export function TopicPanel(props: {
       }
       return next;
     });
-  const pickFitting = () => setPicked(fittingKeys(props.plans));
   // باقة الريلز: كل ما يصلح، ملف لكل مقطع، بدون صمت، مع الترجمة، بكلمات السطر المختارة (4 إن لم تُغيَّر)
-  const fitting = fittingKeys(props.plans);
-  const packClips = selectedClips(props.rows, props.plans, fitting, at, titleOf, t.topicPart);
+  const fitting = judged?.fitting ?? fittingKeys(props.plans);
+  const pickFitting = () => setPicked(new Set(fitting));
+  // كل ما يصلح محدَّد وحده: الزر يقول ذلك (RV-65) بدل أن يبدو كأنه لم يُضغط
+  const allFitting = fitting.size > 0 && picked.size === fitting.size && [...fitting].every((k) => picked.has(k));
+  const packClips = selectedClips(props.rows, plans, fitting, at, titleOf, t.topicPart);
   const exportPack = () => {
     if (!props.onExport || !packClips.length) return;
     setPicked(fitting);
@@ -288,7 +326,7 @@ export function TopicPanel(props: {
       { ...pack, names: packClips.map((c) => c.name) },
     );
   };
-  const clipsAll = () => studioClips(props.rows, props.plans, at, (i) => titleOf(i).trim() || t.markerTopic(i + 1), t.topicPart);
+  const clipsAll = () => studioClips(props.rows, plans, at, (i) => titleOf(i).trim() || t.markerTopic(i + 1), t.topicPart);
   // طول الملف للتايم لاين: آخر ما يُعرف من المواضيع والترجمة والصوت المقيس
   const duration = () => {
     const lv = props.levels;
@@ -317,8 +355,14 @@ export function TopicPanel(props: {
           >
             <Icon name="layers" size={14} /> {t.reelsPack(packClips.length)}
           </button>
-          <button className="btn btn-sm" disabled={!fitting.size} title={fitting.size ? undefined : t.reelsPackNone} onClick={pickFitting}>
-            <Icon name="check" size={14} /> {t.selectReels}
+          <button
+            className="btn btn-sm"
+            disabled={!fitting.size}
+            aria-pressed={allFitting}
+            title={!fitting.size ? t.reelsPackNone : allFitting ? t.selectReelsDone : undefined}
+            onClick={pickFitting}
+          >
+            <Icon name="check" size={14} /> {allFitting ? t.selectReelsDone : t.selectReels}
           </button>
           {picked.size > 0 && (
             <button className="btn btn-sm btn-ghost" onClick={() => setPicked(new Set())}>
@@ -329,12 +373,13 @@ export function TopicPanel(props: {
       )}
       <ol className="topic-list">
         {props.rows.map((r, i) => {
-          const plan = props.plans[i] ?? { kind: r.reel ? "reel" : "no", parts: [] };
+          const plan = plans[i] ?? { kind: r.reel ? "reel" : "no", parts: [] };
           const base: Range = [r.start, r.end];
           const rng = at(`${i}`, base);
-          const moved = !!shift[`${i}`];
+          const wasMoved = moved(`${i}`);
+          const text = textOf(i, rng);
           return (
-            <li key={i} className={`topic kind-${plan.kind}${r.reel ? " is-reel" : ""}`}>
+            <li key={i} className={`topic kind-${plan.kind}${(judged ? plan.kind === "reel" : r.reel) ? " is-reel" : ""}`}>
               <div className="topic-head">
                 {props.onExport && (
                   <input
@@ -346,15 +391,23 @@ export function TopicPanel(props: {
                   />
                 )}
                 {playButton(`${i}`, rng, nameOf(i))}
-                <RangeChip range={rng} name={nameOf(i)} onNudge={props.onExport && nudge(`${i}`, base)} canNudge={canNudge(`${i}`, base)} />
+                <RangeChip
+                  range={rng}
+                  name={nameOf(i)}
+                  onNudge={props.onExport && nudge(`${i}`, base)}
+                  canNudge={canNudge(`${i}`, base)}
+                  onReset={props.onExport && wasMoved ? reset(`${i}`) : undefined}
+                />
                 <span
                   className={`chip chip-kind chip-${plan.kind}`}
                   title={plan.kind === "no" && plan.reason ? t.topicNo[plan.reason] : plan.kind === "split" ? t.topicSplitHint : undefined}
                 >
                   {t.topicKind[plan.kind]}
+                  {/* التلميح كان title وحده، وقارئ الشاشة لا يقرؤه (RV-64). سبب «لا يصلح» ظاهر تحته */}
+                  {plan.kind === "split" && <span className="sr-only">: {t.topicSplitHint}</span>}
                 </span>
                 <span className="faint">
-                  {moved
+                  {wasMoved
                     ? t.topicLength(formatDuration(rng[1] - rng[0]), formatDuration(props.partLength(rng)))
                     : t.topicLength(formatDuration(r.before), formatDuration(r.after))}
                 </span>
@@ -369,6 +422,17 @@ export function TopicPanel(props: {
                   aria-label={`${t.topicTitleLabel} · ${t.markerTopic(i + 1)}`}
                   title={t.topicTitleHint}
                   onChange={(e) => setTitles((cur) => ({ ...cur, [i]: e.target.value }))}
+                  // Esc يعيد العنوان المقترح (RV-62): بعد مسحه كان لا يعود إلا بكتابته من الذاكرة
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape" || titles[i] === undefined) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setTitles((cur) => {
+                      const next = { ...cur };
+                      delete next[i];
+                      return next;
+                    });
+                  }}
                 />
               ) : (
                 r.title && (
@@ -378,18 +442,24 @@ export function TopicPanel(props: {
                 )
               )}
               <div className="faint topic-text" dir="auto">
-                {open.has(i) ? fullText(rng) : r.text}
+                {open.has(i) ? fullText(rng) : text}
               </div>
               {/* الملخص أول 160 حرفًا فقط: النص كاملًا من الترجمة نفسها، ليعرف ما في الموضوع قبل تصديره */}
-              {(props.cues?.length ?? 0) > 0 && r.text.endsWith("…") && (
+              {(props.cues?.length ?? 0) > 0 && (text.endsWith("…") || open.has(i)) && (
                 <div className="topic-more">
                   <button className="btn btn-sm btn-ghost" aria-expanded={open.has(i)} onClick={() => toggleOpen(i)}>
                     <Icon name="captions" size={16} /> {open.has(i) ? t.topicTextLess : t.topicTextAll}
                   </button>
                   {open.has(i) && (
                     <button className="btn btn-sm btn-ghost" onClick={() => copyText(i, fullText(rng))}>
-                      <Icon name={copied === i ? "check" : "copy"} size={16} /> {copied === i ? t.topicTextCopied : t.topicTextCopy}
+                      <Icon name={copied?.i === i && copied.ok ? "check" : "copy"} size={16} />{" "}
+                      {copied?.i === i && copied.ok ? t.topicTextCopied : t.topicTextCopy}
                     </button>
+                  )}
+                  {copied?.i === i && !copied.ok && (
+                    <span className="danger-text" role="alert">
+                      {t.topicTextCopyFailed}
+                    </span>
                   )}
                 </div>
               )}
@@ -418,6 +488,7 @@ export function TopicPanel(props: {
                           name={`${nameOf(i)} · ${t.topicPart(k + 1)}`}
                           onNudge={props.onExport && nudge(key, p)}
                           canNudge={canNudge(key, p)}
+                          onReset={props.onExport && moved(key) ? reset(key) : undefined}
                         />
                         <span className="faint">{formatDuration(props.partLength(pr))}</span>
                       </li>
@@ -497,11 +568,23 @@ export function TopicPanel(props: {
             onClick={() =>
               // العناوين والحدود كما عُدّلت، كالعلامات والتصدير (كان ينسخ الأصلية)
               // وصلاحيته ريلًا من طوله الجديد: موضوع مُدّ فوق حدّ الريل كان يُنسخ «ريل» كما كان
+              // وأجزاء «يصلح بعد تقسيمه» صفوفًا تحت موضوعها (RV-59): هي المقاطع التي تُصدَّر، وكانت لا تظهر في القائمة
               props.onCopyTopics?.(
-                rowsNow().map((r) => {
-                  const after = props.partLength([r.start, r.end]);
-                  const reel = props.reel ? after >= props.reel[0] && after <= props.reel[1] : r.reel;
-                  return { ...r, before: r.end - r.start, after, reel };
+                rowsNow().flatMap((r, i) => {
+                  const row = (start: number, end: number, title: string, text: string, fits: boolean) => {
+                    const after = props.partLength([start, end]);
+                    const reel = props.reel ? after >= props.reel[0] && after <= props.reel[1] : fits;
+                    return { ...r, start, end, title, text, before: end - start, after, reel };
+                  };
+                  const parts = plans[i]?.kind === "split" ? plans[i].parts : [];
+                  return [
+                    row(r.start, r.end, r.title, r.text, r.reel),
+                    ...parts.map((p, k) => {
+                      const [s, e] = at(`${i}.${k}`, p);
+                      const text = props.cues?.length ? summaryOf(fullText([s, e])) : "";
+                      return row(s, e, `${nameOf(i)} · ${t.topicPart(k + 1)}`, text, true);
+                    }),
+                  ];
                 }),
               )
             }

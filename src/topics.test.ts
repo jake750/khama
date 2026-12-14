@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { adjusted, edgeAt, nudged, removedSilences, selectedClips, silenceCuts, topicMarkers, topicRows, topicsText } from "./topics";
+import {
+  adjusted,
+  edgeAt,
+  judgeClips,
+  nudged,
+  pruneParts,
+  rangeText,
+  removedSilences,
+  selectedClips,
+  silenceCuts,
+  summaryOf,
+  topicMarkers,
+  topicRows,
+  topicsText,
+} from "./topics";
 
 const topics = [
   { start: 0, end: 40, title: "a · b", text: "first" },
@@ -140,5 +154,80 @@ describe("قائمة المواضيع (RV)", () => {
     const line = topicsText(rows, "Reel");
     expect(line.split("\n")).toHaveLength(1);
     expect(line.split("\t").slice(5)).toEqual(["a b", "line 1 line 2"]);
+  });
+
+  it("judges a clip's kind by its edges now (RV-55, RV-56)", () => {
+    const rows = [
+      { start: 0, end: 30 },
+      { start: 100, end: 250 },
+      { start: 400, end: 410 },
+    ];
+    const plans = [
+      { kind: "reel" as const, parts: [] },
+      {
+        kind: "split" as const,
+        parts: [
+          [100, 180],
+          [180, 250],
+        ] as [number, number][],
+      },
+      { kind: "no" as const, parts: [], reason: "short" as const },
+    ];
+    const len = ([s, e]: [number, number]) => e - s;
+    const reel: [number, number] = [15, 90];
+    // بلا تعديل: كما صنّفه planTopic
+    expect([...judgeClips(rows, plans, {}, len, reel).fitting]).toEqual(["0", "1.0", "1.1"]);
+    const j = judgeClips(rows, plans, { "0": [0, 100], "1": [0, -80], "2": [0, 20], "1.1": [0, 50] }, len, reel);
+    // مُدّ إلى 130 ث: لا يصلح (طويل)، وقُصّ إلى 70 ث: يصلح كاملًا، ومُدّ إلى 30 ث: يصلح
+    expect(j.plans.map((p) => p.kind)).toEqual(["no", "reel", "reel"]);
+    expect(j.plans[0].reason).toBe("long");
+    // الموضوع يصلح كاملًا فلا تدخل أجزاؤه، ولا جزء مُدّ فوق الحد
+    expect([...j.fitting]).toEqual(["1", "2"]);
+    const k = judgeClips(rows, plans, { "1.1": [0, 50] }, len, reel);
+    expect([...k.fitting]).toEqual(["0", "1.0"]);
+  });
+
+  it("drops edits of parts that changed since they were made (RV-60)", () => {
+    const plans = [
+      { kind: "split" as const, parts: [[0, 50] as [number, number], [50, 100] as [number, number]] },
+      { kind: "split" as const, parts: [[200, 260] as [number, number]] },
+    ];
+    const edits = {
+      shift: { "0": [1, 0] as [number, number], "0.1": [0, 5] as [number, number], "1.0": [2, 0] as [number, number] },
+      picked: ["0.1", "1.0"],
+    };
+    // أجزاء الموضوع الأول تغيّرت (مدة ريل أخرى)، والثاني كما هو
+    const saved = [
+      [
+        [0, 40],
+        [40, 100],
+      ] as [number, number][],
+      [[200, 260]] as [number, number][],
+    ];
+    const out = pruneParts(edits, saved, plans);
+    expect(out.shift).toEqual({ "0": [1, 0], "1.0": [2, 0] });
+    expect(out.picked).toEqual(["1.0"]);
+    // نفس الأجزاء أو تعديلات قديمة بلا أجزاء محفوظة: كما هي
+    expect(
+      pruneParts(
+        edits,
+        plans.map((p) => p.parts),
+        plans,
+      ),
+    ).toBe(edits);
+    expect(pruneParts(edits, undefined, plans)).toBe(edits);
+  });
+
+  it("takes a moved clip's text from its range now (RV-58)", () => {
+    const cues = [
+      { start: 0, end: 4, text: "one" },
+      { start: 4, end: 10, text: "two" },
+      { start: 10, end: 12, text: "three" },
+    ];
+    // البداية في وسط الجملة الثانية بعد منتصفها: لا تُحسب، وقبل منتصفها: تُحسب
+    expect(rangeText(cues, [8, 12])).toBe("three");
+    expect(rangeText(cues, [6, 12])).toBe("two three");
+    expect(summaryOf("short")).toBe("short");
+    expect(summaryOf("aaa bbb ccc", 9)).toBe("aaa bbb…");
   });
 });

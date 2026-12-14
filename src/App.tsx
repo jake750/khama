@@ -38,7 +38,8 @@ import { limiter } from "./limit";
 import { announceUpdate } from "./whatsNew";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
 import { allCuts, jobKind, packClips, queueTurns, removalCuts, topicsView, wordsOf, type JobKind } from "./jobView";
-import { REELS_PACK, editableWords, fittingKeys } from "./studio";
+import { REELS_PACK, editableWords } from "./studio";
+import { judgeClips, pruneParts } from "./topics";
 import { exportCues, fileStem, keptSource, mergeRanges, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
 import { pausesFor, readSavedEdits, saveEdits, textDiff, textFor } from "./savedEdits";
 import type { ExportOptions } from "./components/TopicPanel";
@@ -1139,6 +1140,13 @@ export default function App() {
     }
   }, [jobs, toast]);
 
+  /** ما يصلح ريلًا من مواضيع المهمة بحدودها بعد التعديل */
+  const reelsFit = (j: Job) => {
+    const view = topicsView(j);
+    if (!view) return 0;
+    const e = j.clipEdits && pruneParts(j.clipEdits, j.clipEdits.parts, view.plans);
+    return judgeClips(view.rows, view.plans, e?.shift ?? {}, view.partLength, view.range).fitting.size;
+  };
   // مشروع شاشة الريلز: كائن ثابت بين الرسمات ما لم تتغيّر مهمته، فلا تُعاد رسم الشاشة مع كل تقدّم لعملية أخرى
   const reelsJob = reelsProjectId != null ? jobs.find((j) => j.id === reelsProjectId) : undefined;
   const reelsProject = useMemo<ReelsProject | null>(
@@ -1154,8 +1162,10 @@ export default function App() {
             failed: reelsJob.state === "error",
             error: reelsJob.error,
             topics: reelsJob.topics?.length ?? 0,
-            fit: reelsJob.topics ? fittingKeys(topicsView(reelsJob)?.plans ?? []).size : 0,
+            // بالحدود كما عُدّلت في البطاقة أو الاستوديو، كالباقة (RV-57): كان العدد من الحدود المقترحة
+            fit: reelsFit(reelsJob),
             reel: topicsView(reelsJob)?.range,
+            state: reelsJob.state,
           }
         : null,
     [reelsJob],

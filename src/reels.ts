@@ -418,8 +418,30 @@ const srtText = (text: string) =>
     .filter(Boolean)
     .join("\n");
 
+/** حرف اتجاهه من اليمين (العربية والعبرية وما يشبههما)، لا الفاصلة العربية والأرقام */
+const rtlChar = (c: string) => /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(c) && !/[\u060C\u0660-\u066C\u06F0-\u06F9]/.test(c);
+const BIDI_MARK = /^[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/;
+
+/**
+ * سطر عربي يبدأ بكلمة لاتينية أو رقم، أو ينتهي بنقطة أو قوس: المشغلات تأخذ اتجاه السطر من أول حرف قوي فيه،
+ * فتنقلب الكلمات أو تقفز النقطة إلى أوله. RLM في طرفه يثبّته من اليمين، كما يكتبه srt.rs (RV-71)؛ والسطر الذي
+ * أغلبه لاتيني يبقى كما هو
+ */
+export function rtlLine(line: string): string {
+  const letters = [...line].filter((c) => /\p{L}/u.test(c));
+  const rtl = letters.filter(rtlChar).length;
+  const t = line.trim();
+  if (!rtl || rtl < letters.length - rtl || BIDI_MARK.test(t)) return line;
+  const edge = (c: string | undefined) => c !== undefined && !rtlChar(c);
+  const chars = [...t];
+  const end = chars[chars.length - 1];
+  return `${edge(chars[0]) ? "\u200F" : ""}${t}${edge(end) && !BIDI_MARK.test(end) ? "\u200F" : ""}`;
+}
+
 export function toSrt(cues: Cue[]): string {
-  return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${srtText(c.text)}\n`).join("\n");
+  return cues
+    .map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${srtText(c.text).split("\n").map(rtlLine).join("\n")}\n`)
+    .join("\n");
 }
 
 // ======================= أنواع المواضيع =======================
@@ -599,11 +621,9 @@ export function localMediaPath(text: string, exts: readonly string[]): string | 
     try {
       const u = new URL(p);
       const path = decodeURIComponent(u.pathname);
-      p = u.hostname
-        ? `\\\\${u.hostname}${path.replace(/\//g, "\\")}`
-        : /^\/[A-Za-z]:\//.test(path)
-          ? path.slice(1).replace(/\//g, "\\")
-          : path;
+      // file://localhost/C:/… هو الملف المحلي نفسه (RV-70)، وكان يصير مسار شبكة \\localhost\C:\… لا يُفتح
+      const host = u.hostname.toLowerCase() === "localhost" ? "" : u.hostname;
+      p = host ? `\\\\${host}${path.replace(/\//g, "\\")}` : /^\/[A-Za-z]:\//.test(path) ? path.slice(1).replace(/\//g, "\\") : path;
     } catch {
       return null;
     }

@@ -4,6 +4,7 @@ import {
   cleanReelsOptions,
   editedCuts,
   localMediaPath,
+  rtlLine,
   singleVideoUrl,
   silenceKey,
   exportCues,
@@ -71,7 +72,7 @@ describe("exportCues", () => {
   it("starts at the clip's zero", () => {
     const out = exportCues(cues, [[4, 9]], []);
     expect(out).toEqual([cue(1, 4, "اليوم نتكلم عن الصبر.")]);
-    expect(toSrt(out)).toBe("1\n00:00:01,000 --> 00:00:04,000\nاليوم نتكلم عن الصبر.\n");
+    expect(toSrt(out)).toBe("1\n00:00:01,000 --> 00:00:04,000\nاليوم نتكلم عن الصبر.\u200F\n");
   });
 
   it("moves the times back by the removed silence", () => {
@@ -434,5 +435,20 @@ describe("Reels tab input (RV)", () => {
   it("keeps every SRT entry in one block when the text has blank lines", () => {
     const srt = toSrt([cue(0, 1, "one\r\n\r\n two "), cue(1, 2, "three")]);
     expect(srt).toBe("1\n00:00:00,000 --> 00:00:01,000\none\ntwo\n\n2\n00:00:01,000 --> 00:00:02,000\nthree\n");
+  });
+
+  it("marks Arabic SRT lines that start or end with a neutral or Latin character, as srt.rs does (RV-71)", () => {
+    expect(rtlLine("Khama برنامج جميل")).toBe("\u200FKhama برنامج جميل");
+    expect(rtlLine("3 نصائح للصبر.")).toBe("\u200F3 نصائح للصبر.\u200F");
+    expect(rtlLine("صبر جميل")).toBe("صبر جميل");
+    // أغلبه لاتيني، أو معلَّم من قبل: كما هو
+    expect(rtlLine("Hello world يا")).toBe("Hello world يا");
+    expect(rtlLine("\u200Fنص.")).toBe("\u200Fنص.");
+    expect(rtlLine("Hello.")).toBe("Hello.");
+  });
+
+  it("reads file://localhost/ as a local path (RV-70)", () => {
+    expect(localMediaPath("file://localhost/C:/Videos/a.mp4", ["mp4"])).toBe("C:\\Videos\\a.mp4");
+    expect(localMediaPath("file://server/share/a.mp4", ["mp4"])).toBe("\\\\server\\share\\a.mp4");
   });
 });

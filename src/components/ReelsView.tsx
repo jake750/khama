@@ -130,6 +130,8 @@ export interface ReelsProject {
   fit: number;
   /** مدة الريل التي صُنّفت بها مواضيعه (ث) */
   reel?: Range;
+  /** حال المهمة الآن (preparing، downloading، separating، analyzing): المرحلة الجارية تُذكر بدل سطر واحد */
+  state?: string;
 }
 
 /**
@@ -233,6 +235,8 @@ export const ReelsView = memoView(function ReelsView(props: {
   // فيديو داخل قائمة تشغيل: الفيديو وحده (القسم لفيديو واحد)
   const url = links[0] ? singleVideoUrl(links[0]) : null;
   const sourceKey = path ? `file:${path}` : url ? `url:${url}` : "";
+  const sourceKeyRef = useRef(sourceKey);
+  sourceKeyRef.current = sourceKey;
   // زر الإصلاح تحت خطأ المعاينة يعيد قراءة المصدر نفسه (الخطأ لا يُحفظ في الجلسة، فلا شيء يتخطاه)
   const [reprobe, setReprobe] = useState(0);
   // معاينة ما سيُقسَّم: عنوان الرابط وصورته ومدته، أو مدة الملف
@@ -358,24 +362,37 @@ export const ReelsView = memoView(function ReelsView(props: {
       fresh();
     }
   }
+  /** يحدّث yt-dlp ويقول النتيجة، أو يعيد الخطأ */
+  async function updateYtdlp(): Promise<AppError | null> {
+    try {
+      const r = await api.updateYtdlp();
+      props.toast?.(r.updated ? t.updatedTo(r.version ?? "") : t.upToDate(r.version ?? ""));
+      return null;
+    } catch (e) {
+      return asAppError(e);
+    }
+  }
   async function fixPreview(f: ErrorFix) {
     if (f === "cookies") return props.onOpenSettings?.("cookies");
-    if (f === "ytdlp") {
-      try {
-        const r = await api.updateYtdlp();
-        props.toast?.(r.updated ? t.updatedTo(r.version ?? "") : t.upToDate(r.version ?? ""));
-      } catch (e) {
-        setPreview({ status: "error", error: asAppError(e) });
-        return;
-      }
-    }
-    setReprobe((n) => n + 1);
+    const err = f === "ytdlp" ? await updateYtdlp() : null;
+    if (err) setPreview({ status: "error", error: err });
+    else setReprobe((n) => n + 1);
+  }
+  /** زر الإصلاح تحت خطأ البدء (RV-67)، كخطأ المعاينة: «أعد المحاولة» يبدأ من جديد، وتحديث yt-dlp ثم البدء */
+  async function fixStart(f: ErrorFix) {
+    if (f === "cookies") return props.onOpenSettings?.("cookies");
+    const err = f === "ytdlp" ? await updateYtdlp() : null;
+    if (err) setError(err);
+    else await start();
   }
 
-  async function browserCookies(browser: string) {
+  async function saveCookies(browser: string) {
     const patch = { cookiesMode: "browser", cookiesBrowser: browser } as const;
     props.update?.(patch);
     await api.saveSettings({ ...props.settings, ...patch }).catch(logError("saveSettings"));
+  }
+  async function browserCookies(browser: string) {
+    await saveCookies(browser);
     setReprobe((n) => n + 1);
   }
 
@@ -385,9 +402,12 @@ export const ReelsView = memoView(function ReelsView(props: {
     setError(null);
     const title = ok ? ok.title : (known.current?.title ?? (path ? baseName(path) : (url ?? "")));
     const thumbnail = ok ? ok.thumb : known.current?.thumbnail;
+    const started = sourceKey;
     try {
       await props.onStart({ source, title, thumbnail, range: span, opts });
       markSeen();
+      // مصدر آخر لُصق أو اختير أثناء «جارٍ البدء» (RV-69): يبقى في الحقل، وكان يُمسح مع ما بدأ
+      if (sourceKeyRef.current !== started) return;
       // الجلسة مباشرة لا عبر الأثر: من ترك التبويب أثناء «جارٍ البدء» كان يجد الرابط في الحقل بعد أن بدأ تحليله
       Object.assign(session, { text: "", file: null, range: null });
       focusInput.current = true;
@@ -415,7 +435,7 @@ export const ReelsView = memoView(function ReelsView(props: {
     : project.queued
       ? t.reelsProjectQueued
       : project.active
-        ? t.reelsProjectRunning
+        ? ((project.state && t.reelsStage[project.state]) ?? t.reelsProjectRunning)
         : project.failed
           ? project.error
             ? errorText(t, project.error)
@@ -521,7 +541,15 @@ export const ReelsView = memoView(function ReelsView(props: {
             <p className="faint">{t.reelsSub}</p>
           </div>
           {file ? (
-            <div className="url-field reels-file">
+            <div
+              className="url-field reels-file"
+              // Esc يزيل الملف كما يمسح الرابط من الحقل (RV-66)
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                clear();
+              }}
+            >
               <Icon name="film" size={20} />
               <span className="reels-file-name" dir="auto" title={file}>
                 {baseName(file)}
@@ -662,7 +690,14 @@ export const ReelsView = memoView(function ReelsView(props: {
             />
           </div>
         )}
-        {error && <ErrorBox error={error} inline />}
+        {error && (
+          <ErrorBox
+            error={error}
+            inline
+            onFix={source ? fixStart : undefined}
+            onCookies={url && props.update ? (b) => saveCookies(b).then(start) : undefined}
+          />
+        )}
 
         <div className="reels-options">
           <div className="pick-grid">
