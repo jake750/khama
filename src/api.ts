@@ -351,10 +351,13 @@ export interface Word {
   last?: boolean;
 }
 
+/** مرحلة تحليل المواضيع (state = analyzing): قراءة الترجمة، استخراج الصوت، التفريغ، الوقفات والمواضيع */
+export type AnalysisStage = "captions" | "extract" | "transcribe" | "topics";
+
 export interface JobUpdate {
   id: number;
   state: JobState;
-  stage?: "video" | "audio" | "file" | "wait";
+  stage?: "video" | "audio" | "file" | "wait" | AnalysisStage;
   percent?: number;
   speed?: number;
   eta?: number;

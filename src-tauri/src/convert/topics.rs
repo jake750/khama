@@ -189,6 +189,12 @@ fn normalize_word(w: &str) -> String {
 
 /// كلمات النص المهمة: (الشكل الموحّد للمقارنة، الكلمة كما كُتبت للعنوان)
 pub fn keywords(text: &str) -> Vec<(String, String)> {
+    keywords_at(text).into_iter().map(|(_, k, s)| (k, s)).collect()
+}
+
+/// كلمات المفاتيح مع موضع كل منها بين كلمات النص كلها (أدوات وصيغ معها): كلمتان متجاورتان هنا
+/// قيلتا متتاليتين فعلًا، لا بينهما أداة حُذفت (TA55)
+fn keywords_at(text: &str) -> Vec<(usize, String, String)> {
     let stop = stopwords();
     let tokens: Vec<&str> = text
         .split(|c: char| !c.is_alphanumeric() && !is_mark(c))
@@ -217,8 +223,9 @@ pub fn keywords(text: &str) -> Vec<(String, String)> {
         .into_iter()
         .zip(norms)
         .zip(skip)
-        .filter(|(_, s)| !s)
-        .filter_map(|((surface, mut n), _)| {
+        .enumerate()
+        .filter(|(_, (_, s))| !s)
+        .filter_map(|(at, ((surface, mut n), _))| {
             if stop.contains(&n) {
                 return None;
             }
@@ -258,7 +265,7 @@ pub fn keywords(text: &str) -> Vec<(String, String)> {
             // آآآ، ممم: حرف واحد مكرر
             let distinct = n.chars().collect::<HashSet<_>>().len();
             (n.chars().count() >= 3 && distinct > 1 && !n.chars().all(|c| c.is_numeric()) && !stop.contains(&n))
-                .then(|| (n, surface.to_string()))
+                .then(|| (at, n, surface.to_string()))
         })
         .collect()
 }
@@ -688,6 +695,11 @@ fn block_idf(cues: &[Cue], keys: &[Vec<(String, String)>], block: f64) -> HashMa
 /// المواضيع بعناوينها: أكثر الكلمات تكرارًا في الموضوع وأقلها في غيره
 pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
     let keys = cue_keywords(cues);
+    // موضع كل مفتاح في كلمات جملته، بترتيب `keys` نفسه
+    let at: Vec<Vec<usize>> = cues
+        .iter()
+        .map(|c| keywords_at(&c.text).into_iter().map(|(i, _, _)| i).collect())
+        .collect();
     let ranges = boundaries(cues, &keys, p);
     // لكل موضوع: تكرار كل كلمة، وأشكالها كما تُعرض
     type Forms = HashMap<String, HashMap<String, usize>>;
@@ -738,10 +750,11 @@ pub fn topics_from(cues: &[Cue], p: &SegParams) -> Vec<Topic> {
             // كلمتان تأتيان معًا في أغلب ما قيلتا (اسم من كلمتين، مقطعا كلمة فيتنامية) خانة واحدة بترتيبهما:
             // كان العنوان «بكر · أبو» و«البيت · الحرام» و«thư · mục» و«الكي · ماسك · فريمز» (TA55)
             let mut pairs: HashMap<(&str, &str), f64> = HashMap::new();
-            for ks in &keys[a..b] {
-                for w in ks.windows(2) {
-                    if w[0].0 != w[1].0 {
-                        *pairs.entry((w[0].0.as_str(), w[1].0.as_str())).or_default() += 1.0;
+            // متجاورتان في الكلام نفسه، لا بعد حذف أداة بينهما: «بتلف في إتجاه» ليست «بتلف إتجاه»
+            for (ks, pos) in keys[a..b].iter().zip(&at[a..b]) {
+                for j in 1..ks.len() {
+                    if ks[j - 1].0 != ks[j].0 && pos.get(j) == pos.get(j - 1).map(|p| p + 1).as_ref() {
+                        *pairs.entry((ks[j - 1].0.as_str(), ks[j].0.as_str())).or_default() += 1.0;
                     }
                 }
             }
@@ -1142,6 +1155,116 @@ async fn ensure_whisper(c: &Ctx<'_>, cancel: &mut watch::Receiver<bool>) -> Resu
     Ok(Some((cli, model)))
 }
 
+/// مرحلة التحليل الجارية للوحة المشروع: captions (قراءة الترجمة) · extract (استخراج الصوت) ·
+/// transcribe (التفريغ) · topics (الوقفات والمواضيع). حقل إضافي في الحدث، فالواجهة القديمة تتجاهله
+fn stage(c: &Ctx<'_>, stage: &'static str, percent: Option<f64>) {
+    emit(
+        c.app,
+        JobUpdate {
+            id: c.id,
+            state: "analyzing",
+            stage: Some(stage),
+            percent,
+            ..Default::default()
+        },
+    );
+}
+
+/// طول نافذة كشف اللغة (ث): whisper يكشفها من أول 30 ث مما يُعطى
+const LANG_WINDOW: f64 = 30.0;
+
+/// بدايات نوافذ كشف اللغة: عند خُمس الملف ونصفه وأربعة أخماسه. ملف قصير (أقل من دقيقة ونصف) تكفيه
+/// نافذة واحدة بعد أول 30 ث إن طال عنها، وإلا يكشفها whisper كعادته
+fn lang_windows(dur: f64) -> Vec<f64> {
+    if !dur.is_finite() || dur < LANG_WINDOW * 1.5 {
+        return Vec::new();
+    }
+    if dur < LANG_WINDOW * 3.0 {
+        return vec![dur - LANG_WINDOW];
+    }
+    [0.2, 0.5, 0.8]
+        .iter()
+        .map(|f| (dur * f - LANG_WINDOW / 2.0).clamp(0.0, dur - LANG_WINDOW))
+        .collect()
+}
+
+/// "whisper_full_with_state: auto-detected language: ar (p = 0.927611)" ← ("ar", 0.93)
+fn detected_language(stderr: &str) -> Option<(String, f64)> {
+    let rest = stderr.lines().rev().find_map(|l| l.split_once("auto-detected language:"))?.1;
+    let (code, p) = rest.trim().split_once(' ')?;
+    let p = p.trim().strip_prefix("(p =")?.trim().trim_end_matches(')').trim().parse().ok()?;
+    let ok = !code.is_empty() && code.len() <= 8 && code.chars().all(|c| c.is_ascii_alphabetic());
+    ok.then(|| (code.to_string(), p))
+}
+
+/// اللغة التي جمعت أعلى مجموع ثقة في النوافذ: الكلام في معظم الملف يغلب ضجيج نافذة أو موسيقاها
+fn vote_language(votes: &[(String, f64)]) -> Option<String> {
+    let mut sum: Vec<(&str, f64)> = Vec::new();
+    for (code, p) in votes {
+        match sum.iter_mut().find(|(c, _)| c == code) {
+            Some(e) => e.1 += p,
+            None => sum.push((code, *p)),
+        }
+    }
+    sum.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(c, _)| c.to_string())
+}
+
+/// يكشف لغة الكلام من نوافذ في أنحاء الملف (`-dl` على كل نافذة). `-l auto` يقرأ أول 30 ث وحدها،
+/// فعلى 40 ث من ضجيج قبل محاضرة عربية اختار الويلزية وفرّغ الملف كله بها. Some("auto") إن تعذّر الكشف،
+/// None إن أُلغي
+async fn detect_language(
+    c: &Ctx<'_>,
+    cli: &Path,
+    model: &Path,
+    wav: &Path,
+    dur: f64,
+    threads: usize,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<Option<String>, AppError> {
+    let mut votes = Vec::new();
+    for (i, at) in lang_windows(dur).into_iter().enumerate() {
+        let part = c.work.join(format!("lang{i}.wav"));
+        let mut cut = tools::command(&c.tools.ffmpeg);
+        cut.args(["-hide_banner", "-nostdin", "-y", "-v", "error", "-ss", &format!("{at:.3}"), "-t"])
+            .arg(format!("{LANG_WINDOW}"))
+            .arg("-i")
+            .arg(wav)
+            .args(["-c", "copy"])
+            .arg(&part);
+        match run_streaming(cut, cancel, |_| {}).await? {
+            RunOutcome::Canceled => return Ok(None),
+            RunOutcome::Exited { success: true, .. } => {}
+            RunOutcome::Exited { stderr, .. } => {
+                log::warn!("language window {i}: {}", tail(&stderr, 2));
+                continue;
+            }
+        }
+        let mut cmd = tools::command(cli);
+        cmd.arg("-m")
+            .arg(model)
+            .arg("-f")
+            .arg(&part)
+            .args(["-l", "auto", "-dl", "-t", &threads.to_string()]);
+        if let Some(d) = cli.parent() {
+            cmd.current_dir(d);
+            #[cfg(target_os = "linux")]
+            cmd.env("LD_LIBRARY_PATH", d);
+        }
+        let outcome = run_streaming(cmd, cancel, |_| {}).await?;
+        let _ = std::fs::remove_file(&part);
+        match outcome {
+            RunOutcome::Canceled => return Ok(None),
+            RunOutcome::Exited { stderr, .. } => match detected_language(&stderr) {
+                Some(v) => votes.push(v),
+                None => log::warn!("language window {i}: no detection: {}", tail(&stderr, 2)),
+            },
+        }
+    }
+    let lang = vote_language(&votes).unwrap_or_else(|| "auto".into());
+    log::info!("whisper language: {lang} from {votes:?}");
+    Ok(Some(lang))
+}
+
 /// "[00:01:02.500 --> 00:01:05.000]  نص" ← 65.0 (نهاية الجملة، للتقدّم)
 fn whisper_line_end(line: &str) -> Option<f64> {
     let inner = line.trim_start().strip_prefix('[')?.split(']').next()?;
@@ -1203,6 +1326,7 @@ async fn transcribe(
         .map(|s| s.to_string()),
     );
     a.push(wav.to_string_lossy().into_owned());
+    stage(c, "extract", Some(0.0));
     if run_ffmpeg(c.app, c.id, c.tools, &a, c.work, dur, "analyzing", cancel)
         .await?
         .is_none()
@@ -1211,6 +1335,11 @@ async fn transcribe(
     }
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
     let out_base = c.work.join("speech");
+    stage(c, "transcribe", Some(0.0));
+    // لغة الكلام من نوافذ في أنحاء الملف، لا من أول 30 ث (موسيقى أو ضجيج في البداية أعطى الويلزية)
+    let Some(lang) = detect_language(c, &cli, &model, &wav, dur, threads, cancel).await? else {
+        return Ok(None);
+    };
     // DTW = وقت كل كلمة (يتطلب إيقاف flash attention)، و-ojf يكتبه مع الرموز. نسخة whisper لا تعرف
     // هذه الخيارات تفشل بها: نعيد مرة بدونها، فيبقى التفريغ وتُقدَّر أوقات الكلمات من الجمل
     for dtw in [true, false] {
@@ -1219,7 +1348,7 @@ async fn transcribe(
             .arg(&model)
             .arg("-f")
             .arg(&wav)
-            .args(["-l", "auto", "-t", &threads.to_string(), "-osrt", "-of"])
+            .args(["-l", &lang, "-t", &threads.to_string(), "-osrt", "-of"])
             .arg(&out_base);
         if dtw {
             cmd.args(["-nfa", "-dtw", "small", "-ojf"]);
@@ -1231,15 +1360,7 @@ async fn transcribe(
         }
         let began = Instant::now();
         let mut last = Instant::now() - Duration::from_secs(1);
-        emit(
-            c.app,
-            JobUpdate {
-                id: c.id,
-                state: "analyzing",
-                percent: Some(0.0),
-                ..Default::default()
-            },
-        );
+        stage(c, "transcribe", Some(0.0));
         let outcome = run_streaming(cmd, cancel, |line| {
             if let Some(t) = whisper_line_end(line)
                 && dur > 0.0
@@ -1252,6 +1373,7 @@ async fn transcribe(
                     JobUpdate {
                         id: c.id,
                         state: "analyzing",
+                        stage: Some("transcribe"),
                         percent: Some(pct),
                         eta: separate::separation_eta(began.elapsed().as_secs_f64(), pct),
                         ..Default::default()
@@ -1290,7 +1412,8 @@ async fn transcribe(
 
 /// يتغيّر حين تتغيّر قراءة ناتج whisper (read_subs، parse_whisper_json): التفريغ المحفوظ قبله يُعاد.
 /// 2: قراءة whisper الجديدة في words.rs (SW-29..SW-35). 3: بداية الكلمة بعد قفزة DTW أو قبل مقطعها، وحذف الدوران (SW-46، SW-48، SW-52)
-const SPEECH_FORMAT: u32 = 3;
+/// 4: لغة whisper من نوافذ في أنحاء الملف لا من أول 30 ث (تفريغ قديم بلغة خاطئة يُعاد)
+const SPEECH_FORMAT: u32 = 4;
 
 /// التفريغ كما يُحفظ: صفوف مختصرة (الجملة: بداية ونهاية ونص؛ الكلمة: نص وبداية ونهاية وآخر جملتها)
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1548,6 +1671,7 @@ pub(super) async fn run_topics(
     let keep = |cues: &mut Vec<Cue>| cues.retain(|q| q.end > lo && q.start < in_file);
 
     // 1–3: ترجمة جاهزة
+    stage(c, "captions", None);
     let mut source = "subtitles";
     let mut words: Vec<Word> = Vec::new();
     // أوقات الكلمات مسموعة (ترجمة يوتيوب التلقائية)، لا موزّعة على السطر
@@ -1595,14 +1719,6 @@ pub(super) async fn run_topics(
     if cues.is_empty()
         && let Some(url) = o.source_url.as_deref().filter(|u| u.starts_with("http"))
     {
-        emit(
-            c.app,
-            JobUpdate {
-                id: c.id,
-                state: "analyzing",
-                ..Default::default()
-            },
-        );
         // الإلغاء يوقفه (إسقاطه يقتل yt-dlp)، ولا ينتظر موقعًا بطيئًا 90 ثانية مرتين ثم ينتهي «تم»
         let got = tokio::select! {
             r = site_captions(c.tools, url, c.work) => r,
@@ -1638,6 +1754,7 @@ pub(super) async fn run_topics(
     }
 
     // الصمت، لمدة كل موضوع بعد حذفه
+    stage(c, "topics", Some(0.0));
     let Some((silences, levels)) = silences_cached(c, info, o, memo.as_ref(), cancel).await? else {
         return Ok(None);
     };
@@ -1709,14 +1826,7 @@ pub(super) async fn run_topics_url(
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<TopicsResult>, AppError> {
     let (lo, hi) = range_of(o);
-    emit(
-        c.app,
-        JobUpdate {
-            id: c.id,
-            state: "analyzing",
-            ..Default::default()
-        },
-    );
+    stage(c, "captions", None);
     let captions = if o.align_speech {
         None
     } else {
@@ -2054,6 +2164,25 @@ mod tests {
         assert!(topics[0].end <= topics[1].start, "{topics:?}");
     }
 
+    /// TA61: كلمتان بينهما أداة في الكلام لا تُجمعان («بتلف في إتجاه» ليست «بتلف إتجاه»)
+    #[test]
+    fn keywords_split_by_a_stop_word_are_not_joined() {
+        assert_eq!(
+            keywords_at("الدائرة بتلف في إتجاه الساعة")
+                .iter()
+                .map(|(i, _, _)| *i)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 3, 4]
+        );
+        let title = |text: &str| {
+            let cues: Vec<Cue> = (0..12).map(|j| cue(j as f64 * 4.0, j as f64 * 4.0 + 4.0, text)).collect();
+            topics_from(&cues, &SegParams::default())[0].title.clone()
+        };
+        assert_eq!(title("keyframe easing"), "keyframe easing");
+        let t = title("keyframe in the easing");
+        assert!(t == "keyframe · easing" || t == "easing · keyframe", "{t}");
+    }
+
     #[test]
     fn ranges_ignore_bad_values() {
         let o = |s: Option<f64>, e: Option<f64>| ConvertOptions {
@@ -2323,6 +2452,99 @@ mod tests {
 
     /// على ملف حقيقي: whisper كما يشغّله التحليل، ثم القراءة من الذاكرة. يقيس ما يوفّره التحليل الثاني.
     /// `KHAMA_CACHE_INPUT=<ملف> cargo test --lib real_analysis_cache -- --ignored --nocapture`
+    /// لغة whisper من نوافذ في أنحاء الملف، بما طبعه whisper-cli b5907 حقًا
+    #[test]
+    fn whisper_language_comes_from_windows_across_the_file() {
+        assert!(lang_windows(40.0).is_empty());
+        assert_eq!(lang_windows(88.0), vec![58.0]);
+        assert_eq!(lang_windows(600.0), vec![105.0, 285.0, 465.0]);
+        assert!(lang_windows(f64::NAN).is_empty());
+        let err = "whisper_init_state: compute buffer (decode) =   97.20 MB\n\
+                   whisper_full_with_state: auto-detected language: cy (p = 0.668140)\n";
+        assert_eq!(detected_language(err), Some(("cy".into(), 0.66814)));
+        assert_eq!(detected_language("whisper_full_with_state: failed"), None);
+        let v = |c: &str, p: f64| (c.to_string(), p);
+        // ضجيج في النافذة الأولى، كلام عربي في الباقي
+        assert_eq!(vote_language(&[v("cy", 0.67), v("ar", 0.93), v("ar", 0.41)]).as_deref(), Some("ar"));
+        assert_eq!(vote_language(&[v("cy", 0.99), v("ar", 0.45)]).as_deref(), Some("cy"));
+        assert_eq!(vote_language(&[]), None);
+    }
+
+    /// whisper على ملف حقيقي بمقدمة ضجيج أو موسيقى: نوافذ اللغة كما في `detect_language` ثم التفريغ بها.
+    /// KHAMA_LANG_INPUT = ملف صوت 16 kHz أحادي
+    #[test]
+    #[ignore]
+    fn real_whisper_language() {
+        use std::process::Command;
+        let wav = PathBuf::from(std::env::var("KHAMA_LANG_INPUT").expect("KHAMA_LANG_INPUT"));
+        let ai = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join("com.jake750.khama/ai");
+        let (cli, model) = (ai.join("whisper/whisper-cli.exe"), ai.join(MODEL_NAME));
+        let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/ffmpeg/bin");
+        let dur: f64 = String::from_utf8(
+            Command::new(bin.join("ffprobe"))
+                .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
+                .arg(&wav)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("khama-lang-real-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut votes = Vec::new();
+        let t0 = Instant::now();
+        for (i, at) in lang_windows(dur).into_iter().enumerate() {
+            let part = dir.join(format!("lang{i}.wav"));
+            let ok = Command::new(bin.join("ffmpeg"))
+                .args(["-hide_banner", "-nostdin", "-y", "-v", "error", "-ss", &format!("{at:.3}"), "-t"])
+                .arg(format!("{LANG_WINDOW}"))
+                .arg("-i")
+                .arg(&wav)
+                .args(["-c", "copy"])
+                .arg(&part)
+                .status()
+                .unwrap();
+            assert!(ok.success());
+            let out = Command::new(&cli)
+                .current_dir(cli.parent().unwrap())
+                .arg("-m")
+                .arg(&model)
+                .arg("-f")
+                .arg(&part)
+                .args(["-l", "auto", "-dl", "-t", "8"])
+                .output()
+                .unwrap();
+            votes.extend(detected_language(&String::from_utf8_lossy(&out.stderr)));
+        }
+        let detect_ms = t0.elapsed().as_millis();
+        let lang = vote_language(&votes).unwrap_or_else(|| "auto".into());
+        let base = dir.join("speech");
+        let out = Command::new(&cli)
+            .current_dir(cli.parent().unwrap())
+            .arg("-m")
+            .arg(&model)
+            .arg("-f")
+            .arg(&wav)
+            .args(["-l", &lang, "-t", "8", "-osrt", "-of"])
+            .arg(&base)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let cues = read_subs(&base.with_extension("srt"));
+        println!(
+            "\n{}",
+            serde_json::json!({
+                "file": wav.file_name().unwrap().to_string_lossy(), "duration": dur,
+                "votes": votes, "lang": lang, "detect_ms": detect_ms,
+                "lines": cues.iter().take(6).map(|c| format!("{:.1}-{:.1} {}", c.start, c.end, c.text)).collect::<Vec<_>>(),
+            })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore]
     fn real_analysis_cache() {

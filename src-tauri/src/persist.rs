@@ -24,7 +24,12 @@ pub fn write_atomic_private(path: &Path, data: &[u8]) -> io::Result<()> {
 
 fn write_atomic_opts(path: &Path, data: &[u8], private: bool) -> io::Result<()> {
     keep_unread(path)?;
-    let tmp = sibling(path, "tmp");
+    // اسم مؤقت لكل كتابة: كاتبان للملف نفسه (تحليلان للملف نفسه يحفظان مدخل الذاكرة نفسه) كانا يكتبان
+    // «.tmp» واحدًا، فيفتحه الثاني ويقطعه والأول يكتب أو ينقله، فتفشل إحدى الكتابتين أو يُنقل نصف ملف.
+    // الامتداد يبقى «tmp» فتحذف ذاكرة التحليل بقايا كتابة لم تكتمل كما كانت
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = sibling(path, &format!("{}-{n}.tmp", std::process::id()));
     {
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create(true).truncate(true);
@@ -155,7 +160,30 @@ mod tests {
         fs::write(&p, "old").unwrap();
         write_atomic(&p, b"new").unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), "new");
-        assert!(!d.join("settings.json.tmp").exists());
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "لا ملف مؤقت باقٍ");
+    }
+
+    /// كاتبان للمدخل نفسه في الوقت نفسه: كل كتابة تنجح والملف كامل من إحداها (كان «.tmp» واحدًا لهما)
+    #[test]
+    fn concurrent_writers_of_one_file_do_not_share_a_temp_file() {
+        let d = temp_dir("race");
+        let p = d.join("speech-1.json");
+        let bodies: Vec<Vec<u8>> = (0..6u8).map(|i| vec![b'a' + i; 200_000]).collect();
+        let fails: usize = std::thread::scope(|s| {
+            let hs: Vec<_> = bodies
+                .iter()
+                .map(|b| {
+                    let p = &p;
+                    s.spawn(move || (0..20).filter(|_| write_atomic(p, b).is_err()).count())
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).sum()
+        });
+        let got = fs::read(&p).unwrap();
+        assert!(bodies.contains(&got), "ملف من كتابة واحدة كاملة");
+        // على Windows قد يرفض النظام نقلًا فوق ملف يُستبدل في اللحظة نفسها؛ الملف يبقى سليمًا ولا بقايا
+        assert!(fails < 120, "{fails}");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "لا ملف مؤقت باقٍ");
     }
 
     #[cfg(unix)]

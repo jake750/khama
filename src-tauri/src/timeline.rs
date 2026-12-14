@@ -505,36 +505,22 @@ fn edl_header(title: &str, r: Rate) -> String {
 
 /// أقصى أحداث ملف EDL واحد: رقم الحدث في CMX 3600 ثلاث خانات (001–999)، وPremiere وAvid يرفضان ما بعده
 const EDL_EVENTS: usize = 999;
-/// أقصى عدد ملفات EDL لتايم لاين واحد (ما زاد يُوزَّع عليها)
-const EDL_PARTS: usize = 9;
-const EDL_TAILS: [&str; EDL_PARTS] = [
-    ".edl",
-    " part 2.edl",
-    " part 3.edl",
-    " part 4.edl",
-    " part 5.edl",
-    " part 6.edl",
-    " part 7.edl",
-    " part 8.edl",
-    " part 9.edl",
-];
-const MARKER_TAILS: [&str; EDL_PARTS] = [
-    " markers.edl",
-    " markers part 2.edl",
-    " markers part 3.edl",
-    " markers part 4.edl",
-    " markers part 5.edl",
-    " markers part 6.edl",
-    " markers part 7.edl",
-    " markers part 8.edl",
-    " markers part 9.edl",
-];
+
+/// آخر اسم الجزء `k` (من 0): «.edl»، « part 2.edl»…، وللعلامات « markers.edl»، « markers part 2.edl»…
+fn edl_tail(k: usize, markers: bool) -> String {
+    let kind = if markers { " markers" } else { "" };
+    if k == 0 {
+        format!("{kind}.edl")
+    } else {
+        format!("{kind} part {}.edl", k + 1)
+    }
+}
 
 /// محاضرة ساعتين بلا صمت فيها أكثر من 999 قطعة: كانت الأحداث تُرقَّم 1000 و1001… في ملف واحد خارج
 /// المواصفة. تُقسم على ملفات بـ 999 حدثًا، كل منها مرقّم من 001 وبمواضعه نفسها على التايم لاين
-/// (يُستورد كل جزء فيقع مكانه). فوق 9 أجزاء يزيد ما في كل جزء
+/// (يُستورد كل جزء فيقع مكانه). بلا حد لعدد الأجزاء: كانت تسعة، فما فوق 8991 علامة زاد كل جزء عن 999
 fn edl_chunks<T>(items: &[T]) -> std::slice::Chunks<'_, T> {
-    items.chunks(EDL_EVENTS.max(items.len().div_ceil(EDL_PARTS)).max(1))
+    items.chunks(EDL_EVENTS)
 }
 
 /// قائمة قطع: حدث لكل قطعة، بتايم كود المصدر (من تايم كود الملف إن كان له) وموضعها من 01:00:00:00.
@@ -820,6 +806,21 @@ pub fn safe_name(name: &str) -> String {
     }
 }
 
+/// جذع اسم يبقى معه «جذع (999)» وآخر طوله `tail` بايت تحت 255 بايت (حد اسم الملف في Android/Linux،
+/// و255 وحدة UTF-16 في Windows لا تبلغها البايتات). القص على حرف كامل، بلا مسافة أو نقطة في آخره
+fn fit_name(stem: &str, tail: usize) -> String {
+    let max = 255usize.saturating_sub(tail + " (999)".len()).max(16);
+    if stem.len() <= max {
+        return stem.to_string();
+    }
+    let mut cut = max;
+    while !stem.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let s = stem[..cut].trim_end_matches(['.', ' ', '\u{200f}', '\u{200e}']);
+    if s.is_empty() { "Khama".into() } else { s.to_string() }
+}
+
 /// أول اسم لا يوجد بأي من النهايات («.xml»، « markers.edl»): «اسم»، «اسم (1)»، … فلا تختلط ملفات تصديرين
 pub fn free_base(dir: &Path, name: &str, tails: &[&str]) -> String {
     (0..1000)
@@ -830,7 +831,7 @@ pub fn free_base(dir: &Path, name: &str, tails: &[&str]) -> String {
 
 /// الملفات المكتوبة، كل منها بآخر اسمه: XML، وEDL القطع، وEDL العلامات إن وُجدت علامات، وSRT إن
 /// وُجدت ترجمة. وللعلامات وحدها (`markers_only`): XML على الملف كله، وEDL العلامات، وCSV
-pub fn render(req: &TimelineRequest, m: &Media) -> Result<Vec<(&'static str, String)>, AppError> {
+pub fn render(req: &TimelineRequest, m: &Media) -> Result<Vec<(String, String)>, AppError> {
     let whole = [[0.0, m.rate.secs(m.frames)]];
     let pieces: &[[f64; 2]] = if req.pieces.is_empty() || req.markers_only {
         &whole
@@ -849,7 +850,7 @@ pub fn render(req: &TimelineRequest, m: &Media) -> Result<Vec<(&'static str, Str
     if req.markers_only && marks.is_empty() {
         return Err(AppError::new("markersEmpty"));
     }
-    let mut files = vec![(".xml", xmeml_marked(std::slice::from_ref(m), &clips, &req.name, &marks))];
+    let mut files = vec![(".xml".to_string(), xmeml_marked(std::slice::from_ref(m), &clips, &req.name, &marks))];
     let part_title = |k: usize| {
         if k == 0 {
             req.name.clone()
@@ -857,28 +858,28 @@ pub fn render(req: &TimelineRequest, m: &Media) -> Result<Vec<(&'static str, Str
             format!("{} ({})", req.name, k + 1)
         }
     };
-    let marker_parts = |tails: &[&'static str; EDL_PARTS]| {
+    let marker_parts = |named: bool| {
         edl_chunks(&marks)
             .enumerate()
-            .map(|(k, ch)| (tails[k], edl_markers(ch, m.rate, &part_title(k))))
+            .map(|(k, ch)| (edl_tail(k, named), edl_markers(ch, m.rate, &part_title(k))))
             .collect::<Vec<_>>()
     };
     if req.markers_only {
-        files.extend(marker_parts(&EDL_TAILS));
-        files.push((".csv", csv_markers(&marks, m.rate)));
+        files.extend(marker_parts(false));
+        files.push((".csv".into(), csv_markers(&marks, m.rate)));
     } else {
         files.extend(
             edl_chunks(&clips)
                 .enumerate()
-                .map(|(k, ch)| (EDL_TAILS[k], edl_cuts(m, ch, &part_title(k)))),
+                .map(|(k, ch)| (edl_tail(k, false), edl_cuts(m, ch, &part_title(k)))),
         );
         if !marks.is_empty() {
-            files.extend(marker_parts(&MARKER_TAILS));
+            files.extend(marker_parts(true));
         }
     }
     let cues = timeline_cues(&req.cues, &OutputMap::new(pieces, m.rate, m.frames));
     if !cues.is_empty() {
-        files.push((".srt", crate::srt::write(&cues)));
+        files.push((".srt".into(), crate::srt::write(&cues)));
     }
     Ok(files)
 }
@@ -918,8 +919,9 @@ pub async fn export_timeline(app: tauri::AppHandle, request: TimelineRequest) ->
     let files = render(&request, &media)?;
     let dir = output_dir(&app, &input)?;
     std::fs::create_dir_all(&dir).map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
-    let tails: Vec<&str> = files.iter().map(|(t, _)| *t).collect();
-    let base = free_base(&dir, &safe_name(&request.name), &tails);
+    let tails: Vec<&str> = files.iter().map(|(t, _)| t.as_str()).collect();
+    let longest = tails.iter().map(|t| t.len()).max().unwrap_or(0);
+    let base = free_base(&dir, &fit_name(&safe_name(&request.name), longest), &tails);
     let mut written = Vec::new();
     for (tail, body) in files {
         let path = dir.join(format!("{base}{tail}"));
@@ -934,12 +936,14 @@ pub async fn export_timeline(app: tauri::AppHandle, request: TimelineRequest) ->
 /// يعيد تسمية `from` إلى «name.امتداده» في مجلده نفسه، بأول اسم غير موجود، ومعه ترجمته بجانبه
 /// («نفس الاسم.srt») إن كانت. يعيد المسار الجديد
 pub fn rename_with_sidecar(from: &Path, name: &str) -> std::io::Result<PathBuf> {
-    let want = safe_name(name);
+    let ext = from.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    // الاسم كله تحت 255 بايت بامتداده (أو «.srt» الترجمة) كما في EX-18: عنوان موضوع بحروف من 3 بايتات
+    // أو 4 («ﷺ»، الفيتنامية، الرموز التعبيرية) كان يتجاوزه فيفشل النقل على Android/Linux
+    let want = fit_name(&safe_name(name), ext.len().max(".srt".len()));
     if from.file_stem().is_some_and(|s| s.to_string_lossy() == want) {
         return Ok(from.to_path_buf());
     }
     let dir = from.parent().map(Path::to_path_buf).unwrap_or_default();
-    let ext = from.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     let srt = from.with_extension("srt");
     let has_srt = !ext.eq_ignore_ascii_case(".srt") && srt.is_file();
     let mut tails = vec![ext.as_str()];
@@ -1297,7 +1301,7 @@ mod tests {
         let mut m = m;
         m.frames = 25 * 6000;
         let files = render(&req, &m).unwrap();
-        let tails: Vec<&str> = files.iter().map(|f| f.0).collect();
+        let tails: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(tails, [".xml", ".edl", " part 2.edl", " part 3.edl"]);
         let events = |e: &str| e.lines().filter(|l| l.contains("  AX  ")).count();
         assert_eq!((events(&files[1].1), events(&files[2].1), events(&files[3].1)), (999, 999, 502));
@@ -1372,7 +1376,7 @@ mod tests {
             markers_only: false,
         };
         let files = render(&req, &m).unwrap();
-        assert_eq!(files.iter().map(|f| f.0).collect::<Vec<_>>(), vec![".xml", ".edl", ".srt"]);
+        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), vec![".xml", ".edl", ".srt"]);
         // الترجمة على حدود الإطارات كالمقاطع: 0.5 ث = 12.5 إطارًا عند 25 ← الإطار 13
         assert!(files[2].1.contains("00:00:00,520 --> 00:00:01,520\nسطر"), "{:?}", files[2].1);
         // بلا قطع = الملف كله، وقطع كلها خارج الملف = خطأ واضح
@@ -1447,6 +1451,39 @@ mod tests {
         assert!(place_marks(&[marker(1.0, 2.0, "x", "")], &[], r).is_empty());
     }
 
+    /// 9500 علامة (أكثر من 9 × 999): عشرة ملفات، لا يزيد أحدها عن 999 حدثًا (كانت تسعة بـ 1056 حدثًا)
+    #[test]
+    fn many_markers_split_into_parts_of_999() {
+        let mut m = media(25.0, true);
+        m.frames = 25 * 20_000;
+        let req = TimelineRequest {
+            input: "x".into(),
+            pieces: vec![],
+            cues: vec![],
+            name: "x".into(),
+            keep_cuts: false,
+            markers: (0..9500)
+                .map(|k| TimelineMarker {
+                    start: k as f64 * 2.0,
+                    end: k as f64 * 2.0 + 1.0,
+                    name: format!("m{k}"),
+                    note: String::new(),
+                    color: String::new(),
+                })
+                .collect(),
+            markers_only: true,
+        };
+        let files = render(&req, &m).unwrap();
+        let edls: Vec<&(String, String)> = files.iter().filter(|f| f.0.ends_with(".edl")).collect();
+        assert_eq!(edls.len(), 10);
+        assert_eq!(edls[9].0, " part 10.edl");
+        let events = |e: &str| e.lines().filter(|l| l.starts_with(" |C:")).count();
+        assert!(edls.iter().all(|f| events(&f.1) <= 999));
+        assert_eq!(edls.iter().map(|f| events(&f.1)).sum::<usize>(), 9500);
+        assert_eq!(edl_tail(9, true), " markers part 10.edl");
+        assert_eq!(edl_tail(0, true), " markers.edl");
+    }
+
     #[test]
     fn marker_files_for_premiere_and_resolve() {
         let m = media(25.0, true);
@@ -1475,7 +1512,7 @@ mod tests {
             markers_only: true,
         };
         let files = render(&req, &m).unwrap();
-        assert_eq!(files.iter().map(|f| f.0).collect::<Vec<_>>(), vec![".xml", ".edl", ".csv"]);
+        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), vec![".xml", ".edl", ".csv"]);
         // XML: الملف كله مقطع واحد، والعلامتان على التسلسل
         let xml = &files[0].1;
         assert_eq!(xml.matches("<clipitem").count(), 2);
@@ -1506,7 +1543,10 @@ mod tests {
             ..req.clone()
         };
         let files = render(&cut, &m).unwrap();
-        assert_eq!(files.iter().map(|f| f.0).collect::<Vec<_>>(), vec![".xml", ".edl", " markers.edl"]);
+        assert_eq!(
+            files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
+            vec![".xml", ".edl", " markers.edl"]
+        );
         assert!(
             files[0]
                 .1
@@ -1540,6 +1580,22 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&again).unwrap(), "old");
         // الاسم نفسه: لا شيء يتغيّر
         assert_eq!(rename_with_sidecar(&again, "الصبر عند الصدمة الأولى (1)").unwrap(), again);
+        // عنوان طويل بحروف من 3 و4 بايتات: الاسم بامتداده تحت 255 بايت، مقصوص على حرف كامل
+        std::fs::write(again.with_extension("srt"), "s").unwrap();
+        let long = rename_with_sidecar(&again, &"ﷺ😀".repeat(80)).unwrap();
+        let n = long.file_name().unwrap().to_str().unwrap();
+        assert!(
+            n.len() <= 255 - " (999)".len() && n.ends_with(".mp4") && n.starts_with("ﷺ😀"),
+            "{} {n}",
+            n.len()
+        );
+        assert!(long.is_file() && long.with_extension("srt").is_file());
+        assert_eq!(
+            fit_name(&"ب".repeat(120), 4),
+            "ب".repeat(120),
+            "120 حرفًا عربيًا (240 بايت) تبقى كما هي"
+        );
+        assert_eq!(fit_name(&format!("{}. x", "a".repeat(243)), 4), "a".repeat(243));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

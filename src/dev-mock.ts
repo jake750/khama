@@ -224,7 +224,8 @@ function fakeTopics(id: number) {
     const t = i * step;
     return markers.some(([s, e]) => t >= s && t < e) ? -62 + Math.sin(i) * 2 : -20 + Math.sin(i / 3) * 5 + Math.sin(i / 17) * 3;
   });
-  emit("job-update", { id, state: "analyzing", percent: 40 });
+  emit("job-update", { id, state: "analyzing", stage: "transcribe", percent: 40 });
+  setTimeout(() => emit("job-update", { id, state: "analyzing", stage: "topics", percent: 70 }), 300);
   setTimeout(
     () =>
       emit("job-update", {

@@ -20,7 +20,7 @@ export interface Job {
   request?: DownloadRequest;
   convert?: ConvertRequest;
   state: JobState;
-  stage?: "video" | "audio" | "file" | "wait";
+  stage?: JobUpdate["stage"];
   percent?: number;
   speed?: number;
   eta?: number;

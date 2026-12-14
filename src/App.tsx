@@ -1171,7 +1171,8 @@ export default function App() {
             // بالحدود كما عُدّلت في البطاقة أو الاستوديو، كالباقة (RV-57): كان العدد من الحدود المقترحة
             fit: reelsFit(reelsJob),
             reel: topicsView(reelsJob)?.range,
-            state: reelsJob.state,
+            // التحليل بمرحلته (قراءة الترجمة، الصوت، التفريغ، المواضيع) إن أرسلها Rust، وإلا حال المهمة
+            state: (reelsJob.state === "analyzing" && reelsJob.stage) || reelsJob.state,
           }
         : null,
     [reelsJob],
