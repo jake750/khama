@@ -348,13 +348,24 @@ pub fn xml_escape(s: &str) -> String {
 }
 
 /// مسار ملف بصيغة file:// (المسافات والرموز والحروف العربية مرمّزة)
+/// ملف على الشبكة (`\\NAS\مقاطع\a.mp4`) يُكتب باسم جهازه (`file://NAS/مقاطع/a.mp4`): كان يصير
+/// `file://localhost//NAS/…` فلا يجده برنامج المونتاج. والمسار الحرفي `\\?\C:\…` (من canonicalize) بلا بادئته
 pub fn file_url(p: &Path) -> String {
-    let s = p.to_string_lossy().replace('\\', "/");
-    let mut out = String::from(if s.starts_with('/') {
-        "file://localhost"
+    let raw = p.to_string_lossy();
+    let raw = match raw.strip_prefix(r"\\?\") {
+        Some(rest) => rest
+            .strip_prefix(r"UNC\")
+            .map_or_else(|| rest.to_string(), |unc| format!(r"\\{unc}")),
+        None => raw.into_owned(),
+    };
+    let s = raw.replace('\\', "/");
+    let (mut out, s) = if let Some(net) = s.strip_prefix("//") {
+        (String::from("file://"), net)
+    } else if s.starts_with('/') {
+        (String::from("file://localhost"), s.as_str())
     } else {
-        "file://localhost/"
-    });
+        (String::from("file://localhost/"), s.as_str())
+    };
     for b in s.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':' => out.push(b as char),
@@ -1173,6 +1184,16 @@ mod tests {
             let self_closed = x.matches(&format!("<{tag} id=\"file-1\"/>")).count();
             assert_eq!(open - self_closed, x.matches(&format!("</{tag}>")).count(), "{tag}");
         }
+    }
+
+    /// ملف على الشبكة: باسم جهازه لا «localhost//»، والمسار الحرفي بلا بادئته
+    #[test]
+    fn network_and_verbatim_paths_become_file_urls() {
+        assert_eq!(file_url(Path::new(r"\\NAS\v\a b.mp4")), "file://NAS/v/a%20b.mp4");
+        assert_eq!(file_url(Path::new(r"\\?\UNC\NAS\v\a.mp4")), "file://NAS/v/a.mp4");
+        assert_eq!(file_url(Path::new(r"\\?\C:\v\a.mp4")), "file://localhost/C:/v/a.mp4");
+        assert_eq!(file_url(Path::new("C:/v/a.mp4")), "file://localhost/C:/v/a.mp4");
+        assert_eq!(file_url(Path::new("/Users/me/a.mp4")), "file://localhost/Users/me/a.mp4");
     }
 
     #[test]

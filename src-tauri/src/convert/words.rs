@@ -25,7 +25,7 @@ pub struct Word {
 }
 
 /// DTW يقع داخل أول صوت الكلمة: نقدّمه قليلًا
-const DTW_LEAD: f64 = 0.08;
+const DTW_LEAD: f64 = 0.10;
 /// أطول مدة معقولة لكلمة واحدة (ما زاد فهو وقفة بعدها)
 const MAX_WORD: f64 = 1.2;
 
@@ -184,9 +184,13 @@ pub fn parse_whisper_json(text: &str, offset: f64) -> Vec<Word> {
     };
     let mut words: Vec<Word> = Vec::new();
     let mut ends = Vec::new();
-    for seg in v["transcription"].as_array().into_iter().flatten() {
+    let segs: Vec<&Value> = v["transcription"].as_array().into_iter().flatten().collect();
+    let looped = whisper_loops(&segs);
+    for (seg, _) in segs.iter().zip(&looped).filter(|(_, l)| !**l) {
         let seg_end = seg["offsets"]["to"].as_f64().unwrap_or(0.0) / 1000.0 + offset;
         let mut parts: Vec<(String, f64)> = Vec::new();
+        // لكل كلمة: وقت كل رمز منها وعدد حروفه، لتصحيح بدايتها بعد جمع رموزها
+        let mut toks: Vec<Vec<(f64, usize)>> = Vec::new();
         for tok in seg["tokens"].as_array().into_iter().flatten() {
             let t = tok["text"].as_str().unwrap_or("");
             // رموز خاصة: [_BEG_]، [_TT_123]…
@@ -201,10 +205,17 @@ pub fn parse_whisper_json(text: &str, offset: f64) -> Vec<Word> {
                 let w = t.trim();
                 if !w.is_empty() {
                     parts.push((w.to_string(), at));
+                    toks.push(vec![(at, w.chars().count())]);
                 }
             } else if let Some(last) = parts.last_mut() {
                 last.0.push_str(t);
+                if let Some(k) = toks.last_mut() {
+                    k.push((at, t.chars().count()));
+                }
             }
+        }
+        for (p, k) in parts.iter_mut().zip(&toks) {
+            p.1 = word_start(k);
         }
         // «[موسيقى]» و«(تصفيق)» و«♪»: وصف للصوت يكتبه whisper حين لا كلام، كما في ترجمة يوتيوب.
         // كان كلمة بوقتها تظهر في سطر الترجمة
@@ -228,6 +239,66 @@ pub fn parse_whisper_json(text: &str, offset: f64) -> Vec<Word> {
     }
     monotone(&mut words);
     finish(words, &ends)
+}
+
+/// أقل عدد لمقاطع متتالية بالنص نفسه يُعدّ دورانًا
+const LOOP: usize = 3;
+
+/// whisper في صمت أو ضجيج خفيف يدور على جملة واحدة: على ملف ضجيج 40 ث كتب «ومصادر الثاني» تسع مرات،
+/// مقطعًا كل 4 ث، فكانت تصير أسطر ترجمة ومواضيع من كلام لم يُقل. ثلاثة مقاطع متتالية فأكثر بالنص نفسه
+/// (بتهجئة موحّدة): يبقى أولها وحده، فتكرار حقيقي مرتين («الله أكبر، الله أكبر») يبقى
+fn whisper_loops(segs: &[&Value]) -> Vec<bool> {
+    let keys: Vec<String> = segs
+        .iter()
+        .map(|s| {
+            s["text"]
+                .as_str()
+                .unwrap_or("")
+                .split_whitespace()
+                .map(norm)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    let mut drop = vec![false; segs.len()];
+    let mut i = 0;
+    while i < keys.len() {
+        let mut j = i + 1;
+        while j < keys.len() && keys[j] == keys[i] {
+            j += 1;
+        }
+        if j - i >= LOOP && !keys[i].is_empty() {
+            drop[i + 1..j].fill(true);
+        }
+        i = j;
+    }
+    drop
+}
+
+/// قفزة بين رمزين من كلمة واحدة لا يأخذها نطق حروفها (ث)
+const TOKEN_JUMP: f64 = 0.75;
+/// زمن تقريبي لنطق حرف واحد (ث)، لما قبل القفزة
+const LETTER: f64 = 0.06;
+
+/// بداية كلمة من أوقات رموزها. DTW يضع أول رمز قصير («ف»، «و»، «ال») أحيانًا داخل الصمت قبل الكلمة،
+/// ثانيةً أو أكثر قبل بقيتها («فهذا» 1.8 ث قبل كلامها): كانت الكلمة تبدأ في الصمت ويظهر سطرها قبل أن
+/// تُقال. قفزة أكبر من 0.75 ث في أول الكلمة (قبلها حروف أقل مما بعدها): البداية من الرمز بعد القفزة
+/// ناقص زمن الحروف قبله. قفزة قرب آخر الكلمة (مدّ آخرها) لا تمسّ بدايتها
+fn word_start(toks: &[(f64, usize)]) -> f64 {
+    let first = toks.first().map_or(0.0, |t| t.0);
+    let total: usize = toks.iter().map(|t| t.1).sum();
+    let mut before = 0;
+    let mut start = first;
+    for k in 1..toks.len() {
+        before += toks[k - 1].1;
+        if before * 2 > total {
+            break;
+        }
+        if toks[k].0 - toks[k - 1].0 > TOKEN_JUMP {
+            start = (toks[k].0 - LETTER * before as f64).max(toks[k - 1].0);
+        }
+    }
+    start
 }
 
 /// DTW قد يعطي كلمة وقتًا بعيدًا، قبل ما قبلها أو بعد ما بعدها. كان كل ما بعد وقت متأخر يُدفع وراءه
@@ -535,10 +606,7 @@ pub fn align(cues: &[Cue], heard: &[Word]) -> Vec<Word> {
             let mut from = out.last().map_or(0.0, |w| w.end).max(cue.start.min(next - room));
             // لا مكان بين كلمتين مسموعتين متلاصقتين: ما لم يُسمع قيل داخل التي قبله (التفريغ ألصقه بها أو
             // أسقطه)، فيأخذ من وقتها بطوله. كان يأخذ 0.05 ث لكل كلمة فوق الكلمة التالية، فتتأخر هي وما بعدها
-            if next - from < room
-                && prev_heard
-                && let Some(p) = out.last_mut()
-            {
+            if prev_heard && let Some(p) = out.last_mut() {
                 let own = (p.w.chars().count() + 1) as f64;
                 let cut = p.start + (next.max(p.start) - p.start) * own / (own + total as f64);
                 if cut > p.start + 0.02 && cut < from {
@@ -731,10 +799,76 @@ mod tests {
         let w = parse_whisper_json(j, 10.0);
         assert_eq!(w.len(), 2);
         assert_eq!(w[1].w, "عبادة");
-        assert!((w[0].start - 10.22).abs() < 1e-9, "{}", w[0].start);
-        assert!((w[1].start - 10.62).abs() < 1e-9);
-        assert!((w[1].end - 11.82).abs() < 1e-9, "لا تتجاوز الكلمة أقصى مدة: {}", w[1].end);
+        assert!((w[0].start - 10.20).abs() < 1e-9, "{}", w[0].start);
+        assert!((w[1].start - 10.60).abs() < 1e-9);
+        assert!((w[1].end - 11.80).abs() < 1e-9, "لا تتجاوز الكلمة أقصى مدة: {}", w[1].end);
         assert!(w[1].last);
+    }
+
+    /// ملف ضجيج 40 ث: «ومصادر الثاني» تسع مرات. يبقى أولها، وتكرار مرتين حقيقي يبقى كما هو
+    #[test]
+    fn whisper_loops_on_noise_are_dropped() {
+        let seg = |from: u32, text: &str| {
+            let toks: Vec<String> = text
+                .split(' ')
+                .enumerate()
+                .map(|(k, w)| {
+                    format!(
+                        r#"{{"text":" {w}","offsets":{{"from":0,"to":0}},"t_dtw":{}}}"#,
+                        from / 10 + 50 * k as u32
+                    )
+                })
+                .collect();
+            format!(
+                r#"{{"offsets":{{"from":{from},"to":{}}},"text":" {text}","tokens":[{}]}}"#,
+                from + 4000,
+                toks.join(",")
+            )
+        };
+        let mut segs = vec![seg(0, "الله أكبر"), seg(4000, "الله أكبر"), seg(8000, "بحاجة لتجمع")];
+        segs.extend((0..9).map(|k| seg(12000 + 4000 * k, "ومصادر الثاني")));
+        let w = parse_whisper_json(&format!(r#"{{"transcription":[{}]}}"#, segs.join(",")), 0.0);
+        let text: Vec<&str> = w.iter().map(|w| w.w.as_str()).collect();
+        assert_eq!(text, ["الله", "أكبر", "الله", "أكبر", "بحاجة", "لتجمع", "ومصادر", "الثاني"]);
+    }
+
+    /// «فهذا» على الملف الحقيقي: «ف» عند 39.2 ث في الصمت و«هذا» عند 41.06. البداية بعد القفزة لا قبلها،
+    /// وقفزة قرب آخر الكلمة (مدّ آخرها) لا تمسّ بدايتها
+    #[test]
+    fn early_first_token_does_not_start_the_word_in_the_pause() {
+        let j = r#"{"transcription":[{"offsets":{"from":0,"to":5000},"tokens":[
+            {"text":" ف","offsets":{"from":0,"to":0},"t_dtw":120},
+            {"text":"ه","offsets":{"from":0,"to":0},"t_dtw":306},
+            {"text":"ذا","offsets":{"from":0,"to":0},"t_dtw":316},
+            {"text":" بالف","offsets":{"from":0,"to":0},"t_dtw":330},
+            {"text":"ريض","offsets":{"from":0,"to":0},"t_dtw":340},
+            {"text":"ة","offsets":{"from":0,"to":0},"t_dtw":440}
+        ]}]}"#;
+        let w = parse_whisper_json(j, 0.0);
+        assert_eq!(w[0].w, "فهذا");
+        assert!((w[0].start - (3.06 - DTW_LEAD - LETTER)).abs() < 1e-9, "{}", w[0].start);
+        assert!((w[1].start - (3.30 - DTW_LEAD)).abs() < 1e-9, "{}", w[1].start);
+    }
+
+    /// كلمة مسموعة تمتد حتى التالية (لا نهاية لها في التفريغ) وبعدها ما لم يُسمع («يعني [الله عز وجل] أوصى»):
+    /// كانت تأخذ المدى كله وتنضغط الكلمات الفائتة في آخره
+    #[test]
+    fn unheard_words_share_the_stretched_time_of_the_word_before() {
+        let cues = vec![Cue {
+            start: 0.0,
+            end: 5.0,
+            text: "يعني الله عز وجل أوصى".into(),
+        }];
+        let h = |w: &str, s: f64, e: f64| Word {
+            w: w.into(),
+            start: s,
+            end: e,
+            last: false,
+        };
+        let out = align(&cues, &[h("يعني", 1.0, 2.2), h("اوصى", 2.4, 2.9)]);
+        assert_eq!(out.len(), 5);
+        assert!(out[1].start < 1.6, "«الله» بعد «يعني» لا في آخر المدى: {}", out[1].start);
+        assert!(out[0].end <= out[1].start + 1e-9 && out[3].end <= 2.4 + 1e-9);
     }
 
     #[test]
@@ -900,6 +1034,111 @@ mod tests {
             println!("{} {} words {} ms", job["out"], words.len(), t0.elapsed().as_millis());
             std::fs::write(job["out"].as_str().unwrap(), serde_json::to_string(&words).unwrap()).unwrap();
         }
+    }
+
+    fn wd(w: &str, start: f64, end: f64) -> Word {
+        Word {
+            w: w.into(),
+            start,
+            end,
+            last: false,
+        }
+    }
+
+    /// ترجمة يدوية: السطر كله مقطع واحد. كلماته على السطر بطولها حتى نهايته، لا 1 ms بينها
+    #[test]
+    fn manual_json3_line_spreads_its_words_by_length() {
+        let j = r#"{"events":[{"tStartMs":2000,"dDurationMs":3000,"segs":[{"utf8":"قال رسول الله صلى الله عليه وسلم"}]}]}"#;
+        let (cues, w) = parse_json3(j);
+        assert_eq!((cues.len(), w.len()), (1, 7));
+        assert_eq!(w[0].start, 2.0);
+        assert!(w.windows(2).all(|p| p[1].start - p[0].start > 0.2), "{w:?}");
+        assert!(w[6].start < 5.0 && w[6].end <= 5.0 + 1e-9 && w[6].last);
+    }
+
+    /// حدث بلا مدة يبقى حتى التالي، وحدث بلا بداية لا يُعرف مكانه فيُترك (كان يقفز إلى الصفر)
+    #[test]
+    fn json3_events_without_duration_or_start() {
+        let j = r#"{"events":[
+            {"segs":[{"utf8":"ضائع"}]},
+            {"tStartMs":1000,"segs":[{"utf8":"أول"},{"utf8":" سطر","tOffsetMs":300}]},
+            {"tStartMs":4000,"dDurationMs":1000,"segs":[{"utf8":"ثان"}]}
+        ]}"#;
+        let (cues, w) = parse_json3(j);
+        assert_eq!(cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["أول سطر", "ثان"]);
+        assert_eq!(cues[0].end, 4.0);
+        assert!(w[1].end > 2.0, "الكلمة الأخيرة لا تنتهي بعد 0.05 ث: {}", w[1].end);
+    }
+
+    /// وقت DTW شاذ في وسط الكلام لا يدفع ما بعده: يوضع بين جارتيه
+    #[test]
+    fn monotone_moves_an_outlier_between_its_neighbours() {
+        let mut w = vec![wd("أ", 1.0, 1.0), wd("ب", 9.0, 9.0), wd("ج", 1.4, 1.4), wd("د", 1.6, 1.6)];
+        monotone(&mut w);
+        let s: Vec<f64> = w.iter().map(|w| w.start).collect();
+        assert!((s[1] - 1.2).abs() < 1e-9 && s[2] == 1.4 && s[3] == 1.6, "{s:?}");
+    }
+
+    /// كلمة شائعة طابقت نظيرتها بعد 30 ث تُترك وتوزَّع داخل جملتها، وجاراتها تبقى
+    #[test]
+    fn far_match_of_a_common_word_is_dropped() {
+        let cues: Vec<Cue> = (0..8)
+            .map(|k| Cue {
+                start: k as f64 * 2.0,
+                end: k as f64 * 2.0 + 2.0,
+                text: format!("كلمة{k}"),
+            })
+            .collect();
+        let script: Vec<(String, usize)> = (0..8).map(|k| (format!("كلمة{k}"), k)).collect();
+        let mut heard: Vec<Word> = (0..8).map(|k| wd("x", k as f64 * 2.0 + 0.5, k as f64 * 2.0 + 1.0)).collect();
+        heard[4].start = 40.0;
+        let mut matched: Vec<Option<usize>> = (0..8).map(Some).collect();
+        drop_far_matches(&mut matched, &script, &cues, &heard);
+        assert_eq!(matched[4], None);
+        assert!(matched.iter().enumerate().all(|(k, m)| k == 4 || m.is_some()));
+    }
+
+    /// كلمتان سُمعتا كلمة («عبد الله» ← «عبدالله»): تأخذان وقتها مقسومًا بطولهما
+    #[test]
+    fn two_words_heard_as_one_share_its_time() {
+        let cues = vec![Cue {
+            start: 0.0,
+            end: 4.0,
+            text: "قال عبد الله بن عمر".into(),
+        }];
+        let heard = [
+            wd("قال", 0.2, 0.6),
+            wd("عبدالله", 0.6, 1.6),
+            wd("بن", 1.6, 1.8),
+            wd("عمر", 1.8, 2.2),
+        ];
+        let out = align(&cues, &heard);
+        assert_eq!(out[1].start, 0.6);
+        assert!(
+            (out[2].start - (0.6 + 3.0 / 7.0)).abs() < 1e-9 && (out[2].end - 1.6).abs() < 1e-9,
+            "{:?}",
+            out[2]
+        );
+    }
+
+    /// كلمات بوقت واحد: تتوزع حتى أبعد نهاية بينها بلا تجاوز التالية، ولا تقصر عن 20 ms ولا تتداخل
+    #[test]
+    fn untangle_spreads_words_sharing_a_start() {
+        let mut w = vec![wd("في", 1.0, 1.0), wd("سبيل", 1.0, 1.6), wd("الله", 1.0, 1.2), wd("ثم", 1.5, 1.8)];
+        untangle(&mut w);
+        assert!(w.windows(2).all(|p| p[1].start >= p[0].end - 1e-9), "{w:?}");
+        assert!(w.iter().all(|w| w.end - w.start >= MIN_WORD - 1e-9));
+        assert_eq!(w[0].start, 1.0);
+        assert!(w[2].end <= 1.5 + 1e-9);
+    }
+
+    #[test]
+    fn norm_reads_presentation_forms_and_digits() {
+        assert_eq!(norm("ﺍﻟﺼﻼﺓ"), "الصلاه");
+        assert_eq!(norm("ﻻ"), "لا");
+        assert_eq!(norm("١٢٣"), "123");
+        assert_eq!(norm("۴۵"), "45");
+        assert_eq!(norm("مُّوسَىٰ ۖ"), "موسي");
     }
 
     #[test]
