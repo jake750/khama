@@ -159,7 +159,9 @@ export interface StudioClip {
 }
 
 /**
- * كل المواضيع وأجزاؤها مقاطعَ بالترتيب. الجزء «يصلح ريلًا» دائمًا (هكذا اقتُرح)، والموضوع بنوعه.
+ * كل المواضيع وأجزاؤها مقاطعَ بالترتيب، والموضوع بنوعه. جزء موضوع يُقسم «يصلح ريلًا» إن كان في `fitting`
+ * (`judgeClips(...).fitting`، بالحدود بعد السحب)، وإلا «لا يصلح»: جزء مُدّ فوق أطول ريل كان يبقى «ريل».
+ * بلا `fitting` (أو جزء موضوع غير مقسوم) يبقى «يصلح» كما اقتُرح.
  * `at` = المدى بعد التعديل، و`title` = عنوان الموضوع (الافتراضي إن كان فارغًا)
  */
 export function studioClips(
@@ -168,6 +170,7 @@ export function studioClips(
   at: (key: string, base: Range) => Range,
   title: (i: number) => string,
   part: (n: number) => string,
+  fitting?: Set<string>,
 ): StudioClip[] {
   const out: StudioClip[] = [];
   rows.forEach((r, i) => {
@@ -175,9 +178,11 @@ export function studioClips(
     const name = title(i);
     const base: Range = [r.start, r.end];
     out.push({ key: `${i}`, base, range: at(`${i}`, base), name, kind: plan.kind, topic: i });
-    plan.parts.forEach((p, k) =>
-      out.push({ key: `${i}.${k}`, base: p, range: at(`${i}.${k}`, p), name: `${name} · ${part(k + 1)}`, kind: "reel", topic: i, part: k }),
-    );
+    plan.parts.forEach((p, k) => {
+      const key = `${i}.${k}`;
+      const kind = fitting && plan.kind === "split" && !fitting.has(key) ? "no" : "reel";
+      out.push({ key, base: p, range: at(key, p), name: `${name} · ${part(k + 1)}`, kind, topic: i, part: k });
+    });
   });
   return out;
 }
@@ -390,3 +395,22 @@ export function exportedClips(clips: StudioClip[], picked: Set<string>): StudioC
 
 /** المقطع تحرّك أحد حدّيه عن المقترح (بأكثر من جزء من ألف) */
 export const clipMoved = (c: StudioClip) => Math.abs(c.range[0] - c.base[0]) > 1e-3 || Math.abs(c.range[1] - c.base[1]) > 1e-3;
+
+// ======================= خطوة الإطار =======================
+
+/** طول الإطار قبل أن يعرض المشغّل إطارين متتاليين (أو بلا requestVideoFrameCallback) */
+export const FRAME_GUESS = 1 / 25;
+
+/**
+ * طول إطار الملف من إطارين عرضهما المشغّل واحدًا بعد الآخر (`requestVideoFrameCallback`): الفرق بين وقتيهما في
+ * الملف، أو null إن لم يكونا متتاليين (تخطّى المشغّل إطارًا) أو كان الفرق خارج 240–2 إطار في الثانية.
+ * بعد قفزة يكون الفرق مضاعفًا للإطار، فأصغر فرق رآه المشغّل هو طول الإطار
+ */
+export function frameGap(
+  a: { mediaTime: number; presentedFrames: number },
+  b: { mediaTime: number; presentedFrames: number },
+): number | null {
+  if (b.presentedFrames - a.presentedFrames !== 1) return null;
+  const d = b.mediaTime - a.mediaTime;
+  return d >= 1 / 240 && d <= 0.5 ? d : null;
+}

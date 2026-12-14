@@ -24,6 +24,7 @@ export function Select(props: {
   onChange: (v: string) => void;
   label: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [shown, leaving] = usePresence(open || null, D_ANTICIPATE);
@@ -140,6 +141,7 @@ export function Select(props: {
         className={`select select-btn ${props.className ?? ""}`}
         aria-haspopup="listbox"
         aria-expanded={open}
+        disabled={props.disabled}
         aria-label={current ? `${props.label}: ${current.text ?? current.label}` : props.label}
         data-open={open || undefined}
         onClick={() => {

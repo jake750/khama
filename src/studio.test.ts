@@ -12,6 +12,7 @@ import {
   editableWords,
   edgeOrder,
   FAST_CPS,
+  frameGap,
   pauseTooShort,
   readingSpeed,
   fittingKeys,
@@ -161,6 +162,13 @@ describe("studio clips", () => {
     expect(clips.map((c) => c.key)).toEqual(["0", "1", "1.0", "1.1", "2"]);
     expect(clips[2]).toMatchObject({ name: "الدرس · جزء 1", kind: "reel", topic: 1, part: 0, range: [40, 110] });
     expect(clips[4].kind).toBe("no");
+  });
+  it("marks a part stretched past the longest Reel as not fitting (judgeClips().fitting)", () => {
+    const clips = studioClips(rows, plans, (_k, r) => r, String, String, new Set(["0", "1.0"]));
+    expect(clips.find((c) => c.key === "1.0")?.kind).toBe("reel");
+    expect(clips.find((c) => c.key === "1.1")?.kind).toBe("no");
+    // بلا fitting: كما اقتُرح
+    expect(studioClips(rows, plans, (_k, r) => r, String, String).find((c) => c.key === "1.1")?.kind).toBe("reel");
   });
   it("uses the edited range", () => {
     const clips = studioClips(rows, plans, (k, r) => (k === "0" ? [r[0] + 1, r[1]] : r), String, String);
@@ -421,5 +429,18 @@ describe("undoing an edge move", () => {
     const fwd = restore(earlier, [300, 330]);
     expect(fwd[0]).toBeCloseTo(300, 9);
     expect(fwd[1]).toBeCloseTo(330, 9);
+  });
+});
+
+describe("frame step from the player's frames", () => {
+  const f = (mediaTime: number, presentedFrames: number) => ({ mediaTime, presentedFrames });
+  it("reads one frame's length from two frames in a row", () => {
+    expect(frameGap(f(1, 10), f(1 + 1 / 30, 11))).toBeCloseTo(1 / 30, 9);
+  });
+  it("ignores skipped frames, seeks back, the same frame and gaps outside 2–240 fps", () => {
+    expect(frameGap(f(1, 10), f(1.1, 12))).toBeNull();
+    expect(frameGap(f(5, 10), f(1, 11))).toBeNull();
+    expect(frameGap(f(1, 10), f(1, 11))).toBeNull();
+    expect(frameGap(f(1, 10), f(2, 11))).toBeNull();
   });
 });

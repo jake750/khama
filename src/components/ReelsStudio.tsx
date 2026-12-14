@@ -25,6 +25,8 @@ import {
   cueAt,
   edgeOrder,
   editLine,
+  FRAME_GUESS,
+  frameGap,
   editableWords,
   exportedClips,
   FAST_CPS,
@@ -47,6 +49,7 @@ import {
   type PauseState,
   type StudioClip,
 } from "../studio";
+import { NUDGE } from "../topics";
 import { Icon } from "./Icon";
 import { LineWords } from "./LineWords";
 import { Pick } from "./Pick";
@@ -101,6 +104,8 @@ export interface StudioProps {
   /** عدد ما سيُصدَّر الآن، وما تصدّره الباقة */
   exportCount: number;
   packCount: number;
+  /** لماذا لا باقة (لا مقطع يصلح): في مشروع تبويب الريلز يشير إلى «طبّق … على هذا الفيديو» لا إلى تحليل جديد */
+  packNone?: string;
   onExport: () => void;
   onPack: () => void;
   onTimeline?: () => void;
@@ -406,6 +411,8 @@ export function ReelsStudio(props: StudioProps) {
   // طول الفيديو نفسه حين يُعرف: طول التحليل (آخر ترجمة أو موضوع لرابط بلا موجة) قد يقصر عنه، فلا يُصل إلى آخره
   const [mediaDur, setMediaDur] = useState(0);
   const dur = Math.max(1, props.duration, mediaDur);
+  // أبعد ما تصل إليه النهاية: TopicPanel يقيّدها بطول الملف المعروف (props.duration) حين يُقاس الصوت (edgeMax)
+  const edgeEnd = props.levels?.envelope?.length ? props.duration : dur;
   const cuts = useMemo(() => [...props.cuts].sort((a, b) => a[0] - b[0]), [props.cuts]);
   // ما يبقى بعد الحذف لأي مدى، ببحث ثنائي على فترات الملف مرة واحدة
   const keptOf = useMemo(() => keptLengthOf(cuts), [cuts]);
@@ -475,6 +482,23 @@ export function ReelsStudio(props: StudioProps) {
     live.current.tight = o.tight;
   }, [cuts, o.tight]);
   const pending = useRef<{ at: number; play: boolean } | null>(null);
+  // طول إطار الملف لخطوة , و.: أصغر فرق بين إطارين متتاليين عرضهما المشغّل (تشغيل أو خطوة)، وقبله 1/25
+  const [frameLen, setFrameLen] = useState<{ src: string; len: number } | null>(null);
+  const frameStep = frameLen?.src === src ? frameLen.len : FRAME_GUESS;
+  useEffect(() => {
+    const el = video.current;
+    if (!ready || !src || !el || !("requestVideoFrameCallback" in el)) return;
+    let last: VideoFrameCallbackMetadata | null = null;
+    let id = 0;
+    const onFrame = (_t: number, m: VideoFrameCallbackMetadata) => {
+      const gap = last && frameGap(last, m);
+      last = m;
+      if (gap) setFrameLen((f) => (f?.src === src && f.len <= gap + 1e-6 ? f : { src, len: gap }));
+      id = el.requestVideoFrameCallback(onFrame);
+    };
+    id = el.requestVideoFrameCallback(onFrame);
+    return () => el.cancelVideoFrameCallback(id);
+  }, [ready, src]);
   useEffect(() => {
     const path = props.path;
     if (!path) return;
@@ -847,12 +871,19 @@ export function ReelsStudio(props: StudioProps) {
     pushUndo(step);
     keyStep.current = at === null ? null : { step, at };
   };
-  // بلوحة المفاتيح على الحد نفسه: ← → عُشر ثانية، ومع Shift ثانية
+  // بلوحة المفاتيح على الحد نفسه: ← → عُشر ثانية، ومع Shift ثانية؛ وHome وEnd أدنى قيمة للحد وأقصاها كنمط
+  // slider (البداية من 0 إلى ما قبل النهاية بـNUDGE، والنهاية مما بعد البداية إلى آخر الملف)، لا رأس التشغيل
   const edgeKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
-    if (!sel || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    const far = e.key === "Home" ? -1 : e.key === "End" ? 1 : 0;
+    if (!sel || (!far && e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
     e.preventDefault();
     e.stopPropagation();
     const edge = edgeOf(e.currentTarget);
+    if (far) {
+      edgeUndo(null);
+      const [lo, hi] = edge ? [sel.range[0] + NUDGE, Math.max(edgeEnd, sel.base[1])] : [0, sel.range[1] - NUDGE];
+      return moveEdge(edge, far < 0 ? lo : hi);
+    }
     edgeUndo(e.timeStamp);
     moveEdge(edge, sel.range[edge] + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 0.1));
   };
@@ -1047,13 +1078,13 @@ export function ReelsStudio(props: StudioProps) {
     // التكبير بالرمز المكتوب: «−» في AZERTY ليس على مفتاح Minus
     if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") return zoomBy(1.5);
     if (e.key === "-" || e.code === "NumpadSubtract") return zoomBy(1 / 1.5);
-    // , و. خطوة إطار (1/25 ث) للخلف وللأمام، والتشغيل يتوقف: لوضع I وO على الكلمة بدقة.
+    // , و. خطوة إطار (بمعدل إطارات الملف، frameStep) للخلف وللأمام، والتشغيل يتوقف: لوضع I وO على الكلمة بدقة.
     // بالرمز (AZERTY) وبالموضع (لوحة عربية تكتب «و» و«ز» عليهما)
     const frame = e.key === "," || e.code === "Comma" ? -1 : e.key === "." || e.code === "Period" ? 1 : 0;
     if (frame) {
       e.preventDefault();
       video.current?.pause();
-      return seek(now + frame / 25);
+      return seek(now + frame * frameStep);
     }
     const at = clips.findIndex((c) => c.key === selNow);
     switch (e.code) {
@@ -1587,7 +1618,7 @@ export function ReelsStudio(props: StudioProps) {
                   role="slider"
                   aria-label={t.studioStart}
                   aria-valuemin={0}
-                  aria-valuemax={dur}
+                  aria-valuemax={sel.range[1] - NUDGE}
                   aria-valuenow={sel.range[0]}
                   aria-valuetext={formatTimecode(sel.range[0])}
                   title={t.studioDragHint}
@@ -1603,8 +1634,8 @@ export function ReelsStudio(props: StudioProps) {
                   className="st-edge end"
                   role="slider"
                   aria-label={t.studioEnd}
-                  aria-valuemin={0}
-                  aria-valuemax={dur}
+                  aria-valuemin={sel.range[0] + NUDGE}
+                  aria-valuemax={Math.max(edgeEnd, sel.base[1])}
                   aria-valuenow={sel.range[1]}
                   aria-valuetext={formatTimecode(sel.range[1])}
                   title={t.studioDragHint}
@@ -1763,6 +1794,7 @@ export function ReelsStudio(props: StudioProps) {
               <Pick<number | null>
                 label={t.lineSecs}
                 value={o.maxSecs}
+                disabled={!o.subs}
                 onChange={(v) => setO({ ...o, maxSecs: v })}
                 title={t.lineSecsHint}
                 options={[{ value: AUTO_SECS, label: t.lineSecsAuto }, ...[2, 3, 3.5, 5].map((v) => ({ value: v, label: t.secs(v) }))]}
@@ -1799,7 +1831,7 @@ export function ReelsStudio(props: StudioProps) {
             type="button"
             className="btn btn-primary btn-sm"
             disabled={!props.packCount}
-            title={props.packCount ? t.reelsPackHint : t.reelsPackNone}
+            title={props.packCount ? t.reelsPackHint : (props.packNone ?? t.reelsPackNone)}
             onClick={props.onPack}
           >
             <Icon name="layers" size={14} /> {t.reelsPack(props.packCount)}

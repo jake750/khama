@@ -1975,6 +1975,7 @@ ${navigator.userAgent}`).catch(() => {})
                       actions={jobActions}
                       turns={queueTurns(jobs)}
                       parallel={settings.parallelDownloads ?? 3}
+                      reelsProject={tab === "reels" ? reelsProjectId : null}
                     />
                   </>
                 )}

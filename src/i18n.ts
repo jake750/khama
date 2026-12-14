@@ -1062,6 +1062,8 @@ const en = {
   reelsPackHint:
     "One click: every clip that fits a Reel, each in its own file, without silences, re-encoded at a constant frame rate for editing, with its subtitles (SRT) timed to the clip after the cuts.",
   reelsPackNone: "No clip fits a Reel. Analyze again with another Reel length, or pick clips by hand.",
+  reelsPackNoneProject:
+    "No clip fits a Reel at this length. Choose another Reel length on the Reels tab, then «Apply … to this video», or pick clips by hand.",
   reelsPackAuto: "Export the Reels package when the analysis ends",
   reelsPackAutoHint:
     "Every clip that fits a Reel is exported on its own without silences, ready for editing, with synced subtitles. You can still open the studio afterwards and export again.",
@@ -2213,6 +2215,8 @@ const ar: Dict = {
   reelsPackHint:
     "بنقرة واحدة: كل مقطع يصلح ريلًا في ملف مستقل، بدون صمت، بمعدل إطارات ثابت جاهز للمونتاج، ومعه ترجمته (SRT) متزامنة مع المقطع بعد القص.",
   reelsPackNone: "لا مقطع يصلح ريلًا. حلّل من جديد بمدة ريل أخرى، أو اختر المقاطع بنفسك.",
+  reelsPackNoneProject:
+    "لا مقطع يصلح ريلًا بهذه المدة. اختر مدة ريل أخرى في تبويب الريلز ثم «طبّق … على هذا الفيديو»، أو اختر المقاطع بنفسك.",
   reelsPackAuto: "صدّر باقة الريلز حين ينتهي التحليل",
   reelsPackAutoHint:
     "يُصدَّر كل مقطع يصلح ريلًا وحده بدون صمت، جاهزًا للمونتاج، مع ترجمة متزامنة. تستطيع بعدها أن تفتح الاستوديو وتصدّر من جديد.",

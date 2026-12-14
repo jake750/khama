@@ -20,7 +20,7 @@ export function LineWords(props: { value: number | null; onChange: (n: number | 
     props.onChange(n);
   };
   return (
-    <div className="pick line-words" title={t.lineWordsHint}>
+    <div className={`pick line-words${props.disabled ? " off" : ""}`} title={t.lineWordsHint}>
       <span className="field-label">{props.label ?? t.lineWords}</span>
       <div className="line-words-row">
         <button

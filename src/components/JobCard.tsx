@@ -3,8 +3,7 @@ import type { AppError, ConvertRequest, Cue, DownloadRequest, Word, JobState, Jo
 import type { Range, SilenceEdits, TopicPlan } from "../reels";
 import { LevelsLine, TopicPanel, type ClipEdits, type ExportOptions } from "./TopicPanel";
 import { SceneExport, SilenceView } from "./SilenceView";
-import { removedSilences, silencePads } from "../topics";
-import { fittingKeys } from "../studio";
+import { judgeClips, pruneParts, removedSilences, silencePads } from "../topics";
 import { formatDuration, formatEta, formatSpeed, formatTimecode } from "../format";
 import { errorText, numLocale, useI18n, type Dict } from "../i18n";
 import { ErrorBox, type ErrorFix } from "./ErrorBox";
@@ -203,6 +202,8 @@ export function JobCard(props: {
   onEditClips?: (edits: ClipEdits) => void;
   /** بطاقة تنزيل مكتمل: حلّل مواضيعه */
   onFindTopics?: () => void;
+  /** مشروع تبويب الريلز والتبويب ظاهر (TopicPanel.reelsProject) */
+  reelsProject?: boolean;
   /** زر الإصلاح المقترح للخطأ (تحديث yt-dlp ثم إعادة، أو الكوكيز) (R2-2) */
   onFix?: (fix: ErrorFix) => Promise<void>;
   /** R3-U16: «استعمل كوكيز Firefox…» من رسالة الخطأ: يحفظ الاختيار ويعيد المحاولة */
@@ -264,6 +265,12 @@ export function JobCard(props: {
   if (j.state === "done" && props.onSplit) extra.push({ label: t.splitHere, icon: "scissors", onClick: props.onSplit, title: t.splitHint });
   if (j.state === "done" && props.onCopyMarkers) extra.push({ label: t.copyTimes, icon: "paste", onClick: props.onCopyMarkers });
   if (j.state === "done" && props.onCopyChapters) extra.push({ label: t.copyChapters, icon: "list", onClick: props.onCopyChapters });
+  /** ما يصلح ريلًا بحدود المقاطع المحفوظة في المهمة (بعد السحب)، كـreelsFit في App (RV-57) */
+  const fitCount = (reel: [number, number]) => {
+    const plans = props.topicPlans ?? [];
+    const e = j.clipEdits && pruneParts(j.clipEdits, j.clipEdits.parts, plans);
+    return judgeClips(props.topicRows ?? [], plans, e?.shift ?? {}, props.partLength ?? ((r) => r[1] - r[0]), reel).fitting.size;
+  };
   if (j.state === "done" && props.onFindTopics)
     extra.push({ label: t.findTopics, icon: "captions", onClick: props.onFindTopics, title: t.findTopicsHint });
   // مرحلة شريط التقدّم: تنزيل، ثم معالجة، ثم ذكاء اصطناعي (D-93)
@@ -355,8 +362,9 @@ export function JobCard(props: {
             plans={props.topicPlans ?? []}
             summary={[
               j.transcript ? t.topicsFrom[j.transcript] : "",
-              // ما يصلح مقاطعَ (المواضيع وأجزاؤها) كلوحة المشروع والباقة: كان يعدّ المواضيع الكاملة وحدها فيختلف الرقمان
-              props.reelRange ? t.topicsReels(fittingKeys(props.topicPlans ?? []).size) : "",
+              // ما يصلح مقاطعَ (المواضيع وأجزاؤها) كلوحة المشروع والباقة: كان يعدّ المواضيع الكاملة وحدها فيختلف الرقمان،
+              // وبالحدود بعد السحب كلوحة المشروع (reelsFit في App)، لا بالمقترحة
+              props.reelRange ? t.topicsReels(fitCount(props.reelRange)) : "",
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -378,6 +386,7 @@ export function JobCard(props: {
             onClipEdits={props.onEditClips}
             pads={pads}
             reel={props.reelRange}
+            reelsProject={props.reelsProject}
             title={j.title}
           />
         )}

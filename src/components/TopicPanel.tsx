@@ -153,6 +153,8 @@ export function TopicPanel(props: {
   silences?: Range[];
   words?: Word[];
   reel?: [number, number];
+  /** المهمة مشروع تبويب الريلز وهو ظاهر: «لا مقطع يصلح» يشير إلى «طبّق … على هذا الفيديو» (RV-47) */
+  reelsProject?: boolean;
   /** عنوان الملف (رأس الاستوديو) */
   title?: string;
   /** نص الترجمة عُدّل باليد، وحفظ التعديل (الكلمات الجديدة، أو null للنص الأصلي) */
@@ -311,6 +313,7 @@ export function TopicPanel(props: {
     });
   // باقة الريلز: كل ما يصلح، ملف لكل مقطع، بدون صمت، مع الترجمة، بكلمات السطر المختارة (4 إن لم تُغيَّر)
   const fitting = judged?.fitting ?? fittingKeys(props.plans);
+  const packNone = props.reelsProject ? t.reelsPackNoneProject : t.reelsPackNone;
   const pickFitting = () => setPicked(new Set(fitting));
   // كل ما يصلح محدَّد وحده: الزر يقول ذلك (RV-65) بدل أن يبدو كأنه لم يُضغط
   const allFitting = fitting.size > 0 && picked.size === fitting.size && [...fitting].every((k) => picked.has(k));
@@ -326,7 +329,7 @@ export function TopicPanel(props: {
       { ...pack, names: packClips.map((c) => c.name) },
     );
   };
-  const clipsAll = () => studioClips(props.rows, plans, at, (i) => titleOf(i).trim() || t.markerTopic(i + 1), t.topicPart);
+  const clipsAll = () => studioClips(props.rows, plans, at, (i) => titleOf(i).trim() || t.markerTopic(i + 1), t.topicPart, fitting);
   // طول الملف للتايم لاين: آخر ما يُعرف من المواضيع والترجمة والصوت المقيس
   const duration = () => {
     const lv = props.levels;
@@ -350,7 +353,7 @@ export function TopicPanel(props: {
           <button
             className="btn btn-sm"
             disabled={!packClips.length}
-            title={packClips.length ? t.reelsPackHint : t.reelsPackNone}
+            title={packClips.length ? t.reelsPackHint : packNone}
             onClick={exportPack}
           >
             <Icon name="layers" size={14} /> {t.reelsPack(packClips.length)}
@@ -359,7 +362,7 @@ export function TopicPanel(props: {
             className="btn btn-sm"
             disabled={!fitting.size}
             aria-pressed={allFitting}
-            title={!fitting.size ? t.reelsPackNone : allFitting ? t.selectReelsDone : undefined}
+            title={!fitting.size ? packNone : allFitting ? t.selectReelsDone : undefined}
             onClick={pickFitting}
           >
             <Icon name="check" size={14} /> {allFitting ? t.selectReelsDone : t.selectReels}
@@ -516,16 +519,17 @@ export function TopicPanel(props: {
             />
             {props.hasCues && (
               // بلا ترجمة لا أسطر: «ثوانٍ لكل سطر» كانت تبقى فعّالة وحدها بجانب عدد الكلمات المعطّل
-              <fieldset className="contents-fieldset" disabled={!o.subs}>
+              <>
                 <LineWords value={o.maxWords} disabled={!o.subs} onChange={(maxWords) => setO({ ...o, maxWords })} />
                 <Pick<number | null>
                   label={t.lineSecs}
                   value={o.maxSecs}
+                  disabled={!o.subs}
                   onChange={(v) => setO({ ...o, maxSecs: v })}
                   title={t.lineSecsHint}
                   options={[{ value: AUTO_SECS, label: t.lineSecsAuto }, ...[2, 3, 3.5, 5].map((v) => ({ value: v, label: t.secs(v) }))]}
                 />
-              </fieldset>
+              </>
             )}
           </div>
           <div className="topic-toggles">
@@ -632,6 +636,7 @@ export function TopicPanel(props: {
           hasCues={props.hasCues}
           exportCount={sections.length}
           packCount={packClips.length}
+          packNone={packNone}
           onExport={() => props.onExport!(sections, { ...o, names })}
           onPack={exportPack}
           onTimeline={() => props.onExport!(sections, { ...o, join: true, as: "timeline", marks: marks(), names })}

@@ -43,6 +43,8 @@ export function JobList(props: {
   turns: Map<number, [number, number, Lane]>;
   /** عدد التنزيلات معًا (الإعدادات) */
   parallel: number;
+  /** مهمة مشروع تبويب الريلز، والتبويب ظاهر */
+  reelsProject?: number | null;
 }) {
   const { t } = useI18n();
   const actions = useActions(props.actions);
@@ -56,6 +58,7 @@ export function JobList(props: {
           key={j.id}
           job={j}
           info={j.convert && infos.get(j.convert.inputs[0])}
+          reelsProject={j.id === props.reelsProject}
           turn={props.turns.get(j.id)?.[0]}
           turns={props.turns.get(j.id)?.[1] ?? 0}
           queueNote={props.turns.has(j.id) ? note(props.turns.get(j.id)![2]) : undefined}
@@ -76,6 +79,7 @@ const JobRow = memo(function JobRow(props: {
   /** لماذا ينتظر: حدّ طابوره (F-97) */
   queueNote?: string;
   actions: JobActions;
+  reelsProject: boolean;
 }) {
   const { t } = useI18n();
   const { job: j, info, actions: a } = props;
@@ -125,6 +129,7 @@ const JobRow = memo(function JobRow(props: {
       onEditSilences={j.topics?.length ? (e) => a.editSilences(j, e) : undefined}
       onEditClips={j.topics?.length ? (e) => a.editClips(j, e) : undefined}
       onFindTopics={download && file ? () => a.findTopics(j) : undefined}
+      reelsProject={props.reelsProject}
     />
   );
 });

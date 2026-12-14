@@ -110,17 +110,17 @@ How each item was checked:
 | RV-72 | Split points | Connectives were known only in the list's exact spelling: «أيضاً», «لِأَنَّ», «لٰكن» and words with و/ف attached («وأيضا», «فلأن») were missed | `startsWithConnective`: no tashkeel or dagger alef, hamza forms, alef maqsura, one و/ف prefix | unit; real files (whisper small + `khama-bench topics`): 2 «قرة أعين» wavs and clip1, 9 plans at 10–20, 15–30 and 15–45 s: no plan changed, no new word flagged at any cue start | C2 |
 | RV-73 | Drop | A .txt of links dropped on the Reels tab jumped to Download with the links there | On the Reels tab the first link goes to its field, with a toast if there were more | preview (mock drop) | C2 |
 | RV-74 | Performance | `planTopic` sorted the cuts again and scanned every cue for each pause and boundary: 13–21 ms for a one-hour lecture (30 topics), on every edit saved to the job | Cue, pause and cut indexes built once per array, binary search | bench: 13–21 → 4.6–5.7 ms, same plans as before on 240 cases | C2 |
+| RV-75 | Studio | `studioClips` marked every part «Fits a Reel», even after it was stretched past the longest Reel (it was then dropped from the package) | Parts of a split topic take their kind from `judgeClips(...).fitting`, which TopicPanel passes in | unit, preview (part 1 stretched to the file end: «Doesn't fit», package 6 → 4) | D1 |
+| RV-76 | Reels package | With no clip fitting, the hints on «Reels package» and «Select what fits» (card and studio) asked for a new analysis, though the Reels tab re-sorts the topics in place (RV-47) | For the tab's project while the Reels tab is shown, `reelsPackNoneProject` points at «Apply … to this video»; other jobs keep the old hint. `JobList` gets the project id from App | preview (60–90 s applied: the project card has the new hint, the other job the old one) | D1 |
+| RV-77 | Topics list | The card's summary line («n clips fit») counted the suggested edges while the project panel counted the moved ones | `judgeClips` on the job's saved edits, as `reelsFit` in App | preview (after stretching: card 4, panel 4; the unedited job 6) | D1 |
 
-Commits: C1 = `e188d80`, C2 = the commit that adds this table.
+Commits: C1 = `e188d80`, C2 = `7e066aa`, D1 = the commit that adds RV-75..RV-77 (with ST-78..ST-80).
 
 ## Next
 
 Stopped at 74 items (20 in the second round, as asked). Not done yet:
 
-- `reelsPackNone` still says «analyze again»; on the Reels tab it should point at «Apply … to this video» (RV-47). The topics list is drawn by `JobCard`, which would have to say whether the job is the tab's project.
 - «Copy list» in a spreadsheet: cells starting with `=`, `+`, `-` or `@` become formulas, and times such as `0:51` are read as 51 minutes while `1:29.8` is read as minutes and seconds. Both need a paste check in Excel and Google Sheets before choosing a fix.
-- Studio (`studio.ts`, not this log's file): `studioClips` marks every part «reel» even after it is stretched past the longest Reel; `judgeClips(...).fitting` has the answer.
-- The job card's summary line («n clips fit») still counts the suggested edges (`JobCard`).
 - Project panel: the «analyzing» stage covers reading captions, extracting audio and transcribing; telling them apart needs a stage field from `topics.rs` (TA).
 - RV-72 on more speech: 4 of the 6 «قرة أعين» wavs were not transcribed (whisper took ~30 min a file while other sessions were building), and whisper writes no punctuation, so sentence ends were not part of that run.
 - The full Reels flow (find topics → studio → package) on the real recordings is still to be run.
