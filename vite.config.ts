@@ -3,6 +3,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
+// KHAMA_PORT: منفذ آخر لخادم التطوير حين تعمل عدة نسخ من المستودع معًا؛ tauri dev يبقى على 1420
+const port = Number(process.env.KHAMA_PORT) || 1420;
 
 /**
  * الخط المضمّن بصيغة woff2 فقط (T-103): Fontsource يضيف woff احتياطًا للمتصفحات القديمة،
@@ -29,7 +31,7 @@ export default defineConfig(() => ({
   clearScreen: false,
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
-    port: 1420,
+    port,
     strictPort: true,
     host: host || false,
     hmr: host
