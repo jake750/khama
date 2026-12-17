@@ -33,6 +33,11 @@ Found and checked but not done yet (candidates for round 2): converter recipe Re
 
 ## For the parent
 
+- Count: 20 finished (round 1). Stopped on the parent's request before round 2; nothing half-done was committed. The "Next" list above is the round-2 backlog, all checked in the code.
 - Decisions for the user: none.
-- `args.rs` / `run.rs`: not changed.
-- Changelog lines: undo after removing one job card; clearer messages when a link check fails, a links file is too big, notifications are blocked, or a follow-up step can't start; confirmation before deleting saved cookies and before cancelling a Reels analysis; History "Show everything"; screen readers hear which item each row button acts on; focus no longer lost after the tour and in playlists.
+- `args.rs` / `run.rs`: not changed. No Rust file changed, so cargo test and clippy were not run here.
+- Checks: `tsc` ✓, `eslint src` ✓ (24 warnings, all existing, limit 25), `vitest` ✓ 225 passed, `vite build && npm run size` ✓ (JS 781/800 KB, CSS 138/140 KB, no CSS added). e2e ✓ 8 passed (one worker, 120 s timeout: the first two runs failed before any assertion because Playwright's Chromium 1255 was missing, then on 30 s page-load timeouts with eight sessions compiling at once).
+- Test-log rows: Download link error state (note text, `aria-describedby`); History filters with no result → Show everything; failed job card × → Undo toast and focus on the Activity heading; first-run tour focus (Next at step 1, link field after Skip). All in the dev mock, English and Arabic.
+- Changelog:
+  - EN: Removing a single job card can be undone. Clearer messages when a link check fails, a links file is over 1 MB, notifications are blocked, a follow-up step can't start or the clipboard is busy. Deleting saved cookies and cancelling a Reels analysis now ask first. History has "Show everything" when nothing matches. Exporting from the studio says how many clips were added. Screen readers hear which item each row button acts on, and focus is no longer lost after the tour or in playlists.
+  - AR: يمكن التراجع عن إزالة بطاقة واحدة. رسائل أوضح حين يفشل فحص رابط، أو يتجاوز ملف الروابط 1 MB، أو تُحظر الإشعارات، أو لا تبدأ خطوة لاحقة، أو تكون الحافظة مشغولة. حذف الكوكيز المحفوظة وإلغاء تحليل الريلز يطلبان تأكيدًا. في السجل «اعرض الكل» حين لا نتائج. التصدير من الاستوديو يقول كم مقطعًا أُضيف. قارئ الشاشة يسمع العنصر الذي يعمل عليه كل زر في الصفوف، ولا يضيع التركيز بعد الجولة ولا في قوائم التشغيل.
