@@ -8,8 +8,8 @@ On 2026-12-17 the user asked for 20 fixes in each of eight areas, each area in i
 | [LGT](LGT.md) | Lightness · الخفّة | Weight: JS/CSS bundle, dead code and CSS, unused dependencies, fonts, installer and APK size, Rust binary and crate features, idle RAM and idle background work | Speed of actions (SPD) | 1432 |
 | [SPD](SPD.md) | Speed · السرعة | Time the user waits for one action: cold start, first paint, tab switch, link probe, start of a download or conversion, opening the studio, first progress | Throughput and resource use under load (PRF) | 1433 |
 | [PRF](PRF.md) | Performance · الأداء | Efficiency under load: React re-renders, long lists, progress and event rates, CPU/RAM/disk while jobs run, ffmpeg and yt-dlp settings, Rust hot paths, smooth animation and playback | Latency of single actions (SPD) | 1434 |
-| [EDT](EDT.md) | Editing · التعديل | See the session brief | | 1435 |
-| [RDG](RDG.md) | Reading · القراءة | See the session brief | | 1436 |
+| [EDT](EDT.md) | Editing · التعديل | The editing tools in the app (the user's choice): trimming and clips, the Reels studio, the editor timeline, subtitle text and word timing, the silence editor, undo, saved edits and what reaches the exported file | Items in the reels logs' "Next" sections | 1435 |
+| [RDG](RDG.md) | Reading · القراءة | How the app reads links and media files (the user's choice): link recognition and normalisation, the yt-dlp probe and its JSON, local file info (durations, containers, tracks, rotation, names), errors when something cannot be read | Probe speed (SPD), hostile input (SEC) | 1436 |
 | [UXP](UXP.md) | User experience · تجربة المستعمل | How it behaves: flows, errors, empty and loading states, feedback, confirmations, keyboard and focus, accessibility, wording per `docs/STYLE.md`, onboarding, touch on Android | Visual styling (DSN) | 1437 |
 | [SEC](SEC.md) | Security · الحماية | Tauri capabilities and CSP, IPC input checks, paths, process arguments, updater, cookies and secrets in logs, dependency audit, Android manifest, network | | 1438 |
 
