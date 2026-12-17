@@ -4,6 +4,7 @@ import { getCurrentWindow, ProgressBarStatus } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
+import { notifyText } from "./notifyText";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -244,7 +245,7 @@ function getDragIcon(thumb?: string | null): Promise<string> {
 async function notify(title: string, body: string) {
   try {
     // الإذن يُطلب عند تفعيل «الإشعارات» في الإعدادات، لا فجأة بعد أول تنزيل (T-75)
-    if (await isPermissionGranted()) sendNotification({ title, body });
+    if (await isPermissionGranted()) sendNotification({ title, body: notifyText(body) });
   } catch {
     // الإشعارات ليست أساسية
   }

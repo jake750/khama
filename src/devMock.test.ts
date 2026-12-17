@@ -19,6 +19,8 @@ const NULL_IS_FINE = new Set([
   "save_settings",
   // يسمح للمشغّل بقراءة الملف؛ في المعاينة لا ملف حقيقي فيبقى المشغّل مخفيًا
   "allow_media",
+  // الحافظة الخاصة: null = ليست خاصة، فيعمل اللصق التلقائي في المعاينة (SEC-19)
+  "clipboard_is_private",
   "export_settings",
   "save_scheduled",
   "save_cookies",

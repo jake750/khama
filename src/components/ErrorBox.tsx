@@ -35,7 +35,11 @@ export function scrub(detail: string, home: string): string {
   const h = home.replace(/[\\/]+$/, "");
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // بلا حساسية لحالة الأحرف (ffmpeg يعيد «c:\users\…»)، وعند حد المسار فقط: «C:\Users\ali» لا يمس «C:\Users\alice»
-  if (h.length > 3) out = out.replace(new RegExp(`(${esc(h)}|${esc(h.replace(/\\/g, "/"))})(?=[\\\\/]|$|[\\s"'])`, "gi"), "~");
+  // والصيغة المهرَّبة في JSON («C:\\Users\\ali») التي تكتبها سجلات الأخطاء الأخيرة (SEC-6)
+  const forms = [h, h.replace(/\\/g, "/"), h.replace(/\\/g, "\\\\")].map(esc).join("|");
+  if (h.length > 3) out = out.replace(new RegExp(`(${forms})(?=[\\\\/]|$|[\\s"'])`, "gi"), "~");
+  // اسم المستخدم وكلمة السر في الرابط (https://user:pass@host) يُحذفان (SEC-7)
+  out = out.replace(/(https?:\/\/)[^\s/?#"'<>)@]+@/gi, "$1");
   // معاملات الروابط تُحذف إلا ما يعرّف الفيديو (v وlist وt على يوتيوب)، ويتوقف عند علامات الاقتباس والأقواس
   return out.replace(/(https?:\/\/[^\s?#"'<>)]+)\?([^\s#"'<>)]*)/gi, (_, base: string, q: string) => {
     const keep = q.split("&").filter((p) => /^(v|list|t)=/.test(p));

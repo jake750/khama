@@ -471,6 +471,8 @@ export const api = {
   hideMain: () => invoke<void>("hide_main"),
   /** المساحة الحرة على قرص المجلد (بايت)، أو null إن تعذّرت معرفتها (T-96) */
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),
+  /** نسخة علّمها مدير كلمات السر خاصة (Windows): لا تُقرأ للصق التلقائي (SEC-19). false على غير Windows */
+  clipboardPrivate: () => invoke<boolean>("clipboard_is_private"),
   /** رابط khama:// فتح التطبيق قبل أن تجهز الواجهة (T-101) */
   takeDeepLink: () => invoke<string | null>("take_deep_link"),
   onDeepLink: (cb: (url: string) => void): Promise<UnlistenFn> => listen<string>("deep-link", (e) => cb(e.payload)),

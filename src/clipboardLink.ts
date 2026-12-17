@@ -1,5 +1,6 @@
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef } from "react";
+import { api } from "./api";
 import { extractUrls, isPublicUrl } from "./format";
 
 /**
@@ -47,6 +48,8 @@ export function useClipboardLink(
     let alive = true;
     const check = async () => {
       if (!latest.current.isEmpty()) return;
+      // ما نسخه مدير كلمات السر لا يُقرأ تلقائيًا (SEC-19). الهاتف بلا هذا الأمر: يُعدّ عاديًا
+      if (await api.clipboardPrivate().catch(() => false)) return;
       // روابط الإنترنت وحدها تُلصق تلقائيًا: رابط شبكة محلية في الحافظة (وضعته صفحة ويب ربما) لا يُطلب دون فعل
       // من المستخدم، ويبقى لصقه باليد أو بزر اللصق كما هو
       const found = extractUrls((await clipboardLinks()) ?? "")

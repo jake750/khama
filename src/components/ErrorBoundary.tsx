@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { homeDir } from "@tauri-apps/api/path";
 import { logError, recentErrors } from "../log";
+import { scrub } from "./ErrorBox";
 
 /**
  * خطأ أثناء الرسم في أي مكوّن كان يترك النافذة فارغة (R2-1). هنا رسالة باللغتين،
@@ -35,8 +37,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
           <button
             className="btn"
             onClick={() =>
-              navigator.clipboard
-                ?.writeText(details)
+              // آخر الأخطاء فيها مسارات (باسم المستخدم) وروابط موقّعة: تُنظَّف كتفاصيل ErrorBox (SEC-6)
+              homeDir()
+                .catch(() => "")
+                .then((home) => navigator.clipboard?.writeText(scrub(details, home)))
                 .then(() => this.setState({ copied: true }))
                 .catch(() => {})
             }

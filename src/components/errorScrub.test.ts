@@ -21,6 +21,16 @@ describe("scrub (copied error details)", () => {
     expect(scrub("'https://www.youtube.com/watch?v=abc&pp=SIG':", "")).toBe("'https://www.youtube.com/watch?v=abc&…':");
     expect(scrub("HTTPS://X.COM/a?sig=1", "")).toBe("HTTPS://X.COM/a?…");
   });
+  it("drops user and password from links (SEC-7)", () => {
+    expect(scrub("GET https://ali:hunter2@cdn.example.com/a.mp4 failed", "")).toBe("GET https://cdn.example.com/a.mp4 failed");
+    expect(scrub("mail me at a@b.com", "")).toBe("mail me at a@b.com");
+  });
+  it("hides the home folder in JSON-escaped error logs (SEC-6)", () => {
+    const logged = JSON.stringify({ code: "badInput", detail: "C:\\Users\\foura\\Videos\\a.mp4: not found" });
+    const out = scrub(logged, "C:\\Users\\foura");
+    expect(out).not.toContain("foura");
+    expect(out).toContain("~\\\\Videos");
+  });
   it("leaves text alone without a usable home", () => {
     expect(scrub("plain error", "")).toBe("plain error");
     expect(scrub("C:\\x", "C:\\")).toBe("C:\\x");
