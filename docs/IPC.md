@@ -36,6 +36,7 @@ The React interface only talks to Rust through `src/api.ts`. Every command below
 | `reveal_file` / `open_file` / `open_output_dir` | `path` | — | Opens the system file manager or player. |
 | `free_space` | `path` | `number \| null` | Bytes free on that drive. |
 | `take_deep_link` | — | `string \| null` | A `khama://` link that started the app. |
+| `clipboard_is_private` | — | `boolean` | Desktop: the clipboard holds a copy a password manager marked private (Windows); auto-paste skips it. |
 | `set_compact` / `hide_main` / `quit_app` | `compact` | — | Window control (desktop). |
 
 ## Events · الأحداث (Rust → interface)
