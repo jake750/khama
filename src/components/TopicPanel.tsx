@@ -6,7 +6,20 @@ import { useI18n } from "../i18n";
 import { AUTO_SECS, type Range, type SilenceEdits, type TopicPlan } from "../reels";
 import { isMobile } from "../platform";
 import { REELS_PACK, fittingKeys, studioClips } from "../studio";
-import { adjusted, edgeAt, judgeClips, NUDGE, nudged, pruneParts, rangeText, selectedClips, summaryOf, topicMarkers } from "../topics";
+import {
+  adjusted,
+  edgeAt,
+  judgeClips,
+  NUDGE,
+  nudged,
+  pruneParts,
+  rangeText,
+  restoreParts,
+  selectedClips,
+  summaryOf,
+  topicMarkers,
+  type PartEdits,
+} from "../topics";
 import { Icon } from "./Icon";
 import type { TopicRow } from "./JobCard";
 import { LineWords } from "./LineWords";
@@ -157,6 +170,8 @@ export function TopicPanel(props: {
   reelsProject?: boolean;
   /** عنوان الملف (رأس الاستوديو) */
   title?: string;
+  /** ما حُلِّل (ملف أو رابط): مفتاح ما يتذكره الاستوديو عنه */
+  source?: string | null;
   /** نص الترجمة عُدّل باليد، وحفظ التعديل (الكلمات الجديدة، أو null للنص الأصلي) */
   edited?: boolean;
   onWords?: (words: Word[] | null) => void;
@@ -225,12 +240,16 @@ export function TopicPanel(props: {
   }, [shift, titles, picked, o]);
   // أجزاء تغيّرت والبطاقة مفتوحة («طبّق مدة أخرى» من شاشة الريلز): تسقط حدودها المعدّلة واختيارها
   const partsSeen = useRef(props.plans.map((p) => p.parts));
+  // ما سقط من أجزاء موضوع بأجزائها يومها: إبقاء وقفة يغيّر الأجزاء، و«تراجع» يعيدها، فتعود حدودها واختيارها معها
+  // (كانت تضيع ولا يرجعها تراجع ولا إعادة، ويتغيّر ما يُصدَّر بلا كلمة)
+  const stash = useRef(new Map<string, PartEdits>());
   useEffect(() => {
     const before = partsSeen.current;
     partsSeen.current = props.plans.map((p) => p.parts);
-    const next = pruneParts({ shift, picked: [...picked] }, before, props.plans);
+    const cur = { shift, picked: [...picked] };
+    const next = restoreParts(pruneParts(cur, before, props.plans), cur, before, props.plans, stash.current);
     if (next.shift !== shift) setShift(next.shift);
-    if (next.picked.length !== picked.size) setPicked(new Set(next.picked));
+    if (next.picked.join() !== [...picked].join()) setPicked(new Set(next.picked));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.plans]);
   useEffect(
@@ -612,6 +631,7 @@ export function TopicPanel(props: {
         <ReelsStudio
           title={props.title ?? ""}
           path={props.path ?? null}
+          source={props.source ?? null}
           duration={duration()}
           clips={clipsAll()}
           silences={props.silences ?? []}

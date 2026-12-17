@@ -388,6 +388,7 @@ export function JobCard(props: {
             reel={props.reelRange}
             reelsProject={props.reelsProject}
             title={j.title}
+            source={j.convert?.inputs[0] ?? null}
           />
         )}
 

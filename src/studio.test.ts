@@ -25,6 +25,7 @@ import {
   parseLineWords,
   rulerStep,
   rulerTicks,
+  sameEdits,
   snapTime,
   srcToOut,
   studioClips,
@@ -442,5 +443,17 @@ describe("frame step from the player's frames", () => {
     expect(frameGap(f(5, 10), f(1, 11))).toBeNull();
     expect(frameGap(f(1, 10), f(1, 11))).toBeNull();
     expect(frameGap(f(1, 10), f(2, 11))).toBeNull();
+  });
+});
+
+describe("sameEdits", () => {
+  it("compares pause edits by value, null and empty alike", () => {
+    expect(sameEdits(null, undefined)).toBe(true);
+    expect(sameEdits(null, {})).toBe(true);
+    expect(sameEdits({ "1.000": [1.2, 2] }, { "1.000": [1.2, 2] })).toBe(true);
+    expect(sameEdits({ "1.000": [1.2, 2] }, { "1.000": [1.25, 2] })).toBe(false);
+    expect(sameEdits({ "1.000": null }, { "1.000": [1.2, 2] })).toBe(false);
+    expect(sameEdits({ "1.000": null }, { "2.000": null })).toBe(false);
+    expect(sameEdits({ "1.000": null }, null)).toBe(false);
   });
 });

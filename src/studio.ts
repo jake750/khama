@@ -271,6 +271,18 @@ export function movePauseEdge(sil: Range, cut: Range, edge: 0 | 1, t: number): R
   return [cut[0], inside(Math.max(Math.min(t, sil[1]), cut[0] + MIN_PAUSE_CUT))];
 }
 
+/** تعديلات وقفات متساوية بالقيمة (null وقائمة فارغة سواء): السحب يصنع نسخة جديدة ولو لم يتغيّر شيء */
+export function sameEdits(a: SilenceEdits | null | undefined, b: SilenceEdits | null | undefined): boolean {
+  const ka = Object.keys(a ?? {});
+  if (ka.length !== Object.keys(b ?? {}).length) return false;
+  return ka.every((k) => {
+    const x = a![k];
+    const y = b?.[k];
+    if (x === null || y === null || y === undefined) return x === y;
+    return Math.abs(x[0] - y[0]) < 1e-6 && Math.abs(x[1] - y[1]) < 1e-6;
+  });
+}
+
 /**
  * تعديلات الوقفات بعد تغيير وقفة: `cut` ما يُحذف منها، وnull = تبقى، وundefined = الهامشان المعتادان.
  * ما يساوي المعتاد لا يُحفظ تعديلًا، والقائمة الفارغة null

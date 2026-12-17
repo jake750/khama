@@ -209,6 +209,44 @@ export function pruneParts<T extends { shift: Record<string, Range>; picked: str
   };
 }
 
+/** حدود الأجزاء المعدّلة واختيارها لموضوع واحد */
+export type PartEdits = { shift: Record<string, Range>; picked: string[] };
+
+const partsSig = (i: number, parts: Range[] = []) => `${i}|${parts.map(([a, b]) => `${a.toFixed(3)}-${b.toFixed(3)}`).join(",")}`;
+
+/**
+ * بعد pruneParts: ما سقط من أجزاء كل موضوع تغيّرت أجزاؤه يُحفظ في `stash` بأجزائه القديمة، وإن رجعت أجزاء
+ * موضوع إلى ما كانت عليه («تراجع» عن وقفة) رجعت حدودها المعدّلة واختيارها. `before` = التعديلات قبل الحذف
+ */
+export function restoreParts<T extends PartEdits>(
+  pruned: T,
+  before: PartEdits,
+  saved: Range[][] | undefined,
+  plans: TopicPlan[],
+  stash: Map<string, PartEdits>,
+): T {
+  if (!saved) return pruned;
+  let out = pruned;
+  plans.forEach((p, i) => {
+    const was = partsSig(i, saved[i]);
+    const now = partsSig(i, p.parts);
+    if (was === now) return;
+    const mine = (k: string) => k.startsWith(`${i}.`);
+    const lost: PartEdits = {
+      shift: Object.fromEntries(Object.entries(before.shift).filter(([k]) => mine(k))),
+      picked: before.picked.filter(mine),
+    };
+    if (Object.keys(lost.shift).length || lost.picked.length) stash.set(was, lost);
+    const back = stash.get(now);
+    if (!back) return;
+    stash.delete(now);
+    // الموضوع كاملًا اختير بعدها: لا يجتمع مع أجزائه
+    const picks = out.picked.includes(`${i}`) ? [] : back.picked.filter((k) => !out.picked.includes(k));
+    out = { ...out, shift: { ...out.shift, ...back.shift }, picked: [...out.picked, ...picks] };
+  });
+  return out;
+}
+
 /** أول الكلام كما يكتبه التحليل: حتى ~160 حرفًا، مقطوعًا عند كلمة بـ«…» */
 export function summaryOf(text: string, max = 160): string {
   if ([...text].length <= max) return text;

@@ -5,6 +5,7 @@ import {
   judgeClips,
   nudged,
   pruneParts,
+  restoreParts,
   rangeText,
   removedSilences,
   selectedClips,
@@ -216,6 +217,50 @@ describe("قائمة المواضيع (RV)", () => {
       ),
     ).toBe(edits);
     expect(pruneParts(edits, undefined, plans)).toBe(edits);
+  });
+
+  it("brings back part edits when the parts come back (undo of a kept pause)", () => {
+    type R = [number, number];
+    const first = [{ kind: "split" as const, parts: [[0, 50] as R, [50, 100] as R] }];
+    const other = [{ kind: "split" as const, parts: [[0, 36] as R, [36, 66] as R, [66, 100] as R] }];
+    const stash = new Map();
+    const edits = { shift: { "0.1": [0, 5] as R }, picked: ["0.1"] };
+    // إبقاء وقفة: أجزاء أخرى، فتسقط حدود 0.1 واختياره
+    const a = restoreParts(
+      pruneParts(
+        edits,
+        first.map((p) => p.parts),
+        other,
+      ),
+      edits,
+      first.map((p) => p.parts),
+      other,
+      stash,
+    );
+    expect(a).toEqual({ shift: {}, picked: [] });
+    // تراجع: الأجزاء الأولى ترجع ومعها ما سقط
+    const b = restoreParts(
+      pruneParts(
+        a,
+        other.map((p) => p.parts),
+        first,
+      ),
+      a,
+      other.map((p) => p.parts),
+      first,
+      stash,
+    );
+    expect(b).toEqual(edits);
+    // بلا تغيير في الأجزاء: كما هي
+    expect(
+      restoreParts(
+        edits,
+        edits,
+        first.map((p) => p.parts),
+        first,
+        stash,
+      ),
+    ).toBe(edits);
   });
 
   it("takes a moved clip's text from its range now (RV-58)", () => {

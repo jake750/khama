@@ -17,7 +17,7 @@ import { api, type Cue, type SilenceLevels, type Word } from "../api";
 import { formatDuration, formatTimecode } from "../format";
 import { useI18n } from "../i18n";
 import { isMobile } from "../platform";
-import { AUTO_SECS, keptLengthOf, silenceKey, timeline, type Range, type SilenceEdits } from "../reels";
+import { AUTO_SECS, keptLengthOf, mergeRanges, silenceKey, timeline, type Range, type SilenceEdits } from "../reels";
 import {
   clipLines,
   clipMoved,
@@ -39,6 +39,7 @@ import {
   readingSpeed,
   rulerStep,
   rulerTicks,
+  sameEdits,
   silencesNear,
   snapTime,
   srcToOut,
@@ -71,6 +72,8 @@ const NARROW = "(max-width: 900px)";
 
 export interface StudioProps {
   title: string;
+  /** ما حُلِّل (الملف أو الرابط): مفتاح ما يتذكره الاستوديو، فرابطان بالعنوان نفسه لا يتشاركان موضعًا ومقطعًا */
+  source?: string | null;
   /** الملف المحلي للتشغيل، أو لا شيء (رابط لم يُنزَّل) */
   path: string | null;
   /** طول الملف (ث) */
@@ -279,8 +282,9 @@ const AudioTrack = memo(
           style={{ left: at * p.pps }}
           role="slider"
           aria-label={which ? p.labels.end : p.labels.start}
-          aria-valuemin={pause!.sil[0]}
-          aria-valuemax={pause!.sil[1]}
+          // حدّا المقبض الفعليان (Home وEnd): البداية تقف قبل النهاية بأقل قص والعكس، لا طرفا الوقفة كلها
+          aria-valuemin={movePauseEdge(pause!.sil, pause!.cut!, which, -Infinity)[which]}
+          aria-valuemax={movePauseEdge(pause!.sil, pause!.cut!, which, Infinity)[which]}
           aria-valuenow={at}
           aria-valuetext={formatTimecode(at)}
           title={p.labels.hint}
@@ -406,7 +410,7 @@ export function ReelsStudio(props: StudioProps) {
   const { t } = useI18n();
   const { clips, o, setO } = props;
   // ما كان عليه الاستوديو آخر مرة لهذا الملف: المقطع المختار، والتبويب، والزووم، والموضع
-  const memKey = props.path ?? props.title;
+  const memKey = props.source ?? props.path ?? props.title;
   const [mem] = useState(() => views.get(memKey));
   // طول الفيديو نفسه حين يُعرف: طول التحليل (آخر ترجمة أو موضوع لرابط بلا موجة) قد يقصر عنه، فلا يُصل إلى آخره
   const [mediaDur, setMediaDur] = useState(0);
@@ -814,8 +818,13 @@ export function ReelsStudio(props: StudioProps) {
   // رأس التشغيل عند بدء السحب: يتبع الحد أثناءه، فالالتصاق به كان يعيد الحد إلى مكانه ويقفز 8 نقاط
   const dragNow = useRef(0);
   const edgeOf = (el: HTMLElement): 0 | 1 => (el.dataset.edge === "1" ? 1 : 0);
-  const moveEdge = (edge: 0 | 1, at: number) => {
+  /** أين يستقر الحد بعد قيود onEdge (edgeAt): البداية قبل النهاية بـNUDGE ولا تسبق 0، والنهاية لا تتجاوز آخر الملف */
+  const edgeTarget = (c: StudioClip, edge: 0 | 1, at: number) =>
+    edge ? Math.max(Math.min(at, Math.max(edgeEnd, c.base[1])), c.range[0] + NUDGE) : Math.min(Math.max(0, at), c.range[1] - NUDGE);
+  const moveEdge = (edge: 0 | 1, want: number) => {
     if (!sel) return;
+    // الصورة ورأس التشغيل حيث استقر الحد لا حيث طُلب: سحب البداية بعد النهاية كان يعرض إطارًا خارج المقطع
+    const at = edgeTarget(sel, edge, want);
     props.onEdge(sel.key, sel.base, edge, at);
     // الصورة عند الحد الذي يتحرك: يُرى أين يبدأ المقطع أو ينتهي
     const el = video.current;
@@ -879,16 +888,15 @@ export function ReelsStudio(props: StudioProps) {
     e.preventDefault();
     e.stopPropagation();
     const edge = edgeOf(e.currentTarget);
-    if (far) {
-      edgeUndo(null);
-      const [lo, hi] = edge ? [sel.range[0] + NUDGE, Math.max(edgeEnd, sel.base[1])] : [0, sel.range[1] - NUDGE];
-      return moveEdge(edge, far < 0 ? lo : hi);
-    }
-    edgeUndo(e.timeStamp);
-    moveEdge(edge, sel.range[edge] + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 0.1));
+    const want = far ? far * Infinity : sel.range[edge] + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 0.1);
+    // الحد عند قيده: لا خطوة «تراجع» بلا تغيير (كانت تمحو «إعادة» كلها بضغطة لا تفعل شيئًا)
+    if (Math.abs(edgeTarget(sel, edge, want) - sel.range[edge]) < 1e-6) return;
+    edgeUndo(far ? null : e.timeStamp);
+    moveEdge(edge, want);
   };
   const setEdgeHere = (edge: 0 | 1) => {
-    if (!sel || Math.abs(sel.range[edge] - now) < 1e-6) return;
+    // I مرة ثانية والحد عند قيده: لا خطوة، ولا إعلان معلّق يقرأ حد مقطع آخر عند تغيّره التالي
+    if (!sel || Math.abs(edgeTarget(sel, edge, now) - sel.range[edge]) < 1e-6) return;
     edgeUndo(null);
     props.onEdge(sel.key, sel.base, edge, now);
     // يُعلَن الحد حيث استقر بعد قيوده (النهاية لا تسبق البداية)، لا حيث طُلب
@@ -992,19 +1000,25 @@ export function ReelsStudio(props: StudioProps) {
     stopAuto();
     const d = pauseDrag.current;
     pauseDrag.current = null;
-    if (d && d.before !== (props.silenceEdits ?? null)) {
+    // بالقيمة لا بالمرجع: سحب مقبض عند حد الوقفة إلى ما بعده يصنع نسخة جديدة بلا فرق، فكانت خطوة «تراجع» فارغة
+    if (d && !sameEdits(d.before, props.silenceEdits)) {
       pushUndo({ pauses: d.before });
       if (pause?.cut) say(`${d.edge ? t.studioPauseCutEnd : t.studioPauseCutStart} ${formatTimecode(pause.cut[d.edge])}`);
     }
   };
   const pauseKeyStep = useRef<{ step: Step; sil: string; at: number } | null>(null);
-  // ← → خمسة أجزاء من مئة، ومع Shift ربع ثانية
+  // ← → خمسة أجزاء من مئة، ومع Shift ربع ثانية؛ وHome وEnd أدنى قيمة للمقبض وأقصاها كنمط slider
+  // (كانا يصلان إلى النافذة فيحرّكان رأس التشغيل إلى طرفي المقطع، كما كان في حدّي المقطع قبل ST-78)
   const pauseEdgeKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
-    if (!pause?.cut || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    const far = e.key === "Home" ? -1 : e.key === "End" ? 1 : 0;
+    if (!pause?.cut || (!far && e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
     e.preventDefault();
     e.stopPropagation();
     const edge = edgeOf(e.currentTarget);
-    const by = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 0.25 : 0.05);
+    const want = far ? pause.sil[far < 0 ? 0 : 1] : pause.cut[edge] + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 0.25 : 0.05);
+    const cut = movePauseEdge(pause.sil, pause.cut, edge, want);
+    // المقبض عند قيده: لا خطوة «تراجع» ولا حفظ بلا فرق
+    if (Math.abs(cut[edge] - pause.cut[edge]) < 1e-6) return;
     // ضغطات متتالية على مقبض الوقفة نفسها خلال ثانية خطوة واحدة في «تراجع» (كما في حدّي المقطع)
     const k = pauseKeyStep.current;
     const top = undo.current[undo.current.length - 1];
@@ -1015,10 +1029,7 @@ export function ReelsStudio(props: StudioProps) {
       pushUndo(step);
       pauseKeyStep.current = { step, sil: pause.key, at: e.timeStamp };
     }
-    savePauses(
-      withPause(props.silenceEdits, pause.sil, movePauseEdge(pause.sil, pause.cut, edge, pause.cut[edge] + by), props.pads),
-      false,
-    );
+    savePauses(withPause(props.silenceEdits, pause.sil, cut, props.pads), false);
   };
   /** Esc أثناء سحب حد (مقطع أو وقفة): يرجع إلى ما كان عليه عند بدء السحب، كما في برامج المونتاج */
   const cancelDrag = () => {
@@ -1218,10 +1229,12 @@ export function ReelsStudio(props: StudioProps) {
   );
 
   const topics = useMemo(() => clips.filter((c) => c.part == null), [clips]);
-  const exportLen = useMemo(
-    () => exportedClips(clips, props.picked).reduce((n, c) => n + (o.tight ? keptOf(c.range[0], c.range[1]) : c.range[1] - c.range[0]), 0),
-    [clips, props.picked, o.tight, keptOf],
-  );
+  // في فيديو واحد (أو تايم لاين) يُصدَّر التداخل بين مقطعين مرة واحدة (mergeRanges في التصدير): كان يُحسب مرتين
+  const merged = o.join || o.as === "timeline";
+  const exportLen = useMemo(() => {
+    const ranges = exportedClips(clips, props.picked).map((c) => c.range);
+    return (merged ? mergeRanges(ranges) : ranges).reduce((n, [s, e]) => n + (o.tight ? keptOf(s, e) : e - s), 0);
+  }, [clips, props.picked, o.tight, keptOf, merged]);
   const parts = useMemo(() => clips.filter((c) => c.part != null), [clips]);
   // طول كل مقطع بعد الحذف للقائمة: بحث ثنائي لكل مقطع، لا نسخ فترات الملف وترتيبها لكل مقطع مع كل رسم
   const afterOf = useMemo(() => new Map(clips.map((c) => [c.key, keptOf(c.range[0], c.range[1])])), [clips, keptOf]);
