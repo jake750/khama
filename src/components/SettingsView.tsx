@@ -440,7 +440,7 @@ function MobileSaveFolder(props: { settings: Settings; update: (p: Partial<Setti
         <div>{t.saveFolder}</div>
         <Hint className="hint-plain" text={t.mobileSaveHint} />
       </div>
-      <div className="row-2">
+      <div className="row-2 items-center">
         <Select
           className="ltr"
           value={s.mobileBase ?? "Download"}

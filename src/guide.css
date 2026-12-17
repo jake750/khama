@@ -555,6 +555,11 @@
   line-height: 1.65;
 }
 
+/* اختيار اللغة يملأ عرض البطاقة بخيارين متساويين، لا زرّين في طرف شريط فارغ [DSN-9] */
+.welcome-card > .segmented button {
+  flex: 1;
+}
+
 .welcome-backdrop {
   animation: fade-in 0.3s var(--ease-out);
 }

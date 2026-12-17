@@ -67,6 +67,7 @@ IBM Plex Sans Arabic. الأحجام: `--fs-cap` 12، `--fs-meta` 13، `--fs-bod
 | `--accent` | `--surface` | 8.10 ✓ | 5.11 ✓ |
 | `--danger` | `--surface` | 6.92 ✓ | 4.83 ✓ |
 | `--warn` | `--surface` | 7.80 ✓ | 5.77 ✓ |
+| `--warn-ink` | `--warn` 12% على `--surface-2` | 6.32 ✓ | 5.52 ✓ |
 | `--ok` | `--surface` | 8.74 ✓ | 5.27 ✓ |
 | `--media-audio` | `--surface` | 7.26 ✓ | 6.25 ✓ |
 | `--on-hero` | `--hero-1` | 5.95 ✓ | 5.65 ✓ |

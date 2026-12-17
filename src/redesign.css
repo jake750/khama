@@ -25,23 +25,6 @@
   font-size: var(--fs-card);
 }
 
-/* ---------- الشريط العلوي ---------- */
-.topbar-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.icon-btn.ghost {
-  border-color: transparent;
-}
-
-.icon-btn.sm {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--r-xs);
-}
-
 /* ---------- حقل الرابط: العنصر الأهم في الشاشة ---------- */
 .url-field {
   display: flex;
@@ -58,30 +41,6 @@
     box-shadow 0.2s var(--ease-out);
 }
 
-.url-field:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-soft);
-  color: var(--accent);
-}
-
-.url-field.has-error {
-  border-color: color-mix(in srgb, var(--danger) 70%, transparent);
-}
-
-.url-field .url-input {
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: var(--fs-body);
-  color: var(--text);
-  box-shadow: none;
-}
-
-.url-field .url-input:focus {
-  box-shadow: none;
-}
-
 .url-action {
   display: inline-flex;
   align-items: center;
@@ -95,16 +54,6 @@
   background: transparent;
   color: var(--text-dim);
   font-weight: var(--fw-medium);
-}
-
-.url-action:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.url-action.paste {
-  background: var(--surface-2);
-  color: var(--text);
 }
 
 .url-note {
@@ -126,14 +75,6 @@
   align-items: center;
   background: transparent;
   font-size: var(--fs-meta);
-}
-
-.alert.inline svg {
-  margin-top: 0;
-}
-
-.alert.inline .btn {
-  color: var(--text);
 }
 
 .error-inline details.tech {
@@ -1340,9 +1281,10 @@ details.extras .schedule-row {
   }
   /* في بطاقة التنزيل وصفوف الإعدادات: كل مجموعة خيارات بعرضها وأعمدة متساوية (أهداف لمس أكبر، ولا شيء يُقصّ:
      «من اليسار…» في اتجاه الواجهة كان مقصوصًا). وكذلك كل مجموعة من خيارين أينما كانت: «بجانب الملف الأصلي…»
-     في الحفظ بالتحويل كان يدفع «في مجلد الحفظ» خارج الشاشة */
+     في الحفظ بالتحويل كان يدفع «في مجلد الحفظ» خارج الشاشة. وفلاتر السجل: فلتر الوقت كان أقصر من فلتر النوع [DSN-16] */
   .setting-row .segmented,
   .download-card .segmented,
+  .history .segmented,
   .segmented:not(:has(> button:nth-of-type(3))) {
     display: grid;
     grid-auto-flow: column;
@@ -1351,11 +1293,13 @@ details.extras .schedule-row {
     overflow: visible;
   }
   .setting-row .segmented.seg-many,
-  .download-card .segmented.seg-many {
+  .download-card .segmented.seg-many,
+  .history .segmented.seg-many {
     grid-auto-flow: row;
   }
   .setting-row .segmented button,
   .download-card .segmented button,
+  .history .segmented button,
   .segmented:not(:has(> button:nth-of-type(3))) button {
     min-width: 0;
     padding-inline: var(--s-2);
@@ -1423,6 +1367,7 @@ details.extras .schedule-row {
 
 .empty-state.compact p.faint {
   flex-basis: 100%;
+  max-width: none;
 }
 
 /* تدريج شريط القص (D-102) */
@@ -1493,10 +1438,6 @@ details.extras .schedule-row {
 }
 
 /* قوائم select الأصلية بألوان التطبيق قدر ما يسمح النظام (D-88) */
-.select {
-  accent-color: var(--accent);
-}
-
 .select option {
   background: var(--surface);
   color: var(--text);
@@ -1949,9 +1890,9 @@ details.extras .schedule-row {
   display: grid;
   flex: none;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -1963,10 +1904,10 @@ details.extras .schedule-row {
   place-items: center;
   min-width: 18px;
   height: 18px;
-  border-radius: 9px;
+  border-radius: var(--r-pill);
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 11px;
+  font-size: var(--fs-cap);
   font-weight: var(--fw-bold, 700);
 }
 /* المشروع الجاري فوق شاشة الريلز: تقدّمه، ثم ما وُجد وزر الاستوديو (0.3.60) */
@@ -2096,9 +2037,9 @@ details.extras .schedule-row {
 .job-chip-n {
   min-width: 18px;
   padding-inline: 5px;
-  border-radius: 9px;
+  border-radius: var(--r-pill);
   background: var(--surface-2);
-  font-size: 11px;
+  font-size: var(--fs-cap);
   text-align: center;
 }
 

@@ -5,6 +5,8 @@
    ===================================================================== */
 :root {
   --on-hero-warn: #ffc857;
+  /* نص التحذير على خلفية مصبوغة بلونه: --warn وحده 4.2–4.5:1 عليها في الفاتح، وهذا 5.4 فأكثر في الثيمين [DSN-15] */
+  --warn-ink: color-mix(in srgb, var(--warn) 80%, var(--text));
   /* R3-V8: المواصفات التقنية والكود الزمني والسجلات. العربي داخلها يرجع لخط الواجهة */
   /* R3-D41: حلقة تركيز واحدة لكل العناصر */
   --focus-ring: 2px solid var(--accent);
@@ -126,6 +128,8 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  /* كل مربّع وزر اختيار أصلي بلون الهوية: مربّعات الاستوديو كانت بأزرق المتصفح [DSN-14] */
+  accent-color: var(--accent);
 }
 
 input,
@@ -276,6 +280,13 @@ button[aria-disabled="true"] {
   /* R3-D41 (WCAG 2.4.11): العنصر المركَّز بلوحة المفاتيح لا يختفي تحت شريط الزر اللاصق */
   scroll-padding-block: var(--s-6) 112px;
 }
+/* العمود في الوسط: مكان شريط التمرير محجوز فلا يقفز العمود 5px جانبًا حين يطول المحتوى [DSN-4].
+   في النافذة الضيقة يملأ العمود العرض، فالحجز يجعل الهامشين غير متساويين */
+@media (min-width: 1000px) {
+  .main {
+    scrollbar-gutter: stable;
+  }
+}
 
 .container {
   max-width: 960px;
@@ -385,10 +396,11 @@ button[aria-disabled="true"] {
 }
 
 /* ============ معاينة الرابط ============ */
+/* الصورة على مستوى العنوان: على الهاتف يطول العمود (عنوان بسطرين وشارات وزر) فكانت تطفو في منتصفه [DSN-12] */
 .preview {
   display: flex;
   gap: var(--s-4);
-  align-items: center;
+  align-items: flex-start;
   margin-top: var(--s-4);
   padding: var(--s-3);
   border-radius: var(--r-sm);
@@ -791,7 +803,6 @@ details.tech pre {
 
 .radio input {
   margin-top: var(--s-1);
-  accent-color: var(--accent);
 }
 
 .tools-grid {
@@ -1393,12 +1404,13 @@ img.file-thumb {
   margin-top: var(--s-1);
 }
 
+/* زوايا عادية لا كبسولة: في عمود الملفات الضيق (النافذة العريضة والهاتف) يلتف التنبيه لسطرين [DSN-10] */
 .issue {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--s-1);
   padding: 2px var(--s-2);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-xs);
   background: var(--bg);
   color: var(--text-dim);
   font-size: var(--fs-cap);
@@ -1407,12 +1419,13 @@ img.file-thumb {
 
 .issue.warn {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
-/* الأيقونة لا تصغر حين يلتف النص لعدة أسطر */
+/* الأيقونة لا تصغر حين يلتف النص لعدة أسطر، وتبقى على السطر الأول */
 .issue > svg {
   flex-shrink: 0;
+  margin-top: 2px;
 }
 
 /* الهاتف: العمود ضيق فيلتف التنبيه. نجعله سطرًا كاملًا بزوايا عادية بدل كبسولة منتفخة */
@@ -1430,14 +1443,9 @@ img.file-thumb {
   }
   .issue {
     display: flex;
-    align-items: flex-start;
     gap: 6px;
     padding: 6px 10px;
-    border-radius: var(--r-xs);
     line-height: 1.45;
-  }
-  .issue > svg {
-    margin-top: 2px;
   }
 }
 
@@ -1652,7 +1660,6 @@ img.file-thumb {
 .topic-toggles input {
   inline-size: 16px;
   block-size: 16px;
-  accent-color: var(--accent);
   cursor: pointer;
 }
 .topic-why {
@@ -2040,7 +2047,6 @@ img.file-thumb {
   height: 18px;
   margin: 0;
   flex-shrink: 0;
-  accent-color: var(--accent);
   cursor: pointer;
 }
 
@@ -3450,6 +3456,13 @@ button.menu-item:hover {
   background: var(--surface);
   border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
+/* الهاتف: حشوة المنطقة السفلية أكبر من التبويبات بـ s-6 لا بـ gutter، فكان يبقى 8px يمرّ منها المحتوى
+   بين شريط الزر والتبويبات [DSN-11] */
+@media (max-width: 560px) {
+  .app:not(.compact) .download-card .action-row {
+    bottom: calc(var(--s-6) * -1);
+  }
+}
 
 .options-wrap.locked {
   cursor: not-allowed;
@@ -3601,7 +3614,7 @@ button.menu-item:hover {
 }
 .preset-tag.heavy {
   background: color-mix(in srgb, var(--warn) 14%, transparent);
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 /* المقترح على البطاقة نفسها (D-85) */
@@ -3937,6 +3950,11 @@ bdi {
 :root[dir="ltr"] [dir="auto"] {
   text-align: left;
 }
+/* ما يتوسّط عمدًا يبقى في الوسط: سطر الترجمة في الاستوديو وشاشة الخطأ [DSN-1] */
+:root :is(.st-caption, .boot-error)[dir],
+:root .boot-error [dir] {
+  text-align: center;
+}
 
 /* =====================================================================
    تجربة الاستعمال (القسم 9 من مقترح التصميم)
@@ -3950,7 +3968,7 @@ bdi {
 
 .alert.warn {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .danger-text {
@@ -4626,10 +4644,12 @@ kbd {
   border-radius: var(--r-xs);
   padding: 0 2px;
 }
-/* «المزيد» تحت كل إعداد تقريبًا: ارتفاعها 20px لا يكفي إصبعًا. الحشو على عنصر سطري يكبّر مكان اللمس ولا يحرّك النص */
+/* «المزيد» تحت كل إعداد تقريبًا: ارتفاعها 20px لا يكفي إصبعًا. الزر يُرسم inline-block فحشوه كان يباعد السطرين
+   46px، والهامش السالب يعيد السطر لارتفاعه ويبقي مكان اللمس [DSN-7] */
 @media (pointer: coarse) {
   .hint-more {
     padding-block: 12px;
+    margin-block: -12px;
   }
 }
 .hint-more:hover {
@@ -5045,9 +5065,10 @@ details.extras > .extras-memory {
 }
 
 /* R3-V46: بطاقات معاينة المظهر. ألوانها ثابتة (تعرض الثيم الآخر أيضًا)، من توكنز الوضعين */
+/* ثلاثة أعمدة تصغر معًا: على 360px كانت الثالثة تنزل وحدها لسطر [DSN-5] */
 .theme-cards {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 94px));
   gap: var(--s-2);
 }
 .theme-card {
@@ -5088,8 +5109,8 @@ details.extras > .extras-memory {
   display: grid;
   grid-template-rows: 8px 1fr;
   gap: 5px;
-  width: 84px;
-  height: 54px;
+  width: 100%;
+  aspect-ratio: 14 / 9;
   padding: 5px;
   border-radius: 6px;
   background: var(--m-bg);
@@ -5949,8 +5970,9 @@ body.studio-open {
   .st-stage {
     grid-template-rows: max-content max-content;
   }
+  /* بعرض النافذة كان 427px في أصغر نافذة (760×560) فيبتلع الشاشة الأولى والتايم لاين تحتها [DSN-13] */
   .st-video {
-    aspect-ratio: 16 / 9;
+    block-size: min(45vh, (100vw - 2 * var(--s-2)) * 9 / 16);
   }
   .st-side {
     overflow: visible;
