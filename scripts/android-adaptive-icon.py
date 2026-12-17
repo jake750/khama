@@ -1,6 +1,6 @@
 # يفصل «خ» والسهم عن خلفية الشعار ليصنع طبقة الواجهة لأيقونة أندرويد المتكيّفة.
 # شغّله بعد «tauri icon» لأن ذاك يكتب فوق ic_launcher_foreground.png:
-#   python scripts/android-adaptive-icon.py public/logo.png src-tauri/gen/android/app/src/main/res preview.png
+#   python scripts/android-adaptive-icon.py src-tauri/icons/logo-1024.png src-tauri/gen/android/app/src/main/res preview.png
 # يحتاج: pip install pillow numpy
 """Split the full-bleed logo into an Android adaptive-icon foreground (glyph only) + gradient colors."""
 import sys
