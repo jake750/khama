@@ -29,7 +29,14 @@ CSS budget for these 16: +374 bytes minified from the fixes, then −637 from de
 
 ## For the parent
 
-- Decisions for the user: none yet.
+- Finished: 16 items (DSN-1 to DSN-16). Round 1 stopped at 16 because the user asked to stop and release.
+- Decisions for the user: none.
+- Next (found and measured, not applied):
+  - `.recipe-x` (the remove button on the Convert recipe chips) stays 28×28 on touch: the 44 px rule in `@media (pointer: coarse)` (styles.css ~3530) comes before the base `.recipe-x` rule (~4307) with the same specificity, so it loses. Measured 28×28 at 360 px.
+  - The dropdown options (`.select-list button`, Select.tsx) are 38 px tall on the phone: `min-height: 38px` (styles.css ~4413) comes after the 44 px touch rule for `.more-menu-list button` and wins. Measured 38 px on Settings › save folder at 360 px.
+  - `.job-chip` has `border-radius: 15px` (redesign.css ~2022); on touch it grows to 44 px and stops being a pill. Use `var(--r-pill)`.
+  - Small headings at weight 700 against R3-V39 (600): `.jobs-header h3`, `.guide-group h3`, and `.cat-head h3` in the Convert panel, which also keeps the browser's default 17.55 px. Use `--fw-semi`, and `var(--fs-card)` for `.cat-head h3`. `.card h2`, `.card-head h2`, `.card-head p` and `.jobs-header h3` in redesign.css lines 5–22 are exact copies of styles.css and can go.
 - Changelog lines (Arabic): «سطر الترجمة في استوديو الريلز في الوسط كما في الريل المصدَّر»، «الصفحة لا تقفز جانبًا حين يظهر شريط التمرير»، «بطاقات المظهر الثلاث في سطر واحد على الهاتف»، «تنبيهات الملف في المحوّل بزوايا عادية حين تلتف».
+- Changelog lines (English): “The Reels studio caption line is centred, as in the exported Reel”; “The page no longer shifts sideways when the scrollbar appears”; “The three theme cards fit on one line on the phone”; “File warnings in Convert keep normal corners when they wrap”.
 - Test-log rows: interface only, checked in the dev mock (above); nothing for the media test log.
 - `args.rs` / `run.rs`: not changed.
