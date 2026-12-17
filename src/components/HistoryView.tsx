@@ -82,20 +82,29 @@ export const HistoryView = memoView(function HistoryView(props: {
   // خطأ القراءة يُعرض خطأً مع «حاول مرة أخرى»، لا سجلًّا فارغًا
   const [loadError, setLoadError] = useState<AppError | null>(null);
   const [reload, setReload] = useState(0);
+  const loaded = useRef(false);
+  const seenReload = useRef(0);
   useEffect(() => {
     // ردّ قديم (تنزيلان انتهيا معًا) لا يكتب فوق أحدث، ولا يعيد عنصرًا حُذف للتو.
-    // تأخير قصير يجمع اكتمالات متتالية (قائمة تشغيل) في قراءة واحدة
+    // تأخير قصير يجمع اكتمالات متتالية (قائمة تشغيل) في قراءة واحدة. أول قراءة عند فتح التبويب و«حاول مرة أخرى»
+    // بلا تأخير: لا شيء لتجميعه، وكان التبويب يبقى فارغًا 300 ms قبل أن يطلب السجلّ (SPD)
     let alive = true;
-    const timer = window.setTimeout(() => {
-      api
-        .getHistory()
-        .then((l) => {
-          if (!alive) return;
-          setList(l);
-          setLoadError(null);
-        })
-        .catch((e) => alive && setLoadError(asAppError(e)));
-    }, 300);
+    const now = !loaded.current || reload !== seenReload.current;
+    seenReload.current = reload;
+    const timer = window.setTimeout(
+      () => {
+        api
+          .getHistory()
+          .then((l) => {
+            if (!alive) return;
+            loaded.current = true;
+            setList(l);
+            setLoadError(null);
+          })
+          .catch((e) => alive && setLoadError(asAppError(e)));
+      },
+      now ? 0 : 300,
+    );
     return () => {
       alive = false;
       window.clearTimeout(timer);

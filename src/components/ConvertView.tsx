@@ -194,15 +194,21 @@ function BeforeAfter(props: { path: string; presetId: string; options: ConvertOp
   const { t } = useI18n();
   const key = JSON.stringify([props.path, props.presetId, stillOnly(props.options), Math.round(props.at * 10) / 10]);
   const [got, setGot] = useState<{ key: string; frames: PreviewFrames | null } | null>(null);
+  // أول إطارين لملف يُطلبان فورًا، والتعديلات بعدها تنتظر توقفًا قصيرًا (كان الأول ينتظر 600 ms بلا سبب، SPD)
+  const asked = useRef<string | null>(null);
   useEffect(() => {
     const [path, id, o, at] = JSON.parse(key) as [string, string, ConvertOptions, number];
     let live = true;
-    const timer = setTimeout(() => {
-      api
-        .previewFrame(path, id, o, at)
-        .then((frames) => live && frames && setGot({ key, frames }))
-        .catch(() => live && setGot({ key, frames: { source: null, output: null } }));
-    }, 600);
+    const timer = setTimeout(
+      () => {
+        asked.current = path;
+        api
+          .previewFrame(path, id, o, at)
+          .then((frames) => live && frames && setGot({ key, frames }))
+          .catch(() => live && setGot({ key, frames: { source: null, output: null } }));
+      },
+      asked.current === path ? 600 : 0,
+    );
     return () => {
       live = false;
       clearTimeout(timer);
@@ -683,16 +689,25 @@ export const ConvertView = memoView(function ConvertView(props: {
     !isMobile && convNeeded && ready.length === 1 && convPreset.kind === "video"
       ? JSON.stringify([ready[0].path, convPreset.id, effective(convPreset, ready[0])])
       : null;
+  // أول قياس لملف يبدأ فورًا، وتغيير الخيارات بعده ينتظر توقفًا قصيرًا (كان الأول ينتظر 800 ms، SPD)
+  const sampled = useRef<string | null>(null);
   useEffect(() => {
-    if (!sampleKey) return;
+    if (!sampleKey) {
+      sampled.current = null;
+      return;
+    }
     const [path, id, o] = JSON.parse(sampleKey) as [string, string, ConvertOptions];
     let live = true;
-    const timer = setTimeout(() => {
-      api
-        .sampleEstimate(path, id, o)
-        .then((m) => live && m && setMeasured({ key: sampleKey, ...m }))
-        .catch(() => {});
-    }, 800);
+    const timer = setTimeout(
+      () => {
+        sampled.current = path;
+        api
+          .sampleEstimate(path, id, o)
+          .then((m) => live && m && setMeasured({ key: sampleKey, ...m }))
+          .catch(() => {});
+      },
+      sampled.current === path ? 800 : 0,
+    );
     return () => {
       live = false;
       clearTimeout(timer);
