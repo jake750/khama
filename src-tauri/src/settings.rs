@@ -428,6 +428,8 @@ pub fn save_settings(
     queue.set_limit(settings.parallel_downloads.into());
     write_to(&settings_path(&app)?, settings.clone())?;
     *state.0.lock_ok() = settings;
+    #[cfg(desktop)]
+    crate::convert::wake_watcher();
     Ok(())
 }
 

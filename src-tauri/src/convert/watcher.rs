@@ -82,6 +82,16 @@ pub(super) fn arrived_while_closed(modified_ms: u64, last_scan_ms: Option<u64>) 
     last_scan_ms.is_some_and(|last| modified_ms > last)
 }
 
+/// يوقظ المراقِب النائم حين تُحفظ الإعدادات: بلا مجلد مفعّل لا يستيقظ كل 4 ثوانٍ ولا يكتب على القرص كل دقيقة
+#[cfg(desktop)]
+static WATCH_WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// تستدعيها `save_settings`: ربما أُضيف مجلد أو فُعّل
+#[cfg(desktop)]
+pub fn wake_watcher() {
+    WATCH_WAKE.notify_one();
+}
+
 /// يفحص المجلدات المراقَبة كل 4 ثوانٍ. الملف الجديد يُحوَّل بعد أن يثبت حجمه
 /// (أي انتهى نسخه إلى المجلد). المجلد غير تكراري عمدًا: المجلد الفرعي Converted فيه الناتج.
 /// الاستطلاع لا أحداث النظام (notify) لأن المجلد كثيرًا ما يكون على قرص شبكي أو بطاقة كاميرا
@@ -108,6 +118,17 @@ pub fn spawn_watcher(app: AppHandle) {
             let folders = app.state::<SettingsState>().0.lock_ok().watch_folders.clone();
             let active: Vec<_> = folders.into_iter().filter(|w| w.enabled && preset(&w.preset).is_some()).collect();
             known_dirs.retain(|d| active.iter().any(|w| Path::new(&w.dir) == d));
+            if active.is_empty() {
+                // لا مجلد مفعّل: نحذف أوقات الفحص مرة (كما كان الحفظ الدوري يفعل) ثم ننام حتى تتغيّر الإعدادات
+                if !last_scans.is_empty()
+                    && let Some(p) = &scans_file
+                {
+                    last_scans.clear();
+                    let _ = crate::persist::write_atomic(p, b"{}");
+                }
+                WATCH_WAKE.notified().await;
+                continue;
+            }
             for w in &active {
                 let dir = PathBuf::from(&w.dir);
                 let listing = tauri::async_runtime::spawn_blocking({
