@@ -24,7 +24,7 @@ import { AnimatedList, reducedMotion, SlideSwitch } from "../motion";
 import { Segmented, Toggle } from "./Segmented";
 import { LineWords } from "./LineWords";
 import { REELS_PACK } from "../studio";
-import { TrimRange } from "./TrimRange";
+import { FileTrim } from "./FileTrim";
 import { ToolSearch, type ToolEntry } from "./ToolSearch";
 import { isMobile, mobileSaveDir } from "../platform";
 import { logError } from "../log";
@@ -504,7 +504,9 @@ export const ConvertView = memoView(function ConvertView(props: {
   const suggestion = single ? suggestPreset(single.issues) : null;
   const reason = single ? suggestReason(single.issues) : null;
   const trimInfo = editFile ? editFile.info! : single;
-  const canTrim = !!trimInfo?.duration;
+  // الملف الذي يُقص: معاينته فوق شريط القص
+  const trimPath = editFile ? editFile.path : singlePath;
+  const canTrim = !!trimInfo?.duration && !!trimPath;
   const move = (i: number, by: -1 | 1) =>
     props.setFiles((prev) => {
       const next = [...prev];
@@ -1383,7 +1385,10 @@ export const ConvertView = memoView(function ConvertView(props: {
                         <Toggle checked={trimOn} onChange={setTrimOn} title={t.optTrim} hint={t.trimToolsHint} />
                         <div className="collapse" data-open={trimOn} inert={!trimOn || undefined}>
                           <div>
-                            <TrimRange
+                            <FileTrim
+                              key={trimPath!}
+                              path={trimPath!}
+                              open={trimOn}
                               duration={trimInfo!.duration!}
                               fps={trimInfo!.video?.fps}
                               value={{ start: opts.start ?? 0, end: opts.end ?? trimInfo!.duration! }}

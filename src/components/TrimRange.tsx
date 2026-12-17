@@ -90,7 +90,16 @@ function TimeField(props: { label: string; value: number; fps?: number | null; o
           if (bad) setBad(false);
         }}
         onBlur={commit}
-        onKeyDown={(e) => e.key === "Enter" && commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          // Esc يرجع النص إلى الحد الحالي كما في حقول برامج المونتاج: كان يبقى، فيُطبَّق رقم خاطئ عند ترك الحقل
+          else if (e.key === "Escape" && text !== formatTimecode(props.value, props.fps)) {
+            e.preventDefault();
+            e.stopPropagation();
+            setText(formatTimecode(props.value, props.fps));
+            setBad(false);
+          }
+        }}
       />
       {bad && (
         <span id={hintId} className="field-error" role="alert">
@@ -124,7 +133,7 @@ export function TrimRange(props: {
   const set = (start: number, end: number) => {
     start = Math.max(0, Math.min(start, d));
     end = Math.max(0, Math.min(end, d));
-    if (end - start < minGap - EPS) return;
+    if (end - start < minGap - EPS || (start === r.start && end === r.end)) return;
     // نعرض في المعاينة الطرف الذي تحرّك
     if (props.preview) props.preview.seek(start !== r.start ? start : end);
     props.onChange({ start, end });
@@ -161,7 +170,8 @@ export function TrimRange(props: {
           aria-label={t.trimStart}
           // قارئ الشاشة يقرأ «1:15.5» لا «75.5» (R2-20)
           aria-valuetext={formatTimecode(r.start, props.fps)}
-          onChange={(e) => set(Number(e.target.value), r.end)}
+          // سحب سريع فوق المقبض الآخر: يقف عنده بأقل مدة. كان يُرفض فيبقى المقبض حيث كان آخر حدث مقبول، بعيدًا عن الآخر
+          onChange={(e) => set(Math.min(Number(e.target.value), r.end - minGap), r.end)}
         />
         <input
           type="range"
@@ -171,7 +181,7 @@ export function TrimRange(props: {
           value={r.end}
           aria-label={t.trimEnd}
           aria-valuetext={formatTimecode(r.end, props.fps)}
-          onChange={(e) => set(r.start, Number(e.target.value))}
+          onChange={(e) => set(r.start, Math.max(Number(e.target.value), r.start + minGap))}
         />
       </div>
       {/* تدريج زمني تحت الشريط (D-102) */}

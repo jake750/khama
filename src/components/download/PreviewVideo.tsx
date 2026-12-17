@@ -1,10 +1,21 @@
 import { useEffect, useState, type RefObject } from "react";
-import { formatDuration } from "../../format";
+import { formatDuration, formatTimecode } from "../../format";
 import { useI18n } from "../../i18n";
 import { Icon } from "../Icon";
 
 /** معاينة القص بأزرار بأسلوب التطبيق بدل تحكّم المتصفح الأصلي (D-101). التنقّل يتم بمقابض القص نفسها */
-export function PreviewVideo({ video, src, poster }: { video: RefObject<HTMLVideoElement | null>; src: string; poster?: string | null }) {
+export function PreviewVideo({
+  video,
+  src,
+  poster,
+  fps,
+}: {
+  video: RefObject<HTMLVideoElement | null>;
+  src: string;
+  poster?: string | null;
+  /** معدل إطارات الملف إن عُرف: الوقت بالإطار كحقلي القص */
+  fps?: number | null;
+}) {
   const { t } = useI18n();
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -60,7 +71,8 @@ export function PreviewVideo({ video, src, poster }: { video: RefObject<HTMLVide
           <Icon name={playing ? "pause" : "play"} size={16} />
         </button>
         <span className="ltr-num faint">
-          {formatDuration(now)}
+          {/* بأعشار الثانية: الأسهم تخطو 0.1 ث وI/O تضع الحد هنا، والثواني الصحيحة لا تتغيّر بالخطوة */}
+          {formatTimecode(now, fps)}
           {total > 0 && ` / ${formatDuration(total)}`}
         </span>
         <span className="spacer" />
