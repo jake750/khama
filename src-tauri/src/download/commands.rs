@@ -411,15 +411,30 @@ pub struct ProbeInfo {
     pub(super) audio_size: Option<u64>,
 }
 
+/// نسخة فيها صورة: vcodec غير "none"، أو بلا vcodec ولها ارتفاع. قائمة HLS بلا CODECS (مواقع الأخبار والبث،
+/// وخادم محلي في التجربة) تعطي 360p و720p بلا vcodec، فكانت تُقرأ «بلا دقات ولا أحجام» (RDG-20)
+pub(super) fn has_video(f: &Value) -> bool {
+    match f["vcodec"].as_str() {
+        Some(v) => v != "none",
+        None => f["height"].as_u64().is_some_and(|h| h > 0),
+    }
+}
+
 /// أحجام النسخ من قائمة formats: أكبر فيديو لكل ارتفاع، وأكبر صوت منفصل.
-/// yt-dlp يعطي filesize أو filesize_approx (من معدل البت والمدة)، وقد لا يعطي أيًا منهما
+/// yt-dlp يعطي filesize أو filesize_approx، وقد لا يعطي أيًا منهما: حينها معدل البت (tbr) × المدة
 pub(super) fn format_sizes(j: &Value) -> (Vec<[u64; 2]>, Option<u64>) {
-    let size = |f: &Value| f["filesize"].as_u64().or_else(|| f["filesize_approx"].as_u64());
+    let duration = j["duration"].as_f64().filter(|d| *d > 0.0);
+    let size = |f: &Value| {
+        f["filesize"].as_u64().or_else(|| f["filesize_approx"].as_u64()).or_else(|| {
+            let kbps = f["tbr"].as_f64().filter(|t| *t > 0.0)?;
+            Some((kbps * 125.0 * duration?) as u64)
+        })
+    };
     let mut video: Vec<[u64; 2]> = Vec::new();
     let mut audio: Option<u64> = None;
     for f in j["formats"].as_array().map(Vec::as_slice).unwrap_or_default() {
         let Some(bytes) = size(f) else { continue };
-        let has_v = f["vcodec"].as_str().is_some_and(|v| v != "none");
+        let has_v = has_video(f);
         let has_a = f["acodec"].as_str().is_some_and(|a| a != "none");
         if has_v {
             let Some(h) = f["height"].as_u64() else { continue };
@@ -549,11 +564,20 @@ pub(super) fn preview_url(j: &Value) -> Option<String> {
 }
 
 /// رابط ملف مباشر (مثل وسم <video> في صفحة عادية): yt-dlp يقرأ رؤوس HTTP فقط ولا يعرف المدة
+/// وصفحة عادية فيها وسم <video> واحد (HTML5MediaEmbed): ملفها في صيغتها الوحيدة، وyt-dlp لا يعرف مدتها
+/// أيضًا، فكانت لوحة القص لا تظهر لها (RDG-14)
 pub(super) fn direct_file_url(j: &Value) -> Option<&str> {
-    if j["direct"].as_bool() != Some(true) {
-        return None;
-    }
-    j["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+    let url = if j["direct"].as_bool() == Some(true) {
+        j["url"].as_str()
+    } else if j["extractor_key"].as_str() == Some("HTML5MediaEmbed") {
+        match j["formats"].as_array().map(Vec::as_slice) {
+            Some([f]) => f["url"].as_str(),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    url.filter(|u| u.starts_with("https://") || u.starts_with("http://"))
 }
 
 /// مدة الملف المباشر من ffprobe: خادم يدعم Range يكفيه جزء صغير من الملف.
@@ -639,6 +663,9 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
         }
     }
     if !ok {
+        if let Some(embed) = playlist::redirected_to(&err).and_then(playlist::spotify_embed_url) {
+            return probe_spotify(&tools, embed).await;
+        }
         return Err(friendly_ytdlp_error(&err));
     }
     let j: Value = serde_json::from_str(&out).map_err(|e| AppError::with_detail("probeParse", e.to_string()))?;
@@ -675,7 +702,7 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
         .as_array()
         .map(|fs| {
             fs.iter()
-                .filter(|f| f["vcodec"].as_str().is_some_and(|v| v != "none"))
+                .filter(|f| has_video(f))
                 .filter_map(|f| f["height"].as_u64().map(|h| h as u32))
                 .collect()
         })

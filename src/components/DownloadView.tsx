@@ -51,6 +51,9 @@ type ProbeState =
  * ما يجب أن يبقى عند الانتقال لتبويب آخر والعودة (الشاشة تُبنى من جديد).
  * يملكه App (useRef) ويمرّره صراحة، بدل متغيرات عامة في الوحدة (T-12).
  */
+/** عناصر القائمة المحدَّدة أولًا: كلها إلا البث الجاري الذي لا ينتهي تنزيله (RDG-10) */
+const firstPick = (info: ProbeInfo) => new Set(info.entries?.flatMap((e, i) => (e.live ? [] : [i])) ?? []);
+
 /** الرابط الواحد في الحقل مكتملًا: «www.youtube.com/…» المكتوب بيده يُفحص كالملصوق (R2-39) */
 function singleUrl(text: string): string {
   const found = extractUrls(text);
@@ -173,7 +176,7 @@ export const DownloadView = memoView(function DownloadView(props: {
       const info = known;
       session.lastProbe = { url: clean, info };
       wholeUrl.current = false;
-      setSelected(new Set(info.entries?.map((_, i) => i) ?? []));
+      setSelected(firstPick(info));
       setPicked(new Set());
       setEntryClips(new Map());
       setProbe({ status: "ok", url: clean, info });
@@ -188,7 +191,7 @@ export const DownloadView = memoView(function DownloadView(props: {
         const info = await probeShared(clean, { replace: true, fresh });
         session.lastProbe = { url: clean, info };
         if (token === probeToken.current) {
-          setSelected(new Set(info.entries?.map((_, i) => i) ?? []));
+          setSelected(firstPick(info));
           setPicked(new Set());
           setEntryClips(new Map());
           setProbe({ status: "ok", url: clean, info });

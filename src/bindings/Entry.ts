@@ -3,4 +3,8 @@
 /**
  * عنصر في القائمة: url هو ما يُعطى لـ yt-dlp عند التنزيل
  */
-export type Entry = { url: string, title: string, uploader: string | null, duration: number | null, thumbnail: string | null, };
+export type Entry = { url: string, title: string, uploader: string | null, duration: number | null, thumbnail: string | null, 
+/**
+ * بث جارٍ الآن (قناة الأخبار أو محطة 24 ساعة): لا ينتهي تنزيله، فلا يُحدَّد تلقائيًا (RDG-10)
+ */
+live: boolean, };

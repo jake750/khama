@@ -1025,6 +1025,13 @@ fn direct_file_link() {
     assert_eq!(direct_file_url(&not_direct), None);
     let bad = serde_json::json!({ "direct": true, "url": "file:///c/a.mp4" });
     assert_eq!(direct_file_url(&bad), None);
+    // RDG-14: مخرجات yt-dlp 2026.10.26 لصفحة فيها <video src="rec.webm"> (مختصرة)
+    let page = serde_json::json!({ "_type": "video", "title": "page (1)", "ext": "webm", "extractor_key": "HTML5MediaEmbed",
+        "formats": [{ "url": "http://127.0.0.1:8736/rec.webm", "ext": "webm", "protocol": "http" }] });
+    assert_eq!(direct_file_url(&page), Some("http://127.0.0.1:8736/rec.webm"));
+    let two =
+        serde_json::json!({ "extractor_key": "HTML5MediaEmbed", "formats": [{ "url": "https://a/1.mp4" }, { "url": "https://a/2.mp4" }] });
+    assert_eq!(direct_file_url(&two), None);
 }
 
 /// مدة ملف مباشر حقيقي عبر الشبكة بالكود نفسه الذي تستعمله لوحة القص.
@@ -1046,4 +1053,36 @@ fn direct_duration_real() {
     let d = tauri::async_runtime::block_on(direct_duration(&tools, &url, Some("Mozilla/5.0")));
     println!("duration {d:?}");
     assert!(d.is_some_and(|d| d > 0.0));
+}
+
+/// RDG-18: ffprobe الحقيقي (FFmpeg المضمَّن) لملف MP4 فيه H.264 وAAC ثم صورة غلاف MJPEG: جاهز للمونتاج كما هو
+#[test]
+fn cover_art_is_not_the_video() {
+    let j = serde_json::json!({ "streams": [
+        { "codec_name": "h264", "codec_type": "video", "width": 320, "height": 240, "pix_fmt": "yuv420p",
+          "r_frame_rate": "25/1", "avg_frame_rate": "25/1", "disposition": { "attached_pic": 0 } },
+        { "codec_name": "aac", "codec_type": "audio", "r_frame_rate": "0/0", "avg_frame_rate": "0/0", "disposition": { "attached_pic": 0 } },
+        { "codec_name": "mjpeg", "codec_type": "video", "width": 300, "height": 300, "pix_fmt": "yuvj420p",
+          "r_frame_rate": "90000/1", "avg_frame_rate": "0/0", "disposition": { "attached_pic": 1 } },
+        { "codec_name": "opus", "codec_type": "audio" }
+    ], "format": { "duration": "3.000000" } });
+    let c = check_from_probe(&j);
+    assert!(c.video_ok && c.audio_ok);
+    assert_eq!(c.video.map(|v| (v.codec, v.width)), Some(("h264".to_string(), 320)));
+}
+
+/// RDG-20: مخرجات yt-dlp 2026.10.26 الحقيقية لقائمة HLS بلا CODECS على خادم محلي (مختصرة)
+#[test]
+fn hls_without_codecs_has_heights_and_sizes() {
+    let j = serde_json::json!({ "duration": 6, "extractor_key": "Generic", "formats": [
+        { "format_id": "800", "vcodec": null, "acodec": null, "height": 360, "tbr": 800.0, "protocol": "m3u8_native" },
+        { "format_id": "2500", "vcodec": null, "acodec": null, "height": 720, "tbr": 2500.0, "protocol": "m3u8_native" },
+        { "format_id": "a", "vcodec": "none", "acodec": "mp4a.40.2", "tbr": 128.0 }
+    ]});
+    let (video, audio) = format_sizes(&j);
+    assert_eq!(video, vec![[720, 1_875_000], [360, 600_000]]);
+    assert_eq!(audio, Some(96_000));
+    assert!(has_video(&j["formats"][0]) && !has_video(&j["formats"][2]));
+    // صوت فقط بلا vcodec ولا ارتفاع (ملف mp3 مباشر) ليس فيديو
+    assert!(!has_video(&serde_json::json!({ "ext": "mp3" })));
 }

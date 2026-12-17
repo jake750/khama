@@ -97,6 +97,8 @@ const RULES: &[(&[&str], &str)] = &[
             "no longer available",
             "does not exist",
             "http error 404",
+            // بث انتهى بلا تسجيل محفوظ (رسالة yt-dlp 2026.10.26 الحقيقية، RDG-4)
+            "recording is not available",
         ],
         "unavailable",
     ),
@@ -265,6 +267,10 @@ mod tests {
         );
         assert_eq!(
             friendly_ytdlp_error("ERROR: [dailymotion] x0000000: Not found.").code,
+            "unavailable"
+        );
+        assert_eq!(
+            friendly_ytdlp_error("ERROR: [youtube] jfKfPfyJRdk: This live stream recording is not available.").code,
             "unavailable"
         );
         assert_ne!(

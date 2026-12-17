@@ -67,7 +67,7 @@ pub(super) async fn check_media(tools: &Tools, file: &Path) -> Result<MediaCheck
             "-v",
             "error",
             "-show_entries",
-            "stream=codec_type,codec_name,pix_fmt,r_frame_rate,avg_frame_rate,width,height,color_transfer:format=duration",
+            "stream=codec_type,codec_name,pix_fmt,r_frame_rate,avg_frame_rate,width,height,color_transfer:stream_disposition=attached_pic:format=duration",
             "-of",
             "json",
             &f,
@@ -77,15 +77,21 @@ pub(super) async fn check_media(tools: &Tools, file: &Path) -> Result<MediaCheck
     if !ok {
         return Err(AppError::with_detail("probeFileFailed", tail(&err, 8)));
     }
-    let j: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
+    Ok(check_from_probe(&serde_json::from_str(&out).unwrap_or(Value::Null)))
+}
+
+/// RDG-18: الحكم من أول مسار صورة وأول مسار صوت. صورة الغلاف (attached_pic، MJPEG) بعد فيديو H.264
+/// كانت تُقرأ هي الفيديو، فيُعاد ترميز ملف جاهز كله؛ ومسار صوت ثانٍ بغير AAC كان يقرّر بدل الأول
+pub(super) fn check_from_probe(j: &Value) -> MediaCheck {
     let streams = j["streams"].as_array().cloned().unwrap_or_default();
     let mut video_ok = true;
     let mut audio_ok = true;
     let mut video = None;
+    let mut audio_seen = false;
     for s in &streams {
         let codec = s["codec_name"].as_str().unwrap_or("");
         match s["codec_type"].as_str() {
-            Some("video") => {
+            Some("video") if video.is_none() && s["disposition"]["attached_pic"].as_i64() != Some(1) => {
                 let pix = s["pix_fmt"].as_str().unwrap_or("");
                 let r = s["r_frame_rate"].as_str().and_then(fraction);
                 let avg = s["avg_frame_rate"].as_str().and_then(fraction);
@@ -111,16 +117,19 @@ pub(super) async fn check_media(tools: &Tools, file: &Path) -> Result<MediaCheck
                     start: 0.0,
                 });
             }
-            Some("audio") => audio_ok = codec == "aac" || codec == "mp3",
+            Some("audio") if !audio_seen => {
+                audio_seen = true;
+                audio_ok = codec == "aac" || codec == "mp3";
+            }
             _ => {}
         }
     }
-    Ok(MediaCheck {
+    MediaCheck {
         duration: j["format"]["duration"].as_str().and_then(num),
         video_ok,
         audio_ok,
         video,
-    })
+    }
 }
 
 pub(super) async fn convert_for_editing(

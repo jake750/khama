@@ -143,7 +143,7 @@ export function PlaylistPanel(props: {
       <ul className="pl-list">
         {matches.slice(0, shown).map(({ e, i }) => {
           const on = selected.has(i);
-          const sub = [e.uploader, formatDuration(e.duration)].filter(Boolean).join(" · ");
+          const sub = [e.uploader, e.live ? t.entryLive : formatDuration(e.duration)].filter(Boolean).join(" · ");
           const c = props.clips.get(i);
           const trimmed = !!c && isTrimmed(c.duration, c.clips);
           const editing = open === i && on;

@@ -23,6 +23,9 @@ pub struct Entry {
     pub uploader: Option<String>,
     pub duration: Option<f64>,
     pub thumbnail: Option<String>,
+    /// بث جارٍ الآن (قناة الأخبار أو محطة 24 ساعة): لا ينتهي تنزيله، فلا يُحدَّد تلقائيًا (RDG-10)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
 }
 
 /// بحث في أغاني YouTube Music. التنزيل يأخذ أول نتيجة (--playlist-items 1)
@@ -62,12 +65,27 @@ fn str_field(e: &Value, keys: &[&str]) -> Option<String> {
         .map(|s| s.trim().to_string())
 }
 
+/// عناصر القائمة وعناصر القوائم التي في داخلها بالترتيب: رابط قناة (youtube.com/@x) يعطي تبويباتها
+/// (الفيديوهات، المباشر، Shorts) قوائمَ فيها عناصرها، فكانت تُسقط كلها ويظهر «القائمة فارغة» (RDG-1)
+fn flat_entries(j: &Value, depth: u8) -> Vec<&Value> {
+    let Some(list) = j["entries"].as_array() else { return vec![] };
+    list.iter()
+        .flat_map(|e| {
+            if depth < 3 && e["_type"].as_str() == Some("playlist") && e["entries"].is_array() {
+                flat_entries(e, depth + 1)
+            } else {
+                vec![e]
+            }
+        })
+        .collect()
+}
+
 /// عناصر قائمة من مخرجات `yt-dlp -J --flat-playlist`
 pub fn entries_from_ytdlp(j: &Value) -> Vec<Entry> {
-    let Some(list) = j["entries"].as_array() else { return vec![] };
     // صفحة عادية قد تضع الملف نفسه في وسمَي <video> (للحاسوب وللهاتف): يُعرض ويُنزَّل مرة واحدة
     let mut seen = std::collections::HashSet::new();
-    list.iter()
+    flat_entries(j, 0)
+        .into_iter()
         .filter(|e| !e.is_null())
         // قائمة داخل قائمة (مثل تبويبات قناة) لا تُنزَّل كملف واحد
         .filter(|e| {
@@ -75,6 +93,8 @@ pub fn entries_from_ytdlp(j: &Value) -> Vec<Entry> {
                 && !e["ie_key"]
                     .as_str()
                     .is_some_and(|k| k.ends_with("Tab") || k.contains("Playlist") || k.ends_with("Folder"))
+                // بث مجدول لم يبدأ: لا شيء يُنزَّل، وكان يُحدَّد ثم يفشل ببطاقة خطأ (RDG-10)
+                && e["live_status"].as_str() != Some("is_upcoming")
         })
         .filter_map(|e| {
             let url =
@@ -93,6 +113,7 @@ pub fn entries_from_ytdlp(j: &Value) -> Vec<Entry> {
             Some(Entry {
                 uploader: str_field(e, &["uploader", "channel", "artist"]),
                 duration: e["duration"].as_f64().filter(|d| *d > 0.0),
+                live: e["live_status"].as_str() == Some("is_live") || e["is_live"].as_bool() == Some(true),
                 thumbnail,
                 title,
                 url,
@@ -104,7 +125,8 @@ pub fn entries_from_ytdlp(j: &Value) -> Vec<Entry> {
 // ======================= سبوتيفاي =======================
 
 /// رابط سبوتيفاي → رابط المشغّل المضمَّن الذي فيه قائمة الأغاني
-/// (playlist / album / track، مع أو بدون /intl-xx/ و ?si=...)
+/// (playlist / album / track / artist، مع أو بدون /intl-xx/ و ?si=...). صفحة الفنان المضمَّنة فيها أشهر
+/// عشر أغانٍ له؛ كان رابطه يذهب لـ yt-dlp فيرفضه بـ «DRM» (RDG-19)
 pub fn spotify_embed_url(url: &str) -> Option<String> {
     let rest = url.trim().strip_prefix("https://").or_else(|| url.trim().strip_prefix("http://"))?;
     let (host, path) = rest.split_once('/')?;
@@ -117,11 +139,23 @@ pub fn spotify_embed_url(url: &str) -> Option<String> {
         .filter(|s| !s.is_empty() && *s != "embed" && !s.starts_with("intl-"))
         .collect();
     match segs.as_slice() {
-        [kind @ ("playlist" | "album" | "track"), id, ..] if id.chars().all(|c| c.is_ascii_alphanumeric()) => {
+        [kind @ ("playlist" | "album" | "track" | "artist"), id, ..] if id.chars().all(|c| c.is_ascii_alphanumeric()) => {
             Some(format!("https://open.spotify.com/embed/{kind}/{id}"))
         }
         _ => None,
     }
+}
+
+/// آخر رابط انتقل إليه yt-dlp («[redirect] Following redirect to …»). رابط مختصر (spotify.link من زر
+/// المشاركة في تطبيق Spotify) ينتهي في open.spotify.com، فيرفضه yt-dlp («DRM»)، وقائمته تُقرأ من المشغّل
+/// المضمَّن كالرابط الكامل (RDG-11)
+pub fn redirected_to(stderr: &str) -> Option<&str> {
+    const MARK: &str = "Following redirect to ";
+    stderr
+        .lines()
+        .filter_map(|l| l.find(MARK).map(|i| l[i + MARK.len()..].trim()))
+        .next_back()
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
 }
 
 /// الصفحة من مخرجات `yt-dlp --dump-pages`: سطر base64 بعد "Dumping request to"
@@ -151,6 +185,7 @@ fn search_entry(title: &str, artists: Option<&str>, duration_ms: Option<f64>) ->
         uploader: artists.map(String::from).filter(|a| !a.is_empty()),
         duration: duration_ms.map(|ms| ms / 1000.0).filter(|d| *d > 0.0),
         thumbnail: None,
+        live: false,
     }
 }
 
@@ -165,8 +200,14 @@ pub fn parse_spotify_page(html: &str) -> Result<SpotifyList, AppError> {
     if e.is_null() {
         return Err(fail());
     }
-    let title = str_field(e, &["name", "title"]).unwrap_or_else(|| "Spotify".into());
-    let owner = str_field(e, &["subtitle"]);
+    let name = str_field(e, &["name", "title"]).unwrap_or_else(|| "Spotify".into());
+    // الفنان: subtitle وصف القائمة («Top tracks»)، لا صاحبها
+    let artist = e["type"].as_str() == Some("artist");
+    let owner = str_field(e, &["subtitle"]).filter(|_| !artist);
+    let title = match str_field(e, &["subtitle"]).filter(|_| artist) {
+        Some(what) => format!("{name} · {what}"),
+        None => name,
+    };
     let thumbnail = e["coverArt"]["sources"]
         .as_array()
         .and_then(|s| s.iter().rev().find_map(|x| x["url"].as_str()))
@@ -251,9 +292,31 @@ mod tests {
             spotify_embed_url("https://open.spotify.com/intl-ar/album/4aawyAB9vmqN3uQ7FjRGTy").as_deref(),
             Some("https://open.spotify.com/embed/album/4aawyAB9vmqN3uQ7FjRGTy")
         );
-        assert!(spotify_embed_url("https://open.spotify.com/artist/abc").is_none());
+        assert_eq!(
+            spotify_embed_url("https://open.spotify.com/intl-fr/artist/4dpARuHxo51G3z768sgnrY?si=x").as_deref(),
+            Some("https://open.spotify.com/embed/artist/4dpARuHxo51G3z768sgnrY")
+        );
+        assert!(spotify_embed_url("https://open.spotify.com/episode/abc").is_none());
         assert!(spotify_embed_url("https://www.youtube.com/playlist?list=x").is_none());
         assert!(spotify_embed_url("https://open.spotify.com/track/../../x").is_none());
+    }
+
+    /// RDG-11: stderr حقيقي لـ yt-dlp 2026.10.26 على رابط spotify.link، ثم شكل الرابط حين يذهب لقائمة
+    #[test]
+    fn spotify_short_link_redirect() {
+        let err = "ERROR: [DRM] The requested site is known to use DRM protection. It will NOT be supported.
+[generic] Extracting URL: https://spotify.link/ZsBKcfZqfDb
+[generic] ZsBKcfZqfDb: Downloading webpage
+[redirect] Following redirect to https://open.spotify.com/
+[DRM] Extracting URL: https://open.spotify.com/";
+        assert_eq!(redirected_to(err), Some("https://open.spotify.com/"));
+        assert_eq!(redirected_to(err).and_then(spotify_embed_url), None);
+        let to_list = "[redirect] Following redirect to https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=1&_branch_match_id=9";
+        assert_eq!(
+            redirected_to(to_list).and_then(spotify_embed_url).as_deref(),
+            Some("https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M")
+        );
+        assert_eq!(redirected_to("ERROR: Unsupported URL"), None);
     }
 
     #[test]
@@ -273,6 +336,53 @@ mod tests {
         assert_eq!(e[0].uploader.as_deref(), Some("Ch"));
         assert_eq!(e[0].thumbnail.as_deref(), Some("https://i/s.jpg"));
         assert_eq!(e[1].title, "city ports");
+    }
+
+    /// RDG-1: مخرجات yt-dlp 2026.10.26 الحقيقية لرابط قناة (youtube.com/@3blue1brown، مختصرة):
+    /// ثلاث قوائم (Videos، Live، Shorts) وعناصرها داخلها. كانت تُسقط كلها فـ«القائمة فارغة»
+    #[test]
+    fn channel_tabs_are_flattened() {
+        let j = json!({ "_type": "playlist", "title": "3Blue1Brown", "entries": [
+            { "_type": "playlist", "title": "3Blue1Brown - Videos", "entries": [
+                { "_type": "url", "ie_key": "Youtube", "url": "https://www.youtube.com/watch?v=j2OwxOGwadU",
+                  "title": "This solution defies* expectations", "duration": 1038 },
+                { "_type": "url", "ie_key": "Youtube", "url": "https://www.youtube.com/watch?v=zqzk43bSdDI", "title": "B", "duration": 819 }
+            ]},
+            { "_type": "playlist", "title": "3Blue1Brown - Live", "entries": [
+                { "_type": "url", "ie_key": "Youtube", "url": "https://www.youtube.com/watch?v=QvuQH4_05LI",
+                  "title": "Tips", "duration": 4100, "live_status": "was_live" }
+            ]},
+            { "_type": "playlist", "title": "3Blue1Brown - Shorts", "entries": [
+                { "_type": "url", "ie_key": "Youtube", "url": "https://www.youtube.com/shorts/FRxrnyYaNuc", "title": "16 ants on a circle" },
+                { "_type": "url", "ie_key": "Youtube", "url": "https://www.youtube.com/watch?v=j2OwxOGwadU", "title": "dup" }
+            ]}
+        ]});
+        let e = entries_from_ytdlp(&j);
+        let urls: Vec<&str> = e.iter().map(|x| x.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://www.youtube.com/watch?v=j2OwxOGwadU",
+                "https://www.youtube.com/watch?v=zqzk43bSdDI",
+                "https://www.youtube.com/watch?v=QvuQH4_05LI",
+                "https://www.youtube.com/shorts/FRxrnyYaNuc"
+            ]
+        );
+        assert_eq!(e[0].duration, Some(1038.0));
+    }
+
+    /// RDG-10: تبويب البث في قناة NASA (yt-dlp 2026.10.26، مختصر): بث مجدول، وبثّان على مدار الساعة، وتسجيل
+    #[test]
+    fn upcoming_streams_are_dropped_and_live_ones_marked() {
+        let j = json!({ "_type": "playlist", "title": "NASA - Live", "entries": [
+            { "_type": "url", "url": "https://www.youtube.com/watch?v=R19FrlmQu7I", "title": "Port Relocation", "live_status": "is_upcoming" },
+            { "_type": "url", "url": "https://www.youtube.com/watch?v=-7rurBIgjgw", "title": "Live Video from the ISS", "live_status": "is_live" },
+            { "_type": "url", "url": "https://www.youtube.com/watch?v=sdqmf-ZuWJ4", "title": "First Images", "duration": 2902, "live_status": "was_live" }
+        ]});
+        let e = entries_from_ytdlp(&j);
+        assert_eq!(e.len(), 2);
+        assert!(e[0].live && !e[1].live);
+        assert_eq!(serde_json::to_value(&e[1]).unwrap().get("live"), None);
     }
 
     #[test]
@@ -296,6 +406,27 @@ mod tests {
         );
         assert_eq!(l.entries[0].duration, Some(198.84));
         assert!(parse_spotify_page("<html></html>").is_err());
+    }
+
+    /// RDG-19: صفحة الفنان المضمَّنة كما جاءت من open.spotify.com/embed/artist/4dpARuHxo51G3z768sgnrY (مختصرة)
+    #[test]
+    fn spotify_artist_page() {
+        let data = json!({ "props": { "pageProps": { "state": { "data": { "entity": {
+            "type": "artist", "name": "Adele", "title": "Adele", "subtitle": "Top tracks",
+            "trackList": [
+                { "title": "Set Fire to the Rain", "subtitle": "Adele", "duration": 242973 },
+                { "title": "Someone Like You", "subtitle": "Adele", "duration": 285240 }
+            ]
+        }}}}}});
+        let html = format!(r#"<script id="__NEXT_DATA__" type="application/json">{data}</script>"#);
+        let l = parse_spotify_page(&html).unwrap();
+        assert_eq!(l.title, "Adele · Top tracks");
+        assert_eq!(l.owner, None);
+        assert_eq!(l.entries.len(), 2);
+        assert_eq!(
+            l.entries[0].url,
+            "https://music.youtube.com/search?q=Adele+Set+Fire+to+the+Rain#songs"
+        );
     }
 
     #[test]

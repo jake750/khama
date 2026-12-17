@@ -237,6 +237,7 @@ const en = {
   toolRoleJs: "Runs the small scripts YouTube needs to unlock its formats",
   plFolderNote: (name: string) => `The items are saved in a folder named “${name}”.`,
   liveNote: "A live stream is recorded from now until it ends, or until you cancel.",
+  entryLive: "Live now",
   toolsIntro: "Khama ships with these tools. Sites change often — if downloads start failing, update yt-dlp first.",
   updateYtdlp: "Update yt-dlp",
   updating: "Updating…",
@@ -1102,6 +1103,7 @@ const en = {
   mono: "mono",
   stereo: "stereo",
   channels: (n: number) => `${n} ch`,
+  audioTracks: (n: number) => `${n} audio tracks`,
 
   errors: {
     aiUnsupported: "AI clean-up isn't available on this system yet. You can still download the file and clean it up on another computer.",
@@ -1405,6 +1407,7 @@ const ar: Dict = {
   toolRoleJs: "يشغّل السكربتات الصغيرة التي يحتاجها يوتيوب لفتح صيغه",
   plFolderNote: (name: string) => `تُحفظ العناصر في مجلد اسمه «${name}».`,
   liveNote: "البث المباشر يُسجَّل من الآن حتى ينتهي، أو حتى تلغيه.",
+  entryLive: "بث مباشر الآن",
   toolsIntro: "تأتي خامة مع هذه الأدوات. المواقع تتغيّر كثيرًا؛ إن بدأ التنزيل يفشل فحدّث yt-dlp أولًا.",
   updateYtdlp: "تحديث yt-dlp",
   updating: "جارٍ التحديث…",
@@ -2264,6 +2267,8 @@ const ar: Dict = {
   mono: "أحادي",
   stereo: "ستيريو",
   channels: (n: number) => arCount(n, { one: "قناة واحدة", two: "قناتان", few: "# قنوات", many: "# قناة", other: "# قناة" }),
+  audioTracks: (n: number) =>
+    arCount(n, { one: "مسار صوت واحد", two: "مساران للصوت", few: "# مسارات للصوت", many: "# مسارًا للصوت", other: "# مسار للصوت" }),
 
   errors: {
     aiUnsupported: "التنظيف بالذكاء الاصطناعي غير متاح على هذا النظام بعد. يمكنك تنزيل الملف وتنظيفه على جهاز آخر.",

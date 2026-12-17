@@ -246,6 +246,8 @@ export interface PlaylistEntry {
   uploader?: string | null;
   duration?: number | null;
   thumbnail?: string | null;
+  /** بث جارٍ الآن: لا يُحدَّد تلقائيًا (RDG-10) */
+  live?: boolean;
 }
 
 export interface DownloadRequest {
