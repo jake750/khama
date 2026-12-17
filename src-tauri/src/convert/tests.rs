@@ -678,6 +678,32 @@ fn hw_cache_is_reused_only_for_the_same_key_and_age() {
 
 #[cfg(desktop)]
 #[test]
+fn watched_folder_skips_files_still_being_downloaded() {
+    use super::watcher::in_progress_name;
+    for busy in [
+        "محاضرة.f137.mp4",
+        "Talk.f251-drc.webm",
+        "Talk.f140-1.m4a",
+        "clip.temp.mp4",
+        "clip.part.MKV",
+    ] {
+        assert!(in_progress_name(busy), "{busy}");
+    }
+    for done in [
+        "محاضرة.mp4",
+        "my.file.mp4",
+        "v1.final.mov",
+        "a.f.mp4",
+        "a.fps30.mp4",
+        "flac.f",
+        "temp.mp4",
+    ] {
+        assert!(!in_progress_name(done), "{done}");
+    }
+}
+
+#[cfg(desktop)]
+#[test]
 fn watched_folder_converts_files_that_arrived_while_closed() {
     use super::watcher::arrived_while_closed;
     assert!(arrived_while_closed(2_000, Some(1_000)), "وصل بعد آخر فحص");

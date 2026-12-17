@@ -97,7 +97,15 @@ function Specs({ m }: { m: MediaInfo }) {
     ],
     [
       t.specAudio,
-      a ? `${a.codec.toUpperCase()} ${a.channels === 1 ? t.mono : a.channels === 2 ? t.stereo : t.channels(a.channels)}` : null,
+      // RDG-13: ملف بأكثر من مسار صوت (تسجيل OBS، فيلم بلغتين) كان يبدو بمسار واحد
+      a
+        ? [
+            `${a.codec.toUpperCase()} ${a.channels === 1 ? t.mono : a.channels === 2 ? t.stereo : t.channels(a.channels)}`,
+            m.audio.length > 1 ? t.audioTracks(m.audio.length) : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : null,
     ],
     [t.specLength, m.duration ? formatDuration(m.duration) : null],
     [t.specSize, formatBytes(t, m.size)],

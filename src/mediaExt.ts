@@ -24,6 +24,12 @@ export const MEDIA_EXTENSIONS = [
   "vob",
   "ogv",
   "f4v",
+  // RDG-9: يقرؤها FFmpeg المضمَّن (جُرّب كل واحد بملف حقيقي) وكان المحوّل يرفضها
+  "asf",
+  "rm",
+  "rmvb",
+  "dv",
+  "divx",
   // صوت
   "wav",
   "mp3",
@@ -40,4 +46,10 @@ export const MEDIA_EXTENSIONS = [
   "caf",
   "mp2",
   "amr",
+  // RDG-9: صوت YouTube المحفوظ من المتصفح، الكتب المسموعة، تسجيلات مكالمات Android، WavPack، Ogg
+  "weba",
+  "m4b",
+  "3ga",
+  "wv",
+  "oga",
 ];

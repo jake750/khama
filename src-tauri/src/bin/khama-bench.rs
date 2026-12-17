@@ -20,6 +20,13 @@
 //!       then the converter plan runs (edit_h264 by default). --auto-cuts finds the silences in
 //!       [start, end] and removes them with 0.15 s kept on each side. Prints JSON timings and lengths.
 //!
+//!   khama-bench info <file>...
+//!       Reads each file as the converter does (ffprobe, then the exact length when the container has
+//!       none or only an estimate). Prints JSON MediaInfo per file, or the error code.
+//!
+//!   khama-bench entries <yt-dlp.json>
+//!       Reads the output of `yt-dlp -J --flat-playlist` as the link preview does. Prints the entries.
+//!
 //! FFmpeg: --ffmpeg <path>, else $KHAMA_FFMPEG, else src-tauri/binaries/ffmpeg/bin.
 
 use std::{path::PathBuf, process::Command, sync::atomic::AtomicBool, time::Instant};
@@ -57,12 +64,16 @@ fn main() {
         Some("topics") => topics_cmd(ff, args.split_off(1)),
         Some("silence") => silence_cmd(ff, args.split_off(1)),
         Some("clip") => clip_cmd(ff, args.split_off(1)),
+        Some("info") => info_cmd(ff, args.split_off(1)),
+        Some("entries") => entries_cmd(args.split_off(1)),
         _ => {
             eprintln!("usage: khama-bench scenes <video> [--params json] [--grid file.json] [--dump d.csv]");
             eprintln!("       khama-bench topics <video> <subs> [--opts json]");
             eprintln!("       khama-bench silence <audio|video> [--opts json]");
             eprintln!("       khama-bench separate <audio> [--voice v.wav] [--music m.wav] [--opts json] [--ai dir]");
             eprintln!("       khama-bench clip <video> <out> [--opts json] [--auto-cuts] [--preset id] [--ai dir]");
+            eprintln!("       khama-bench info <file>...");
+            eprintln!("       khama-bench entries <yt-dlp.json>");
             std::process::exit(2);
         }
     }
@@ -338,4 +349,37 @@ fn clip_cmd(ff: PathBuf, mut args: Vec<String>) {
             "voice_only": o.replace_audio.is_some(), "args": plan.args.join(" ")
         })
     );
+}
+
+fn info_cmd(ff: PathBuf, args: Vec<String>) {
+    use khama_lib::read_bench::{Tools, read_file};
+    let tools = Tools {
+        ytdlp: PathBuf::new(),
+        ytdlp_prefix: vec![],
+        env: vec![],
+        js_runtime: String::new(),
+        ffprobe: ff.with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" }),
+        ffmpeg_dir: ff.parent().map(PathBuf::from).unwrap_or_default(),
+        ffmpeg: ff,
+    };
+    for f in args {
+        let t0 = Instant::now();
+        let r = tauri::async_runtime::block_on(read_file(&tools, std::path::Path::new(&f)));
+        let secs = t0.elapsed().as_secs_f64();
+        match r {
+            Ok(mut m) => {
+                // الصورة المصغّرة طولها فقط، لا نصها كله
+                let thumb = m.thumbnail.take().map(|t| t.len());
+                println!("{}", json!({ "file": f, "secs": secs, "thumbnailBytes": thumb, "info": m }))
+            }
+            Err(e) => println!("{}", json!({ "file": f, "secs": secs, "error": e })),
+        }
+    }
+}
+
+fn entries_cmd(args: Vec<String>) {
+    let text = std::fs::read_to_string(args.first().expect("yt-dlp json")).expect("read json");
+    let j: serde_json::Value = serde_json::from_str(&text).expect("json");
+    let e = khama_lib::read_bench::entries_from_ytdlp(&j);
+    println!("{}", json!({ "count": e.len(), "entries": e }));
 }

@@ -24,6 +24,10 @@ pub mod topics_bench {
 pub mod clip_bench {
     pub use crate::convert::{ConvertOptions, MediaInfo, build_plan, parse_probe, preset, wants_voice_only};
 }
+/// لأمرَي khama-bench info وentries: قراءة الملفات ومخرجات yt-dlp بالكود نفسه
+pub mod read_bench {
+    pub use crate::{convert::read_file, playlist::entries_from_ytdlp, tools::Tools};
+}
 mod analysis_cache;
 mod settings;
 mod srt;

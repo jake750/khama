@@ -25,7 +25,8 @@ fn list_media(dir: &Path) -> Option<Vec<(PathBuf, u64, u64)>> {
             .flatten()
             .filter_map(|e| {
                 let path = e.path();
-                let hidden = e.file_name().to_string_lossy().starts_with('.');
+                let name = e.file_name().to_string_lossy().into_owned();
+                let hidden = name.starts_with('.') || in_progress_name(&name);
                 let is_media = path
                     .extension()
                     .and_then(|x| x.to_str())
@@ -43,6 +44,21 @@ fn list_media(dir: &Path) -> Option<Vec<(PathBuf, u64, u64)>> {
             })
             .collect(),
     )
+}
+
+/// RDG-16: ملف وسيط لبرنامج تنزيل لم ينتهِ: yt-dlp ينزّل «x.f137.mp4» و«x.f251-drc.webm» ثم يدمجهما
+/// في «x.mp4» ويحذفهما، ويكتب «x.temp.mp4» قبل إعادة التسمية، و«x.part.mp4» عند بعض البرامج. مجلد «التنزيلات»
+/// المراقَب كان يحوّل جزء الصورة وحده (بلا صوت) إن طال الدمج أكثر من فحصين
+#[cfg(desktop)]
+pub(super) fn in_progress_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let Some((stem, _ext)) = lower.rsplit_once('.') else { return false };
+    let Some((_, last)) = stem.rsplit_once('.') else { return false };
+    let format_id = last.strip_prefix('f').is_some_and(|id| {
+        let (num, tail) = id.split_once('-').unwrap_or((id, ""));
+        !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && tail.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+    format_id || matches!(last, "temp" | "part")
 }
 
 /// مجلد فرعي يُكتب فيه الناتج (حتى لا يلتقطه المراقب مرة أخرى)

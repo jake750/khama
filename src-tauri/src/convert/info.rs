@@ -157,7 +157,7 @@ pub fn parse_probe(path: &Path, size: u64, j: &Value) -> MediaInfo {
         path: path.to_string_lossy().into_owned(),
         name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         size,
-        duration: j["format"]["duration"].as_str().and_then(num),
+        duration: j["format"]["duration"].as_str().and_then(num).or_else(|| stream_duration(&streams)),
         container: j["format"]["format_name"].as_str().unwrap_or("").to_string(),
         bitrate: j["format"]["bit_rate"].as_str().and_then(num),
         video,
@@ -168,19 +168,93 @@ pub fn parse_probe(path: &Path, size: u64, j: &Value) -> MediaInfo {
     }
 }
 
+/// "00:01:23.456000000" (وسم DURATION في Matroska) أو "83.456" ← ثوانٍ
+fn clock_secs(s: &str) -> Option<f64> {
+    s.split(':').try_fold(0.0, |acc, p| num(p).map(|v| acc * 60.0 + v))
+}
+
+/// مدة الملف من مساراته حين لا تذكرها الحاوية: أطول مسار بمدته أو بوسم DURATION (Matroska) (RDG-2)
+fn stream_duration(streams: &[Value]) -> Option<f64> {
+    streams
+        .iter()
+        .filter_map(|s| {
+            s["duration"]
+                .as_str()
+                .and_then(num)
+                .or_else(|| s["tags"]["DURATION"].as_str().and_then(clock_secs))
+        })
+        .filter(|d| *d > 0.0)
+        .reduce(f64::max)
+}
+
+/// آخر لحظة في الملف من حزمه نفسها (`pts_time,duration_time` لكل حزمة)، من بداية الملف
+pub(crate) fn packets_end(csv: &str, start: f64) -> Option<f64> {
+    csv.lines()
+        .filter_map(|l| {
+            let mut it = l.split(',');
+            let pts = num(it.next()?)?;
+            Some(pts + it.next().and_then(num).unwrap_or(0.0))
+        })
+        .reduce(f64::max)
+        .map(|end| end - start)
+        .filter(|d| *d > 0.0)
+}
+
+/// المدة الحقيقية بقراءة الحزم كلها (بلا فك ترميز). لملفات لا تذكر مدتها (WebM من المتصفح أو من
+/// تسجيل الشاشة) أو تقدّرها من معدل البت (AAC خام، MP3 بلا ترويسة Xing): كانت المدة فارغة أو خاطئة
+/// بدقيقة في الساعة، فيخطئ القص وشريط التقدّم (RDG-2، RDG-3)
+async fn exact_duration(tools: &Tools, path: &Path, start: f64) -> Option<f64> {
+    let p = path.to_string_lossy();
+    let args = [
+        "-v",
+        "error",
+        "-show_entries",
+        "packet=pts_time,duration_time",
+        "-of",
+        "csv=p=0",
+        &p,
+    ];
+    let run = tools::run_capture(&tools.ffprobe, &args);
+    // قرص شبكي أو ملف ضخم: المدة التقريبية (أو لا مدة) خير من انتظار بلا حد
+    let (ok, out, _) = tokio::time::timeout(Duration::from_secs(60), run).await.ok()?.ok()?;
+    ok.then(|| packets_end(&out, start)).flatten()
+}
+
+/// RDG-17: MP4 أو MOV لم يكتمل نسخه أو تسجيله (لا «moov» في آخره) كان «قد يكون تالفًا أو ليس ملف وسائط»؛
+/// fileCorrupt يقول إنه ناقص وربما ما زال يُنسخ. وإلا badInput كما كان
+pub(crate) fn unreadable(stderr: &str) -> AppError {
+    let code = if stderr.to_lowercase().contains("moov atom not found") {
+        "fileCorrupt"
+    } else {
+        "badInput"
+    };
+    AppError::with_detail(code, tail(stderr, 6))
+}
+
 pub(super) async fn probe_file(tools: &Tools, path: &Path) -> Result<MediaInfo, AppError> {
     let meta = tokio::fs::metadata(path)
         .await
         .map_err(|e| AppError::with_detail("badInput", e.to_string()))?;
     let p = path.to_string_lossy();
-    let (ok, out, err) = tools::run_capture(&tools.ffprobe, &["-v", "error", "-show_format", "-show_streams", "-of", "json", &p]).await?;
+    // warning لا error: تحذير «Estimating duration from bitrate» هو ما يكشف المدة التقديرية
+    let (ok, out, err) = tools::run_capture(
+        &tools.ffprobe,
+        &["-v", "warning", "-show_format", "-show_streams", "-of", "json", &p],
+    )
+    .await?;
     if !ok {
-        return Err(AppError::with_detail("badInput", tail(&err, 6)));
+        return Err(unreadable(&err));
     }
     let j: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
-    let info = parse_probe(path, meta.len(), &j);
+    let mut info = parse_probe(path, meta.len(), &j);
     if info.video.is_none() && info.audio.is_empty() {
         return Err(AppError::new("badInput"));
+    }
+    if info.duration.is_none() || err.contains("Estimating duration from bitrate") {
+        let start = j["format"]["start_time"].as_str().and_then(num).unwrap_or(0.0);
+        if let Some(d) = exact_duration(tools, path, start).await {
+            info.duration = Some(d);
+        }
     }
     Ok(info)
 }
@@ -228,11 +302,19 @@ pub async fn small_jpeg(tools: &Tools, input: &std::ffi::OsStr, seek: f64, width
 #[tauri::command]
 pub async fn analyze_file(app: AppHandle, path: String) -> Result<MediaInfo, AppError> {
     let tools = tools::resolve(&app)?;
-    let p = PathBuf::from(&path);
-    let mut info = probe_file(&tools, &p).await?;
-    if info.video.is_some() {
-        info.thumbnail = thumbnail(&tools, &p, info.duration).await;
-    }
+    read_file(&tools, &PathBuf::from(&path)).await
+}
+
+/// معلومات الملف وصورته المصغّرة كما تعرضها شاشة المحوّل (ولـ khama-bench info)
+pub async fn read_file(tools: &Tools, p: &Path) -> Result<MediaInfo, AppError> {
+    let mut info = probe_file(tools, p).await?;
+    info.thumbnail = if info.video.is_some() {
+        thumbnail(tools, p, info.duration).await
+    } else {
+        // RDG-15: صورة الغلاف داخل MP3 أو M4A أو FLAC (مسار attached_pic): كان الملف الصوتي يظهر بلا صورة.
+        // ملف بلا صورة يفشل فيه FFmpeg فورًا (لا مسار صورة) فلا صورة
+        small_jpeg(tools, p.as_os_str(), 0.0, 320, 4).await
+    };
     Ok(info)
 }
 
