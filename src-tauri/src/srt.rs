@@ -84,6 +84,10 @@ pub struct Cue {
 /// "00:01:15,500" ← 75.5
 fn parse_ts(s: &str) -> Option<f64> {
     let s = s.trim().replace(',', ".");
+    // «-00:00:01,500» من أدوات الإزاحة: ‎"-00".parse()‎ هو ‎-0.0‎ فكان يُقرأ 1.5 موجبًا. الوقت السالب قبل أول الملف = 0
+    if s.starts_with('-') {
+        return Some(0.0);
+    }
     // VTT يسمح بـ "01:15.500" بلا ساعات
     let parts: Vec<f64> = s.split(':').map(|p| p.trim().parse().ok()).collect::<Option<_>>()?;
     let t = match parts[..] {
@@ -423,5 +427,14 @@ mod tests {
         assert_eq!((c[0].start, c[0].end), (1.0, 4.0));
         assert_eq!((c[1].start, c[1].end), (5.0, 6.0));
         assert_eq!(c[1].text, "Later");
+    }
+
+    /// وقت سالب (أداة إزاحة): يبدأ من 0 بدل أن يُقرأ موجبًا («-00:00:01,500» كان 1.5)
+    #[test]
+    fn negative_time_starts_at_zero() {
+        assert_eq!(parse_ts("-00:00:01,500"), Some(0.0));
+        let c = parse("1\n-00:00:01,500 --> 00:00:02,000\nHi\n");
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].start, c[0].end), (0.0, 2.0));
     }
 }

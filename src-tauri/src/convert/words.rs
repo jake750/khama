@@ -41,9 +41,11 @@ fn finish(mut words: Vec<Word>, ends: &[f64]) -> Vec<Word> {
     words
 }
 
-/// كلمة بلا حرف ولا رقم: «،» مفصولة بمسافة، «-» الحوار، «…»، «»». ليست كلامًا له وقت
+/// كلمة بلا حرف ولا رقم: «،» مفصولة بمسافة، «-» الحوار، «…»، «»». ليست كلامًا له وقت.
+/// وعلامات الوقف في المصحف (ۛ ۚ ۖ مفصولة بمسافة كما في نص التنزيل): «أبجدية» في يونيكود، فكانت كلمة بوقتها
+/// تُعدّ في حد الكلمات للسطر. ما يحذفه norm كله ليس كلامًا
 fn is_mark(w: &str) -> bool {
-    !w.chars().any(char::is_alphanumeric)
+    norm(w).is_empty()
 }
 
 /// علامات الترقيم المنفصلة تُلصق بالكلمة قبلها («كلمة ،» ← «كلمة،»)، وفي أول السطر بالتي بعدها:
@@ -191,6 +193,8 @@ pub fn parse_whisper_json(text: &str, offset: f64) -> Vec<Word> {
         let mut parts: Vec<(String, f64)> = Vec::new();
         // لكل كلمة: وقت كل رمز منها وعدد حروفه، لتصحيح بدايتها بعد جمع رموزها
         let mut toks: Vec<Vec<(f64, usize)>> = Vec::new();
+        // آخر رمز كان مسافة وحدها: ما بعده كلمة جديدة
+        let mut space = false;
         for tok in seg["tokens"].as_array().into_iter().flatten() {
             let t = tok["text"].as_str().unwrap_or("");
             // رموز خاصة: [_BEG_]، [_TT_123]…
@@ -200,9 +204,11 @@ pub fn parse_whisper_json(text: &str, offset: f64) -> Vec<Word> {
             let dtw = tok["t_dtw"].as_f64().filter(|v| *v >= 0.0);
             let from = tok["offsets"]["from"].as_f64().unwrap_or(0.0) / 1000.0;
             let at = dtw.map_or(from, |d| d / 100.0 - DTW_LEAD).max(0.0) + offset;
-            // رمز يبدأ بمسافة = كلمة جديدة، وإلا فهو تكملة الكلمة السابقة
-            if t.starts_with(' ') || parts.is_empty() {
+            // رمز يبدأ بمسافة = كلمة جديدة، وإلا فهو تكملة الكلمة السابقة. ورمز هو مسافة وحدها (قبل ﷺ أو رمز نادر)
+            // يجعل ما بعده كلمة جديدة: كان يُتخطّى فتلتصق الكلمة التالية بالسابقة («قالﷺ» بوقت «قال»)
+            if t.starts_with(' ') || space || parts.is_empty() {
                 let w = t.trim();
+                space = w.is_empty();
                 if !w.is_empty() {
                     parts.push((w.to_string(), at));
                     toks.push(vec![(at, w.chars().count())]);
@@ -1238,5 +1244,43 @@ mod tests {
         assert_eq!(norm("إلى،"), "الي");
         assert!(similar("استشفينا", "استشفيناه"));
         assert!(!similar("قال", "قوله"));
+    }
+
+    /// علامة وقف مفصولة بمسافة (نص التنزيل): تُلصق بالكلمة قبلها ولا تأخذ وقتًا ولا مكان كلمة في السطر
+    #[test]
+    fn quran_pause_marks_are_not_words() {
+        assert!(is_mark("ۛ") && is_mark("ۚ") && is_mark("،") && !is_mark("ﷺ") && !is_mark("12"));
+        let cues = [Cue {
+            start: 0.0,
+            end: 3.0,
+            text: "لَا رَيْبَ ۛ فِيهِ ۛ هُدًى".into(),
+        }];
+        let heard: Vec<Word> = ["لا", "ريب", "فيه", "هدى"]
+            .iter()
+            .enumerate()
+            .map(|(i, w)| Word {
+                w: (*w).into(),
+                start: i as f64 * 0.7,
+                end: i as f64 * 0.7 + 0.5,
+                last: false,
+            })
+            .collect();
+        let w = align(&cues, &heard);
+        assert_eq!(w.len(), 4, "{w:?}");
+        assert_eq!(w[1].w, "رَيْبَ ۛ".replace(' ', ""));
+        assert!((w[2].start - 1.4).abs() < 1e-9, "فيه في وقتها: {}", w[2].start);
+    }
+
+    /// رمز هو مسافة وحدها: ما بعده كلمة جديدة بوقتها، لا تكملة للسابقة
+    #[test]
+    fn bare_space_token_starts_a_new_word() {
+        let j = r#"{"transcription":[{"offsets":{"from":0,"to":2000},"tokens":[
+            {"text":" قال","offsets":{"from":0,"to":400},"t_dtw":30},
+            {"text":" ","offsets":{"from":400,"to":500},"t_dtw":60},
+            {"text":"ﷺ","offsets":{"from":500,"to":900},"t_dtw":70}
+        ]}]}"#;
+        let w = parse_whisper_json(j, 0.0);
+        assert_eq!(w.iter().map(|w| w.w.as_str()).collect::<Vec<_>>(), ["قال", "ﷺ"]);
+        assert!((w[1].start - 0.6).abs() < 1e-9, "{}", w[1].start);
     }
 }
