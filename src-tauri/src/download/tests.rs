@@ -197,6 +197,18 @@ fn unique_names_under_concurrency() {
 }
 
 #[test]
+fn searched_song_link_is_checked_like_a_pasted_one() {
+    assert_eq!(
+        song_url(Some("https://music.youtube.com/watch?v=abc".into())).as_deref(),
+        Some("https://music.youtube.com/watch?v=abc")
+    );
+    for bad in ["file:///etc/passwd", "-o/tmp/x", "ytsearch:x", ""] {
+        assert_eq!(song_url(Some(bad.into())), None, "{bad}");
+    }
+    assert_eq!(song_url(None), None);
+}
+
+#[test]
 fn validate_url_parses_the_whole_url() {
     assert!(validate_url(" https://youtu.be/abc ").is_ok());
     assert!(validate_url("http://example.com/a?b=c").is_ok());

@@ -2,7 +2,7 @@ use super::*;
 
 // ======================= بناء أوامر yt-dlp =======================
 
-pub(super) fn validate_url(url: &str) -> Result<String, AppError> {
+pub(crate) fn validate_url(url: &str) -> Result<String, AppError> {
     // تحليل كامل للرابط (T-70) لا مجرد البادئة: http/https ومعه اسم موقع
     let url = url.trim();
     match tauri::Url::parse(url) {

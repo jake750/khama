@@ -1003,7 +1003,7 @@ async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue
     .await?;
     if !ok {
         // قد يكتب الملف ثم يفشل في خطوة لاحقة: نقبله إن وُجد
-        log::warn!("captions: {}", tail(&err, 3));
+        log::warn!("captions: {}", crate::guard::redact(&tail(&err, 3)));
     }
     let file = std::fs::read_dir(work).ok()?.filter_map(|e| e.ok().map(|e| e.path())).find(|p| {
         p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("cap."))
@@ -1717,7 +1717,8 @@ pub(super) async fn run_topics(
         }
     }
     if cues.is_empty()
-        && let Some(url) = o.source_url.as_deref().filter(|u| u.starts_with("http"))
+        // تحليل كامل للرابط كالتنزيل (SEC-13): البادئة وحدها كانت تقبل «httpx…» أو رابطًا بلا اسم موقع
+        && let Some(url) = o.source_url.as_deref().filter(|u| download::validate_url(u).is_ok())
     {
         // الإلغاء يوقفه (إسقاطه يقتل yt-dlp)، ولا ينتظر موقعًا بطيئًا 90 ثانية مرتين ثم ينتهي «تم»
         let got = tokio::select! {

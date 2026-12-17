@@ -5,6 +5,7 @@ mod background;
 mod convert;
 mod download;
 mod errors;
+mod guard;
 mod history;
 #[cfg(mobile)]
 mod mobile;
@@ -183,6 +184,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         background::set_compact,
         background::hide_main,
         background::take_deep_link,
+        background::clipboard_is_private,
         convert::expand_media_paths,
         timeline::export_timeline,
         timeline::rename_export

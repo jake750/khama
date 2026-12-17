@@ -1200,3 +1200,40 @@ fn ts_lead_spares_the_replacement_audio_and_odd_rates_stay() {
     );
     assert!(s.contains("setpts=PTS/1.5000,fps=15"), "{s}");
 }
+
+/// SEC-1: علامة مائية أو صوت بديل برابط أو ببروتوكول ffmpeg لا يصل إلى `-i`
+#[test]
+fn convert_requests_take_local_files_only() {
+    let dir = std::env::temp_dir().join(format!("khama-sec1-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("a.mp4");
+    std::fs::write(&input, b"x").unwrap();
+    let req = |options: ConvertOptions| ConvertRequest {
+        inputs: vec![input.to_string_lossy().into_owned()],
+        preset: "h264".into(),
+        options,
+    };
+    assert!(request_files(&req(ConvertOptions::default())).is_ok());
+    for o in [
+        ConvertOptions {
+            watermark: Some("http://192.168.1.1/logo.png".into()),
+            ..Default::default()
+        },
+        ConvertOptions {
+            replace_audio: Some("concat:a.wav|b.wav".into()),
+            ..Default::default()
+        },
+        ConvertOptions {
+            lut: Some("look.cube".into()),
+            ..Default::default()
+        },
+    ] {
+        assert!(request_files(&req(o)).is_err());
+    }
+    let url = ConvertRequest {
+        inputs: vec!["https://example.com/v.mp4".into()],
+        ..req(ConvertOptions::default())
+    };
+    assert!(request_files(&url).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

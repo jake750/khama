@@ -100,6 +100,9 @@ pub async fn preview_frame(
     options: ConvertOptions,
     at: f64,
 ) -> Result<Option<PreviewFrames>, AppError> {
+    if let Some(w) = &options.watermark {
+        crate::guard::local_file(w, "watermark")?;
+    }
     let (tx, mut cancel) = watch::channel(false);
     if let Ok(mut cur) = CURRENT.lock()
         && let Some(old) = cur.replace(tx)
@@ -115,7 +118,9 @@ pub async fn preview_frame(
         return Ok(None);
     }
     let at = at.clamp(0.0, (info.duration.unwrap_or(0.0) - 0.1).max(0.0));
-    let work = std::env::temp_dir().join(format!("khama-preview-{}", std::process::id()));
+    // مجلد التطبيق المؤقت لا /tmp المشترك (SEC-5): على Linux يستطيع مستخدم آخر أن يسبق إلى الاسم المتوقَّع
+    // بمجلد فيه روابط رمزية، فينسخ LUT أو يكتب ffmpeg ‎-y‎ الصورة فوق ملف من ملفاتك
+    let work = crate::download::jobs_root(&app)?.join(format!("preview-{}", std::process::id()));
     std::fs::create_dir_all(&work)?;
     let copy_in = |src: &Option<String>, name: &str| -> Result<(), AppError> {
         if let Some(s) = src {

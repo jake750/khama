@@ -118,7 +118,11 @@ pub async fn start_download(
                 Err(e) if !*rx.borrow() && transient(e.code) && retries < RETRY_AFTER.len() => e,
                 Err(e) if as_browser => {
                     impersonate = true;
-                    log::warn!("download {id}: forbidden, retrying once as Chrome: {:?}", e.detail);
+                    // السجلّ ملف يبقى ويُرفق بالتقارير: بلا معاملات الروابط ولا كلمات السر فيها (SEC-15)
+                    log::warn!(
+                        "download {id}: forbidden, retrying once as Chrome: {:?}",
+                        e.detail.as_deref().map(crate::guard::redact)
+                    );
                     emit(
                         &app2,
                         JobUpdate {
@@ -185,7 +189,7 @@ pub async fn start_download(
             log::warn!(
                 "download {id}: {reason}, retry {retries}/{} in {wait}s: {:?}",
                 RETRY_AFTER.len(),
-                error.detail
+                error.detail.as_deref().map(crate::guard::redact)
             );
             emit(
                 &app2,

@@ -60,11 +60,13 @@ pub async fn sample_estimate(
     };
     let full = build_plan(&p, &base, std::slice::from_ref(&info), &[], Path::new("x"), None)?.duration;
     let (start, end) = (base.start.unwrap_or(0.0), base.end.unwrap_or(duration).min(duration));
-    let dir = std::env::temp_dir();
+    // في مجلد التطبيق المؤقت لا /tmp المشترك، حيث يسبق مستخدم آخر على Linux إلى الاسم برابط رمزي يكتب فوقه ffmpeg (SEC-5)
+    let dir = crate::download::jobs_root(&app)?.join(format!("estimate-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
     let (mut bytes, mut secs) = (0u64, 0.0);
     let began = std::time::Instant::now();
     for (i, (s, e)) in sample_windows(start, end).into_iter().enumerate() {
-        let out = dir.join(format!("khama-estimate-{}-{i}.{}", std::process::id(), p.ext));
+        let out = dir.join(format!("sample-{i}.{}", p.ext));
         let o = ConvertOptions {
             start: Some(s),
             end: Some(e),

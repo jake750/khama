@@ -132,6 +132,42 @@ fn clipboard_seq() -> Option<u32> {
     None
 }
 
+/// نسخة خاصة (SEC-3): مديرو كلمات السر (KeePass، Bitwarden، 1Password) وغيرهم يعلّمون ما ينسخونه بصيغة
+/// «لا تقرأه برامج المراقبة» في Windows، فلا نقرأ نص الحافظة حينها أصلًا
+fn clipboard_private() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
+        ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"]
+            .iter()
+            .any(|name| {
+                let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+                // SAFETY: wide نص منتهٍ بصفر يبقى حيًا طوال الاستدعاء، والدالتان لا تحتاجان فتح الحافظة
+                unsafe {
+                    let format = RegisterClipboardFormatW(wide.as_ptr());
+                    format != 0 && IsClipboardFormatAvailable(format) != 0
+                }
+            })
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// اللصق التلقائي في الواجهة عند الرجوع إلى النافذة يسأل أولًا (SEC-19): نسخة خاصة لا تُقرأ هناك أيضًا
+#[tauri::command]
+pub fn clipboard_is_private() -> bool {
+    clipboard_private()
+}
+
+/// ما يظهر من الرابط في إشعار النظام: اسم الموقع وحده. الإشعار يبقى في مركز الإشعارات، والرابط الكامل قد يحمل
+/// رمز دخول أو توقيعًا (رابط Drive خاص، رابط موقّع) (SEC-4)
+fn notice_label(url: &str) -> String {
+    tauri::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+        .unwrap_or_default()
+}
+
 /// أطول نص نفحصه: الرابط المنسوخ قصير، والنص الطويل لا نمسح فيه عن روابط
 const CLIP_MAX: usize = 4096;
 
@@ -153,6 +189,9 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
                 continue;
             }
             seq = now;
+            if clipboard_private() {
+                continue;
+            }
             let url = app
                 .clipboard()
                 .read_text()
@@ -179,12 +218,13 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
                     .builder()
                     .title(if ar { "رابط منسوخ" } else { "Link copied" })
                     .body(format!(
-                        "{}\n{url}",
+                        "{}\n{}",
                         if ar {
                             "افتح خامة لتنزيله:"
                         } else {
                             "Open Khama to download it:"
-                        }
+                        },
+                        notice_label(&url)
                     ))
                     .show();
             }
@@ -227,15 +267,24 @@ fn public_host(host: &str) -> bool {
     use std::net::{Ipv4Addr, Ipv6Addr};
     // 100.64/10: شبكة المزوّد المشتركة وTailscale، عناوين داخلية لا عامة
     let cgnat = |ip: Ipv4Addr| ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+    // ومثل isPublicUrl في format.ts (SEC-14): ‎0.0.0.0/8‎ كله (‎0.1.2.3‎ يصل الجهاز نفسه على Linux وmacOS)،
+    // والبث المتعدد والمحجوز (‎224.0.0.0‎ فما فوق)
     let v4 = |ip: Ipv4Addr| {
-        !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast() || cgnat(ip))
+        !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.octets()[0] == 0 || ip.octets()[0] >= 224 || cgnat(ip))
     };
     if let Ok(ip) = host.parse::<Ipv4Addr>() {
         return v4(ip);
     }
     if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<Ipv6Addr>() {
         let first = ip.segments()[0];
-        return !(ip.is_loopback() || ip.is_unspecified() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80)
+        // ‎64:ff9b::/96‎ (NAT64) يترجمه الراوتر إلى العنوان الداخلي المكتوب في آخره، و‎ff00::/8‎ بث متعدد
+        let nat64 = first == 0x64 && ip.segments()[1] == 0xff9b;
+        return !(ip.is_loopback()
+            || ip.is_unspecified()
+            || first & 0xfe00 == 0xfc00
+            || first & 0xffc0 == 0xfe80
+            || first >= 0xff00
+            || nat64)
             && ip.to_ipv4_mapped().is_none_or(v4);
     }
     let d = host.trim_end_matches('.').to_ascii_lowercase();
@@ -320,6 +369,12 @@ mod link_tests {
             "http%3A%2F%2Ffritz.box%2F",
             "http%3A%2F%2F192.168.1.1.nip.io%2F",
             "http%3A%2F%2F100.101.1.2%2F",
+            // SEC-14
+            "http%3A%2F%2F0.1.2.3%2F",
+            "http%3A%2F%2F224.0.0.251%2F",
+            "http%3A%2F%2F255.255.255.255%2F",
+            "http%3A%2F%2F%5B64%3Aff9b%3A%3Ac0a8%3A101%5D%2F",
+            "http%3A%2F%2F%5Bff02%3A%3A1%5D%2F",
         ] {
             assert_eq!(link_target(&format!("khama://download?url={local}")), None, "{local}");
         }
@@ -350,7 +405,18 @@ pub fn set_compact(app: AppHandle, compact: bool) -> Result<(), crate::errors::A
 
 #[cfg(test)]
 mod tests {
-    use super::first_url;
+    use super::{first_url, notice_label};
+
+    #[test]
+    fn notices_show_the_site_not_the_link() {
+        assert_eq!(
+            notice_label("https://drive.google.com/file/d/1/view?resourcekey=SECRET"),
+            "drive.google.com"
+        );
+        assert_eq!(notice_label("https://www.youtube.com/watch?v=abc"), "youtube.com");
+        assert_eq!(notice_label("https://user:pw@x.com/a"), "x.com");
+        assert_eq!(notice_label("not a link"), "");
+    }
 
     #[test]
     fn finds_urls() {

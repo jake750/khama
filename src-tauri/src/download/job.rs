@@ -142,6 +142,12 @@ async fn pick_song(tools: &Tools, cookies: &[String], req: &DownloadRequest) -> 
     best_song(&found, req.expect_title.as_deref(), req.expect_duration)
 }
 
+/// الرابط الذي اختاره البحث يأتي من نتائج الموقع: يمرّ بفحص روابط الواجهة نفسه (http/https باسم موقع) قبل أن
+/// يحلّ محل رابط المستخدم في التنزيل (SEC-12). غير ذلك = نترك البحث كما هو
+pub(super) fn song_url(picked: Option<String>) -> Option<String> {
+    picked.and_then(|u| validate_url(&u).ok())
+}
+
 pub(super) struct SongHit {
     pub url: String,
     pub title: String,
@@ -230,7 +236,7 @@ pub(super) async fn run_job(
     let tools = tools::resolve(app)?;
     let mut req = req;
     if req.url.starts_with(playlist::MUSIC_SEARCH)
-        && let Some(url) = pick_song(&tools, &cookie_args(app, &settings), &req).await
+        && let Some(url) = song_url(pick_song(&tools, &cookie_args(app, &settings), &req).await)
     {
         req.url = url;
     }

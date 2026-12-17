@@ -582,6 +582,24 @@ pub async fn import_files(app: AppHandle, paths: Vec<String>) -> Result<Vec<Stri
     }
 }
 
+/// المدخلات والملفات المساعدة في طلب تحويل: ملفات محلية موجودة فقط (SEC-1)
+pub(super) fn request_files(r: &ConvertRequest) -> Result<(), AppError> {
+    let o = &r.options;
+    let extra = [
+        (&o.watermark, "watermark"),
+        (&o.replace_audio, "audio"),
+        (&o.lut, "LUT"),
+        (&o.subtitles, "subtitles"),
+    ];
+    for p in &r.inputs {
+        crate::guard::local_file(p, "input")?;
+    }
+    for (p, what) in extra.iter().filter_map(|(p, w)| p.as_deref().map(|p| (p, *w))) {
+        crate::guard::local_file(p, what)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn start_convert(app: AppHandle, request: ConvertRequest, id: Option<u64>) -> Result<u64, AppError> {
     queue_convert(&app, request, id)
@@ -607,6 +625,8 @@ pub fn queue_convert(app: &AppHandle, request: ConvertRequest, id: Option<u64>) 
     let Some(p) = preset(&request.preset) else {
         return Err(AppError::with_param("unknownPreset", request.preset.clone(), ""));
     };
+    // كل مسار يصل ffmpeg ملف موجود، لا رابط ولا بروتوكول (SEC-1)
+    request_files(&request)?;
     let (id, mut rx) = jobs.claim(id);
     // الخفيف في مساره ولا يأخذ من الحد المشترك مع التنزيلات (R3-F22)
     let light = is_light_for(&p, &request.options);

@@ -218,9 +218,6 @@ pub fn cancel_fetch(app: &AppHandle) {
     }
 }
 
-/// ملفات APK تأتي من إصدارات خامة على GitHub فقط
-const RELEASE_DOWNLOADS: &str = "https://github.com/jake750/khama/releases/download/";
-
 fn update_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     let dir = app
         .path()
@@ -237,7 +234,7 @@ fn update_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
 pub async fn download_app_update(app: AppHandle, url: String, version: String) -> Result<String, AppError> {
     use tauri::Emitter;
     let bad = |d: &str| AppError::with_detail("updateFailed", d.to_string());
-    if !url.starts_with(RELEASE_DOWNLOADS) || url.contains("..") {
+    if !crate::guard::release_apk_url(&url) {
         return Err(bad("url"));
     }
     if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {

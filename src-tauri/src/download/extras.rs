@@ -62,7 +62,7 @@ pub(super) async fn fetch_sidecars(
     match outcome {
         RunOutcome::Canceled => return Ok(None),
         // الإضافات ليست أساسية: إن فشلت نكمل تنزيل الفيديو نفسه
-        RunOutcome::Exited { success: false, stderr } => log::warn!("sidecars: {}", tail(&stderr, 6)),
+        RunOutcome::Exited { success: false, stderr } => log::warn!("sidecars: {}", crate::guard::redact(&tail(&stderr, 6))),
         RunOutcome::Exited { success: true, .. } => {}
     }
     let mut files = Vec::new();

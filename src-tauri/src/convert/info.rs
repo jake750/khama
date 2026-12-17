@@ -253,11 +253,13 @@ pub(super) fn hw_candidates() -> &'static [&'static str] {
 
 /// يجرّب كل مشفّر بترميز إطارات قليلة إلى ملف حقيقي: الموجود في FFmpeg لا يعني أن الجهاز يدعمه،
 /// وبعض المشفّرات (MediaCodec على بعض الهواتف) تنجح بلا أن تُخرج أي إطار، فنتأكد أن في الملف فيديو.
-pub(super) async fn detect_hw(tools: &Tools) -> Vec<String> {
+/// `root` مجلد التطبيق المؤقت لا /tmp المشترك (SEC-5): ffmpeg ‎-y‎ يكتب فوق ما يجده باسم متوقَّع، ولو رابطًا رمزيًا
+/// وضعه مستخدم آخر على Linux
+pub(super) async fn detect_hw(tools: &Tools, root: &Path) -> Vec<String> {
     let mut found = Vec::new();
-    let dir = std::env::temp_dir().join(format!("khama-hw-{}", std::process::id()));
+    let dir = root.join(format!("khama-hw-{}", std::process::id()));
     // مجلدات فحص سابقة بقيت بعد انهيار أو إغلاق قسري (T-92)
-    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+    if let Ok(entries) = std::fs::read_dir(root) {
         for e in entries.flatten() {
             if e.file_name().to_string_lossy().starts_with("khama-hw-") && e.path() != dir {
                 let _ = std::fs::remove_dir_all(e.path());
@@ -370,7 +372,8 @@ pub(crate) async fn hw_list(app: &AppHandle, tools: &Tools) -> Vec<String> {
         {
             return list;
         }
-        let encoders = detect_hw(tools).await;
+        let root = app.path().app_cache_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let encoders = detect_hw(tools, &root).await;
         if let Some(f) = &file {
             let cache = HwCache {
                 key,

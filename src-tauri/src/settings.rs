@@ -374,6 +374,9 @@ fn sanitize(s: &mut Settings) {
     pick(&mut s.audio_format, AUDIO_FORMATS, &d.audio_format);
     pick(&mut s.quality, QUALITIES, &d.quality);
     pick(&mut s.cookies_mode, &["none", "browser", "file"], &d.cookies_mode);
+    // اسم متصفح من قائمة الواجهة فقط (SEC-10): القيمة تصل yt-dlp كما هي في ‎--cookies-from-browser‎، وهي تقبل
+    // «متصفح:مسار ملف تعريف» أو «+keyring»، فإعدادات محفوظة من خارج الواجهة كانت تقرأ كوكيز أي ملف تعريف
+    pick(&mut s.cookies_browser, COOKIE_BROWSERS, &d.cookies_browser);
     pick(&mut s.convert_dest, &["source", "output"], &d.convert_dest);
     for p in &mut s.projects {
         pick(&mut p.kind, KINDS, &d.kind);
@@ -385,6 +388,13 @@ fn sanitize(s: &mut Settings) {
     pick(&mut s.mobile_base, MOBILE_BASES, &d.mobile_base);
     s.mobile_folder = clean_folder_name(&s.mobile_folder);
 }
+
+/// المتصفحات في قائمة الإعدادات (BROWSERS في SettingsView.tsx)
+const COOKIE_BROWSERS: &[&str] = &["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium", "safari"];
+
+/// أكبر ملف نسخة احتياطية نقرؤه: الإعدادات والمشاريع بضعة كيلوبايتات، وملف فيديو اختير بالخطأ كان يُقرأ كله
+/// إلى الذاكرة قبل أن يُرفض (SEC-11)
+const BACKUP_MAX: u64 = 4 * 1024 * 1024;
 
 /// المجلدات العامة التي يقبلها MediaStore دون صلاحيات تخزين جديدة (U-76)
 pub const MOBILE_BASES: &[&str] = &["Download", "Movies", "Music", "DCIM", "Pictures"];
@@ -442,10 +452,11 @@ pub fn export_settings(state: tauri::State<SettingsState>, path: String) -> Resu
     if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
         return Err(AppError::with_detail("badInput", "backup must be a .json file"));
     }
-    if let Ok(old) = fs::read_to_string(target)
-        && serde_json::from_str::<serde_json::Value>(&old).is_err()
-    {
-        return Err(AppError::with_detail("badInput", "refusing to replace a file that is not JSON"));
+    if !may_replace_backup(target) {
+        return Err(AppError::with_detail(
+            "badInput",
+            "refusing to replace a file that is not a Khama backup",
+        ));
     }
     let json = serde_json::to_string_pretty(&*state.0.lock_ok()).expect("settings serialize");
     crate::persist::write_atomic(Path::new(&path), json.as_bytes())?;
@@ -455,6 +466,9 @@ pub fn export_settings(state: tauri::State<SettingsState>, path: String) -> Resu
 /// يقرأ ملف إعدادات مصدَّرًا ويرجعه بعد الترقية والتنقية؛ الواجهة تحفظه بـ save_settings
 #[tauri::command]
 pub fn read_settings_file(path: String) -> Result<Settings, AppError> {
+    if fs::metadata(&path)?.len() > BACKUP_MAX {
+        return Err(AppError::with_detail("settingsFile", "too large for a Khama backup"));
+    }
     let text = fs::read_to_string(&path)?;
     let mut s = parse_backup(&text)?;
     sanitize(&mut s);
@@ -466,6 +480,15 @@ pub fn read_settings_file(path: String) -> Result<Settings, AppError> {
         }
     }
     Ok(s)
+}
+
+/// يُستبدل ملف موجود إن كان نسخة احتياطية من خامة فقط (SEC-18). كان يكفي أن يكون JSON، فيُكتب فوق
+/// ‎settings.json‎ لبرنامج آخر (VS Code، المتصفح، لعبة)، وملف غير UTF-8 باسم ‎.json‎ لم يُفحص أصلًا
+fn may_replace_backup(target: &Path) -> bool {
+    match fs::symlink_metadata(target) {
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Ok(m) => m.is_file() && m.len() <= BACKUP_MAX && fs::read_to_string(target).is_ok_and(|t| parse_backup(&t).is_ok()),
+    }
 }
 
 /// مجلد على خادم في الشبكة (\\server أو \\?\UNC\)، لا المسار الطويل المحلي \\?\C:\ أو \\.\
@@ -506,7 +529,9 @@ pub fn save_cookies(app: AppHandle, content: String) -> Result<(), AppError> {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let out = clean_cookies(&content, now).map_err(AppError::new)?;
-    crate::persist::write_atomic_private(&cookies_path(&app)?, out.as_bytes())?;
+    let path = cookies_path(&app)?;
+    crate::persist::write_atomic_private(&path, out.as_bytes())?;
+    remove_cookie_leftovers(&path, false);
     Ok(())
 }
 
@@ -553,9 +578,26 @@ fn clean_cookies(content: &str, now: u64) -> Result<String, &'static str> {
 pub fn delete_cookies(app: AppHandle) -> Result<(), AppError> {
     let p = cookies_path(&app)?;
     if p.exists() {
-        fs::remove_file(p)?;
+        fs::remove_file(&p)?;
     }
+    remove_cookie_leftovers(&p, true);
     Ok(())
+}
+
+/// نسخ الكوكيز بجانب الملف: حفظ انقطع (‎cookies.txt.<pid>-<n>.tmp‎) أو ملف تالف نُقل جانبًا (‎.corrupt‎، ‎.unread‎).
+/// فيها جلسات الحسابات نفسها، وكانت تبقى بعد «احذف الكوكيز»، ولا تستثنيها قواعد نسخ أندرويد الاحتياطي (SEC-17).
+/// `all` = كلها (الحذف)، وإلا ملفات الحفظ المنقطع وحدها (بعد حفظ ناجح)
+fn remove_cookie_leftovers(cookies: &Path, all: bool) {
+    let (Some(dir), Some(name)) = (cookies.parent(), cookies.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
+    let prefix = format!("{name}.");
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with(&prefix) && (all || n.ends_with(".tmp")) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -570,6 +612,90 @@ mod tests {
         assert!(!is_share_path(r"\\?\C:\Users\me\Videos"));
         assert!(!is_share_path(r"\\.\D:\x"));
         assert!(!is_share_path(r"C:\Users\me\Videos"));
+    }
+
+    /// SEC-10: المتصفح من قائمة الإعدادات وحدها، فلا يصل yt-dlp «chrome:مسار» أو «+keyring»
+    #[test]
+    fn cookie_browser_comes_from_the_list() {
+        let mut s = Settings {
+            cookies_browser: "chrome".into(),
+            ..Default::default()
+        };
+        sanitize(&mut s);
+        assert_eq!(s.cookies_browser, "chrome");
+        for bad in [
+            r"chrome:C:\Users\x\AppData\Local\Google\Chrome\User Data\Profile 3",
+            "firefox+gnomekeyring",
+            "-v",
+            "",
+        ] {
+            s.cookies_browser = bad.into();
+            sanitize(&mut s);
+            assert_eq!(s.cookies_browser, Settings::default().cookies_browser, "{bad}");
+        }
+    }
+
+    /// SEC-17: بقايا حفظ منقطع ونسخ تالفة تُحذف مع الكوكيز، وملفات المجلد الأخرى تبقى
+    #[test]
+    fn cookie_leftovers_go_with_the_cookies() {
+        let dir = std::env::temp_dir().join(format!("khama-sec17-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let names = [
+            "cookies.txt",
+            "cookies.txt.4242-0.tmp",
+            "cookies.txt.corrupt",
+            "settings.json",
+            "cookies-old.txt",
+        ];
+        for n in names {
+            fs::write(dir.join(n), b"x").unwrap();
+        }
+        let cookies = dir.join("cookies.txt");
+        remove_cookie_leftovers(&cookies, false);
+        assert!(!dir.join("cookies.txt.4242-0.tmp").exists(), "حفظ منقطع");
+        assert!(
+            cookies.exists() && dir.join("cookies.txt.corrupt").exists(),
+            "بعد الحفظ تبقى الكوكيز نفسها"
+        );
+        remove_cookie_leftovers(&cookies, true);
+        assert!(!dir.join("cookies.txt.corrupt").exists());
+        assert!(dir.join("settings.json").exists() && dir.join("cookies-old.txt").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// SEC-18: النسخة الاحتياطية تُكتب فوق نسخة سابقة من خامة فقط
+    #[test]
+    fn backup_replaces_only_khama_backups() {
+        let dir = std::env::temp_dir().join(format!("khama-sec18-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let ours = dir.join("khama-backup.json");
+        fs::write(&ours, serde_json::to_string(&Settings::default()).unwrap()).unwrap();
+        let theirs = dir.join("settings.json");
+        fs::write(&theirs, r#"{"editor.fontSize": 14}"#).unwrap();
+        let binary = dir.join("data.json");
+        fs::write(&binary, [0xff, 0xfe, 0x00, 0x7b]).unwrap();
+        assert!(may_replace_backup(&dir.join("new.json")), "ملف جديد");
+        assert!(may_replace_backup(&ours), "نسخة سابقة من خامة");
+        assert!(!may_replace_backup(&theirs), "إعدادات برنامج آخر");
+        assert!(!may_replace_backup(&binary), "ملف غير نصي");
+        assert!(!may_replace_backup(&dir), "مجلد");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// SEC-11: ملف كبير لا يُقرأ إلى الذاكرة ليُرفض بعدها
+    #[test]
+    fn huge_backup_is_refused_before_reading() {
+        let dir = std::env::temp_dir().join(format!("khama-sec11-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("video.json");
+        let f = std::fs::File::create(&big).unwrap();
+        f.set_len(BACKUP_MAX + 1).unwrap();
+        drop(f);
+        let e = read_settings_file(big.to_string_lossy().into_owned()).unwrap_err();
+        assert_eq!(e.code, "settingsFile");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

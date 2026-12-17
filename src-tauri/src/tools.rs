@@ -378,6 +378,10 @@ pub async fn ensure_managed_ytdlp_locked(app: &AppHandle) -> Result<(), AppError
     ensure_managed_ytdlp(app).await
 }
 
+/// وسائط التحديث الذاتي: بلا ملفات إعدادات yt-dlp، فالمصدر قناة النسخة نفسها على GitHub دائمًا
+#[cfg_attr(mobile, allow(dead_code))]
+const UPDATE_ARGS: [&str; 2] = ["--ignore-config", "-U"];
+
 /// تحديث yt-dlp: يتصل بـ GitHub فقط عندما يضغط المستخدم الزر
 #[cfg(desktop)]
 #[tauri::command]
@@ -396,7 +400,9 @@ pub async fn update_ytdlp(app: AppHandle) -> Result<UpdateResult, AppError> {
         let _ = tokio::fs::copy(&backup, &path).await;
         let _ = tokio::fs::remove_file(&backup).await;
     };
-    let (ok, out, err) = match run_capture(&path, &["-U"]).await {
+    // --ignore-config كبقية الاستدعاءات (SEC-2): ملف إعدادات yt-dlp على الجهاز (‎%APPDATA%\yt-dlp\config.txt‎،
+    // أو yt-dlp.conf بجانب الملف) فيه ‎--update-to owner/repo‎ كان يجعل «تحديث» ينزّل الملف التنفيذي من مستودع آخر
+    let (ok, out, err) = match run_capture(&path, &UPDATE_ARGS).await {
         Ok(r) => r,
         Err(e) => {
             restore().await;
@@ -521,6 +527,12 @@ pub async fn can_impersonate(tools: &Tools) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn self_update_ignores_config_files() {
+        assert_eq!(UPDATE_ARGS, ["--ignore-config", "-U"]);
+        assert!(!UPDATE_ARGS.iter().any(|a| a.starts_with("--update-to")));
+    }
 
     #[test]
     fn ytdlp_always_ignores_user_config_and_gets_our_tools() {
