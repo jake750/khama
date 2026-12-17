@@ -402,6 +402,18 @@ pub fn clips(req: &DownloadRequest) -> Vec<(f64, f64)> {
         .filter(|(s, e)| s.is_finite() && e.is_finite() && *s >= 0.0 && *e > *s)
         .collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // في ملف واحد: مقطعان متداخلان يصيران مقطعًا واحدًا، وإلا تكرّر الجزء المشترك في الملف المدموج
+    // (سحب نهاية مقطع فوق بداية التالي). منفصلةً يبقى كل مقطع ملفًا كاملًا كما حُدّد
+    if req.join_clips {
+        let mut out: Vec<(f64, f64)> = Vec::with_capacity(v.len());
+        for (s, e) in v {
+            match out.last_mut() {
+                Some(last) if s < last.1 => last.1 = last.1.max(e),
+                _ => out.push((s, e)),
+            }
+        }
+        return out;
+    }
     v
 }
 
