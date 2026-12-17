@@ -73,15 +73,22 @@ export function isHttpUrl(s: string): boolean {
 export function mediaKey(url: string): string {
   try {
     const u = new URL(url.trim());
-    const host = u.hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
+    let host = u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, "");
     if (host === "youtu.be") return `yt:${u.pathname.slice(1).split("/")[0]}`;
-    if (host === "youtube.com" || host === "music.youtube.com") {
+    if (host === "youtube.com" || host === "music.youtube.com" || host === "youtube-nocookie.com") {
       const v = u.searchParams.get("v");
       if (v) return `yt:${v}`;
-      const m = u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]+)/);
+      const m = u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]+)/);
       if (m) return `yt:${m[1]}`;
     }
-    for (const k of [...u.searchParams.keys()]) if (/^(utm_|si$|igsh|fbclid$|feature$)/.test(k)) u.searchParams.delete(k);
+    // RDG-6: twitter.com وx.com موقع واحد، وزر المشاركة يضيف ‎?s=20&t=…‎ في X و‎?_r=1&_t=…‎ في TikTok
+    // و‎mibextid‎ في Facebook: كان الرابط نفسه لا يُعرف «نُزّل من قبل»
+    if (host === "twitter.com") host = "x.com";
+    const tracking =
+      host === "x.com"
+        ? /^(s|t|utm_.*|ref_src|ref_url)$/
+        : /^(utm_.*|si|igsh.*|fbclid|feature|pp|mibextid|rdid|share_url|_r|_t|is_from_webapp|sender_device|web_id|refer)$/;
+    for (const k of [...u.searchParams.keys()]) if (tracking.test(k)) u.searchParams.delete(k);
     return `${host}${u.pathname.replace(/\/+$/, "")}${u.search}`;
   } catch {
     return url.trim();
@@ -94,8 +101,13 @@ export function extractUrls(text: string): string[] {
   // علامات الاتجاه والمسافات الصفرية (تأتي مع النسخ من محادثات عربية) لا تعدّها \s، فكانت تلتصق بالرابط
   // وتغيّر معرّف الفيديو؛ والفاصلة العربية حدّ للرابط لا جزء منه («…/abc،وشاركه»)
   const clean = text.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ");
-  const raw = clean.match(/(?:https?:\/\/|(?<![\w./@])(?:www\.|youtu\.be\/))[^\s"'<>،؛]+/gi) ?? [];
-  const found = Array.from(new Set(raw.map((u) => trimUrlTail(/^https?:/i.test(u) ? u : `https://${u}`))));
+  // RDG-5: ومواقع الفيديو المعروفة مكتوبة بلا www (‎youtube.com/watch?v=…‎، ‎instagram.com/reel/…‎)
+  const raw = clean.match(new RegExp(`(?:https?://|(?<![\\w./@])(?:www\\.|${BARE_HOSTS}))[^\\s"'<>،؛“”‘’]+`, "gi")) ?? [];
+  // RDG-7: الفيديو نفسه بصيغتين في رسالة واحدة (youtu.be/ID وwatch?v=ID، أو بـ ?si=) يُنزَّل مرة
+  const keys = new Set<string>();
+  const found = raw
+    .map((u) => unwrapRedirect(dropGluedText(trimUrlTail(/^https?:/i.test(u) ? u : `https://${u}`))))
+    .filter((u) => !keys.has(mediaKey(u)) && keys.add(mediaKey(u)));
   // فقرة ملصوقة فيها رابط الفيديو ورابط صاحبه: نُسقط روابط الحسابات والقنوات (U-66).
   // رابط قناة وحده يبقى (قد يريد المستخدم تنزيل القناة كلها)
   if (found.length < 2) return found;
@@ -170,6 +182,57 @@ function isProfileUrl(url: string): boolean {
   if (host === "x.com" || host === "twitter.com" || host === "instagram.com") return parts.length === 1;
   if (host === "tiktok.com") return parts.length === 1 && parts[0].startsWith("@");
   return false;
+}
+
+/** صفحات التحويل التي تلفّ الرابط: [المضيف، المسار، اسم المعامل الذي فيه الرابط الحقيقي] */
+const REDIRECTS: [RegExp, RegExp, string][] = [
+  [/^(?:www\.)?google\.[a-z.]+$/, /^\/url$/, "q"],
+  [/^(?:www\.)?google\.[a-z.]+$/, /^\/url$/, "url"],
+  [/^l[m]?\.facebook\.com$|^l\.messenger\.com$/, /^\/l\.php$/, "u"],
+  [/^l\.instagram\.com$/, /^\/$/, "u"],
+  [/\.safelinks\.protection\.outlook\.com$/, /^\/$/, "url"],
+  [/^(?:www\.|m\.)?youtube\.com$/, /^\/redirect$/, "q"],
+  [/^(?:m\.)?vk\.com$/, /^\/away\.php$/, "to"],
+];
+
+/**
+ * RDG-12: رابط منسوخ من نتائج Google أو Messenger أو Instagram أو بريد Outlook أو وصف فيديو YouTube
+ * يلفّ الرابط الحقيقي في صفحة تحويل لا يقرؤها yt-dlp. نأخذ الرابط الذي في داخلها
+ */
+export function unwrapRedirect(url: string): string {
+  try {
+    const u = new URL(url);
+    for (const [host, path, key] of REDIRECTS) {
+      const inner = host.test(u.hostname.toLowerCase()) && path.test(u.pathname) ? u.searchParams.get(key) : null;
+      if (inner && isHttpUrl(inner)) return inner;
+    }
+  } catch {
+    // ليس رابطًا كاملًا: يبقى كما هو
+  }
+  return url;
+}
+
+/** مواقع فيديو تُعرف روابطها بلا https:// ولا www. (والنطاق الفرعي m. أو music. أو vm.) */
+const BARE_HOSTS = String.raw`(?:(?:m\.|music\.)?youtube\.com|youtu\.be|(?:vm\.|vt\.)?tiktok\.com|instagram\.com|x\.com|twitter\.com|(?:m\.)?facebook\.com|fb\.watch|soundcloud\.com|vimeo\.com|open\.spotify\.com|dailymotion\.com|twitch\.tv)/`;
+
+/** مواقع معرّفات روابطها لاتينية: حرف غير لاتيني في آخرها نصٌّ التصق بها في المحادثة */
+const ASCII_ID_HOSTS =
+  /^(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be|(?:vm\.|vt\.)?tiktok\.com|instagram\.com|x\.com|twitter\.com|fb\.watch|vimeo\.com|open\.spotify\.com)$/i;
+
+/**
+ * RDG-8: «https://youtu.be/abcDEF12345شاهد» (رابط ونص عربي بلا مسافة) كان يصل yt-dlp بمعرّف خاطئ.
+ * في المواقع ذات المعرّفات اللاتينية يُقطع الرابط عند أول حرف غير لاتيني، إلا في الوسوم والبحث
+ */
+function dropGluedText(url: string): string {
+  const at = url.search(/[^\x20-\x7e]/);
+  if (at < 0) return url;
+  try {
+    const u = new URL(url.slice(0, at));
+    if (!ASCII_ID_HOSTS.test(u.hostname) || /^\/(?:hashtag|results|explore|search|tags?)\b/i.test(u.pathname)) return url;
+  } catch {
+    return url;
+  }
+  return trimUrlTail(url.slice(0, at));
 }
 
 /** يحذف علامات الترقيم الملتصقة بآخر الرابط، ويُبقي القوس الختامي إن كان له قوس مفتوح داخل الرابط */
