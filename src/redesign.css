@@ -3,7 +3,6 @@
    يُحمَّل بعد styles.css فيتقدّم عليه عند التعارض.
    ===================================================================== */
 .card h2 {
-  font-size: var(--fs-card);
   font-weight: var(--fw-bold);
 }
 
@@ -30,10 +29,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 58px;
-  padding-inline: 20px 8px;
   border: 1.5px solid var(--border);
-  border-radius: var(--r-md);
   background: var(--bg);
   color: var(--text-faint);
   transition:
@@ -45,12 +41,9 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 42px;
-  min-width: 42px;
   justify-content: center;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-dim);
   font-weight: var(--fw-medium);
@@ -206,7 +199,6 @@ details.extras > summary::-webkit-details-marker {
 details.extras > summary > svg:last-child {
   margin-inline-start: auto;
   color: var(--text-faint);
-  transition: transform 0.25s var(--ease-out);
 }
 
 details.extras[open] > summary > svg:last-child {
@@ -339,10 +331,8 @@ details.extras[open] > summary > svg:last-child {
   max-width: min(460px, 80vw);
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: var(--r-sm);
   background: var(--surface);
   box-shadow: var(--shadow-2);
-  animation: rise-in 0.2s var(--ease-out);
 }
 
 .menu-item {
@@ -481,8 +471,6 @@ button.menu-item:hover {
   display: grid;
   justify-items: center;
   gap: 4px;
-  padding: 32px 20px 32px;
-  border: 1.5px dashed var(--border);
   border-radius: var(--r-lg);
   text-align: center;
   color: var(--text-dim);
@@ -620,20 +608,6 @@ button.menu-item:hover {
 .settings-nav button:hover {
   color: var(--text);
   background: var(--surface-2);
-}
-
-.settings-nav button[aria-current="true"] {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow:
-    inset 3px 0 0 var(--accent),
-    var(--shadow);
-}
-
-[dir="rtl"] .settings-nav button[aria-current="true"] {
-  box-shadow:
-    inset -3px 0 0 var(--accent),
-    var(--shadow);
 }
 
 .settings-content {
@@ -819,8 +793,6 @@ button.menu-item:hover {
 
 .empty-state {
   margin-top: var(--title-gap);
-  padding: var(--s-8) var(--s-5);
-  border: 1px dashed var(--border);
 }
 
 .card h2,
@@ -1091,8 +1063,6 @@ button.menu-item:hover {
   display: none;
 }
 
-/* ---------- الحالات الماضية: شفافية لا لون ---------- */
-
 /* ---------- الهاتف: حافة 16، وتبويبات سفلية زجاجية ---------- */
 @media (max-width: 560px) {
   :root {
@@ -1153,7 +1123,6 @@ button.menu-item:hover {
   }
 }
 
-/* ---------- جولة المراجعة الأولى ---------- */
 /* حالة الفراغ: نص هادئ بلا صندوق متقطّع (المتقطّع لمنطقة الإفلات فقط) */
 .empty-state {
   border: 0;
@@ -1312,8 +1281,6 @@ details.extras .schedule-row {
     display: none;
   }
 }
-
-/* الهاتف: الصورة بعرض البطاقة كاملًا، والعنوان والأزرار تحتها */
 
 /* شاشة الإقلاع (D-87) */
 .boot {
@@ -1659,15 +1626,9 @@ details.extras .schedule-row {
 }
 
 @media (min-width: 1280px) {
-  .container:has(> .slide-switch .cv-stage),
-  .container:has(.view > .cv-stage) {
-    max-width: 1840px;
-  }
   .view:has(> .cv-stage) {
     display: grid;
-    grid-template-columns: minmax(320px, 400px) minmax(0, 1fr) minmax(280px, 340px);
     /* صفوف للوسط، والأخير مرن يأخذ ما زاد من طول العمودين الجانبيين بدل أن يفرّق بين المعاينة والقائمة */
-    grid-template-rows: repeat(4, auto) 1fr;
     column-gap: var(--s-5);
     align-items: start;
   }
@@ -1680,9 +1641,6 @@ details.extras .schedule-row {
     grid-row: 1 / -1;
   }
   .view:has(> .cv-stage) > .cv-aside {
-    grid-column: 3;
-    grid-row: 1 / -1;
-    position: sticky;
     top: 0;
   }
   .view:has(> .cv-stage) > .jobs-header {
@@ -1711,19 +1669,11 @@ details.extras .schedule-row {
   }
   .cv-side .cat-nav {
     position: static;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .cv-side .preset-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   }
   /* الوصفة في عمود ضيق: الحفظ والتقدير والزر بعضها تحت بعض، والزر بعرض العمود */
-  .cv-aside .action-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .cv-aside .action-row > .spacer {
-    display: none;
-  }
   .cv-aside .action-row > .btn {
     justify-content: center;
   }

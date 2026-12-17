@@ -297,7 +297,6 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition: background-color 0.2s var(--ease-out);
 }
 
 .guide-row:hover {
@@ -338,7 +337,6 @@
 .guide-chevron {
   display: grid;
   color: var(--text-faint);
-  transition: transform 0.3s var(--ease-out);
 }
 
 .guide-item[data-open="true"] .guide-chevron {
