@@ -7,6 +7,37 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.73",
+    en: [
+      "Links are read better: links without https://, links wrapped by Google, Messenger or Outlook, and links with text glued to their end. The same video pasted twice becomes one, and «Already downloaded» knows that twitter.com is x.com.",
+      "Channel links list the channel's videos, Shorts and live streams instead of an empty list. Scheduled streams are left out, 24-hour streams are marked «Live now» and not ticked, and Spotify artist and spotify.link links open their songs.",
+      "Exact durations for WebM screen recordings and variable-bitrate AAC and MP3. Audio covers show as the thumbnail, files with several audio tracks say so, a file still being copied says it is incomplete, and ten more file types are accepted.",
+      "Web pages with a single video and HLS links show length, qualities and sizes. «Ready for editing» no longer re-encodes a file because of its cover picture, and watch folders skip downloads that are still being merged.",
+      "A pasted link is read at once, and the same link in Download then Reels is read only once. History opens faster, and the first before/after frames and size estimate in Convert appear right away.",
+      "Trimming in Convert shows the file and works with I, O, Space and the arrow keys; trim times show tenths of a second. In the studio, undo brings back part edges after keeping a pause, and keys that change nothing no longer add undo steps.",
+      "Quran pause marks are no longer counted as subtitle words, and overlapping clips are downloaded once when joined.",
+      "Removing a single job card can be undone. Clearer messages when a link check fails, a links file is over 1 MB, notifications are blocked or the clipboard is busy. Deleting saved cookies and cancelling a Reels analysis ask first.",
+      "History offers «Show everything» when nothing matches, studio export says how many clips were added, and keyboard focus and screen-reader labels are better in the tour, playlists and lists.",
+      "Design: the studio caption line is centred as in the exported Reel, the page no longer shifts sideways when a scrollbar appears, the studio player fits short windows, and on the phone the theme cards fit one line and the Download button no longer covers content.",
+      "Lighter: about 200 unused style rules are gone, a 186 KB logo image in every build is now 14 KB, folder watching sleeps when no folder is on, and progress bars use much less CPU in a long job list.",
+      "Privacy and safety: items a password manager marks as private are never auto-pasted, and the «Link copied» notice shows only the site. Copied error reports hide passwords in links and your user folder, «Delete cookies» also removes leftover copies, and a settings backup never overwrites another file.",
+    ],
+    ar: [
+      "الروابط تُقرأ أفضل: الروابط بدون https://، والروابط الملفوفة من جوجل وماسنجر وأوتلوك، والروابط الملتصق بآخرها نص. الفيديو الملصوق مرتين يصير رابطًا واحدًا، و«نُزّل من قبل» يعرف أن twitter.com هو x.com.",
+      "روابط القنوات تعرض فيديوهات القناة والـShorts والبث بدل قائمة فارغة. البث المجدول لا يظهر، والبث المستمر 24 ساعة يُعلَّم «بث مباشر الآن» ولا يُحدَّد، وروابط الفنانين في سبوتيفاي وspotify.link تفتح أغانيها.",
+      "مدة دقيقة لتسجيلات الشاشة بصيغة WebM ولملفات AAC وMP3 متغيرة المعدل. غلاف الملف الصوتي يظهر صورةً مصغرة، والملف ذو مسارات الصوت المتعددة يذكر ذلك، والملف الذي ما زال يُنسخ يقال إنه غير مكتمل، وعشر صيغ جديدة مقبولة.",
+      "صفحات الويب ذات الفيديو الواحد وروابط HLS تعرض المدة والجودات والأحجام. «جاهز للتعديل» لم يعد يعيد ترميز الملف بسبب صورة غلافه، ومجلدات المراقبة تتجاهل التنزيلات التي لم يكتمل دمجها.",
+      "الرابط الملصوق يُقرأ فورًا، والرابط نفسه في التنزيل ثم الريلز يُقرأ مرة واحدة. السجلّ يفتح أسرع، وأول معاينة قبل/بعد وأول تقدير للحجم في المحوّل يظهران فورًا.",
+      "القص في المحوّل يعرض الملف ويعمل بـ I وO والمسافة والأسهم، وأوقات القص بأعشار الثانية. في الاستوديو: التراجع بعد إبقاء وقفة يرجع حدود الأجزاء، والمفاتيح التي لا تغيّر شيئًا لم تعد تضيف خطوات تراجع.",
+      "علامات الوقف في الآيات لا تُحسب كلمات في الترجمة، والمقاطع المتداخلة تُنزَّل مرة واحدة حين تُدمج.",
+      "يمكن التراجع عن إزالة بطاقة واحدة. رسائل أوضح حين يفشل فحص رابط، أو يتجاوز ملف الروابط 1 MB، أو تُحظر الإشعارات، أو تكون الحافظة مشغولة. حذف الكوكيز المحفوظة وإلغاء تحليل الريلز يطلبان تأكيدًا.",
+      "السجلّ يعرض «اعرض الكل» حين لا تطابق النتائج، والتصدير من الاستوديو يقول كم مقطعًا أُضيف، والتنقل بلوحة المفاتيح وقارئ الشاشة أفضل في الجولة وقوائم التشغيل والقوائم.",
+      "التصميم: سطر الترجمة في الاستوديو في الوسط كما في الريل المصدَّر، والصفحة لا تقفز جانبًا حين يظهر شريط التمرير، ومشغّل الاستوديو يناسب النوافذ القصيرة، وعلى الهاتف بطاقات المظهر في سطر واحد وزر التنزيل لا يغطي ما تحته.",
+      "أخف: حُذفت نحو 200 قاعدة تنسيق لا أثر لها، وصورة الشعار في كل نسخة صارت 14 KB بدل 186، والمراقبة تنام حين لا يوجد مجلد مفعّل، وأشرطة التقدم أخف كثيرًا على المعالج في قائمة عمليات طويلة.",
+      "الخصوصية والأمان: ما يعلّمه مدير كلمات السر خاصًا لا يُلصق تلقائيًا أبدًا، وإشعار «رابط منسوخ» يذكر الموقع فقط. «انسخ للتقرير» يخفي كلمات السر في الروابط ومجلد المستخدم، و«احذف الكوكيز» يحذف النسخ المتبقية، والنسخة الاحتياطية للإعدادات لا تُكتب فوق ملف آخر.",
+    ],
+  },
+  {
     version: "0.3.72",
     en: [
       "Videos found on ordinary web pages can be trimmed: their length is now read from the file itself, and the trim panel shows a preview.",

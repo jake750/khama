@@ -19,3 +19,7 @@ Talk to the user in Arabic.
 - Run it as five parallel sessions (`fresh` context, own worktree), one per log, each owning only that log's files (table in the README). New IDs continue each log's numbering.
 - Each session: commit and push to `main` after every 10–20 items (usage limits stop all five at once), never `npm run release`, no edits to `docs/DECISIONS.md`, `docs/TESTING.md`, `src/changelog.ts`.
 - The parent session checks the combined `main` (tests, clippy, CSS budget 140 KB, and the converter suite if `args.rs`/`run.rs` changed), writes the release notes and docs, then releases once.
+
+## Eight-area improvements (December 2026)
+- Round 1 stopped early at the user's request: 102 items in 0.3.73 (design, lightness, speed, performance, editing tools, reading links and files, UX, security). To continue: `docs/improve-2026-12/README.md` (rules, ports 1431–1438, decisions waiting for the user), then each log's "Next".
+- Same set-up as the Reels review: one fresh session per area in its own worktree, `KHAMA_PORT=<port>` for the dev server and e2e, the parent checks and releases once.

@@ -33,6 +33,23 @@ On 2026-12-17 the user asked for 20 fixes in each of eight areas, each area in i
 
 ## Rounds
 
-| Round | Released in | DSN | LGT | SPD | PRF | EDT | RDG | UXP | SEC |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | | | | | | | | | |
+| Round | Released in | DSN | LGT | SPD | PRF | EDT | RDG | UXP | SEC | Total |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.3.73 | 16 | 3 | 6 | 1 | 16 | 20 | 20 | 20 | **102** |
+
+Round 1 was cut short: the user asked to stop at the first chance and release (2026-12-17), and the 5-hour usage limit stopped five sessions mid-wrap-up. Every session committed only finished, checked items. Each log ends with a "Next" list to resume from.
+
+## Checked by the parent on the combined main (0.3.73)
+
+Types, ESLint, Prettier, Vitest, Rust tests, clippy (desktop and Android with the local NDK), size budget, `npm audit`. `convert/run.rs` changed (SEC-1: `queue_convert` refuses paths that are not existing local files) but not the ffmpeg arguments, so the converter suite was not re-run. CSP change (SEC-6) only adds `object-src`, `base-uri` and `form-action` set to `'none'`.
+
+## Waiting for the user
+
+- **SPD:** use the unpacked yt-dlp build on Windows (starts much faster, but «Update yt-dlp» would have to download the zip instead of `-U`). Measure on a quiet machine first.
+- **SEC:** the Android FileProvider shares the whole cache folder (cookie copies and job folders); `app-update/` would be enough, but the in-app update could not be tried on a phone.
+- **SEC:** imported settings keep output folders on a network share (`\\server\share`), which sends the Windows sign-in hash to that server; clearing them would also hit people restoring their own NAS setup.
+- **PRF:** F23 (history rewritten with fsync twice per download) is still the user's call.
+
+## Not tried yet
+
+The built app as a whole (sessions checked the dev mock, unit tests and real files through `khama-bench`; SPD and LGT-3 were not run in a build). EDT-15 (overlapping clips joined) in a real download; EDT-16 (trim preview in Convert) and SEC's APK link check on Android.
