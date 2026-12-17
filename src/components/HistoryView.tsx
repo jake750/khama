@@ -329,7 +329,23 @@ export const HistoryView = memoView(function HistoryView(props: {
           ))}
         </div>
       )}
-      {any && shown.length === 0 && <p className="faint text-center">{t.historyNoMatch}</p>}
+      {/* لا نتائج: زر يعيد كل شيء بدل البحث عن أي مرشّح بقي مفعّلًا (UXP-3) */}
+      {any && shown.length === 0 && (
+        <div className="faint text-center">
+          <p>{t.historyNoMatch}</p>
+          <button
+            className="btn btn-sm mt-2"
+            onClick={() => {
+              setQ("");
+              setKind("all");
+              setSince("all");
+              searchBox.current?.focus();
+            }}
+          >
+            {t.historyShowAll}
+          </button>
+        </div>
+      )}
 
       {shown.map((g) => (
         <section key={g.label} className="history-group">
@@ -388,14 +404,18 @@ export const HistoryView = memoView(function HistoryView(props: {
                     <button
                       className="icon-btn sm"
                       title={t.openFile}
-                      aria-label={t.openFile}
+                      aria-label={`${t.openFile}: ${e.title}`}
                       onClick={() => api.openFile(e.file).catch(fail)}
                     >
                       <Icon name="eye" size={16} />
                     </button>
                   )}
                   {e.exists && !isMobile && (
-                    <button className="btn btn-sm" onClick={() => api.revealFile(e.file).catch(fail)}>
+                    <button
+                      className="btn btn-sm"
+                      aria-label={`${t.showInFolder}: ${e.title}`}
+                      onClick={() => api.revealFile(e.file).catch(fail)}
+                    >
                       <Icon name="folder" size={16} /> {t.showInFolder}
                     </button>
                   )}
@@ -403,21 +423,26 @@ export const HistoryView = memoView(function HistoryView(props: {
                     <button
                       className="icon-btn sm"
                       title={t.sendToConvert}
-                      aria-label={t.sendToConvert}
+                      aria-label={`${t.sendToConvert}: ${e.title}`}
                       onClick={() => props.onConvert!(e.file)}
                     >
                       <Icon name="convert" size={16} />
                     </button>
                   )}
                   {e.kind !== "convert" && (
-                    <button className="btn btn-sm" onClick={() => props.onDownloadAgain(e)} title={t.downloadAgain}>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => props.onDownloadAgain(e)}
+                      title={t.downloadAgain}
+                      aria-label={`${t.downloadAgain}: ${e.title}`}
+                    >
                       <Icon name="retry" size={16} /> <span className="hide-sm">{t.downloadAgain}</span>
                     </button>
                   )}
                   <button
                     className="icon-btn sm"
                     title={e.kind === "convert" ? t.copySourcePath : t.copyLink}
-                    aria-label={e.kind === "convert" ? t.copySourcePath : t.copyLink}
+                    aria-label={`${e.kind === "convert" ? t.copySourcePath : t.copyLink}: ${e.title}`}
                     onClick={() =>
                       writeText(e.url)
                         .then(() => props.toast(t.toastCopied))

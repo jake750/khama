@@ -12,7 +12,8 @@ export interface MenuItem {
 }
 
 /** قائمة «⋯» للأفعال الثانوية: تُغلق بالنقر خارجها أو بـ Escape (D-25) */
-export function MoreMenu(props: { label: string; items: MenuItem[] }) {
+/** name = ما يُقرأ لقارئ الشاشة إن اختلف عن التلميح (اسم العنصر مع الفعل في قائمة بطاقات) */
+export function MoreMenu(props: { label: string; items: MenuItem[]; name?: string }) {
   const [open, setOpen] = useState(false);
   const [shown, leaving] = usePresence(open || null, D_ANTICIPATE);
   const box = useRef<HTMLDivElement>(null);
@@ -112,7 +113,7 @@ export function MoreMenu(props: { label: string; items: MenuItem[] }) {
         type="button"
         className="icon-btn sm"
         title={props.label}
-        aria-label={props.label}
+        aria-label={props.name ?? props.label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {

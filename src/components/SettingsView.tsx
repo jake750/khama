@@ -285,7 +285,7 @@ export const SettingsView = memoView(function SettingsView(props: {
         </Section>
 
         <DownloadsSection settings={s} update={update} />
-        <BackgroundSection settings={s} update={update} />
+        <BackgroundSection settings={s} update={update} toast={props.toast} />
         {<ProjectsSection settings={s} live={props.live} update={update} outputDir={props.outputDir} toast={props.toast} />}
         <CookiesSection settings={s} update={update} toast={props.toast} />
         {!isMobile && <WatchSection settings={s} live={props.live} update={update} toast={props.toast} />}
@@ -586,7 +586,7 @@ function DownloadsSection(props: { settings: Settings; update: (p: Partial<Setti
   );
 }
 
-function BackgroundSection(props: { settings: Settings; update: (p: Partial<Settings>) => void }) {
+function BackgroundSection(props: { settings: Settings; update: (p: Partial<Settings>) => void; toast: Toast }) {
   const { t } = useI18n();
   const { settings: s, update } = props;
   return (
@@ -597,7 +597,14 @@ function BackgroundSection(props: { settings: Settings; update: (p: Partial<Sett
           onChange={async (notify) => {
             update({ notify });
             // نطلب الإذن الآن، حين يفهم المستخدم لماذا، لا بعد أول تنزيل (T-75)
-            if (notify && !(await isPermissionGranted().catch(() => true))) await requestPermission().catch(logError("notifyPermission"));
+            // UXP-11: رفض النظام كان يُبقي الخيار مفعّلًا ولا يصل إشعار ولا يقول أحد لماذا
+            if (notify && !(await isPermissionGranted().catch(() => true))) {
+              const answer = await requestPermission().catch(() => "denied");
+              if (answer !== "granted") {
+                update({ notify: false });
+                props.toast(t.notifyDenied);
+              }
+            }
           }}
           title={t.notifyTitle}
           hint={t.notifyHint}
@@ -786,6 +793,8 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
   const [hasSaved, setHasSaved] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // UXP-12: كوكيز تسجيل الدخول تُحذف من القرص بلا رجعة: تأكيد قبلها، لا نقرة واحدة
+  const [confirmNode, confirm] = useConfirm();
 
   useEffect(() => {
     api.hasSavedCookies().then(setHasSaved).catch(logError("hasSavedCookies"));
@@ -804,6 +813,7 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
   }
 
   async function remove() {
+    if (!(await confirm(t.deleteSaved, t.cookiesDeleteBody))) return;
     // «حُذفت» بعد نجاح الحذف فقط: كوكيز تسجيل الدخول على القرص شأن خصوصية
     try {
       await api.deleteCookies();
@@ -823,6 +833,7 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
 
   return (
     <Section id="cookies" title={t.cookiesTitle} intro={t.cookiesIntro}>
+      {confirmNode}
       <div className="stack">
         <div className="radio-list" role="radiogroup" aria-label={t.cookiesTitle}>
           {modes.map((m) => (

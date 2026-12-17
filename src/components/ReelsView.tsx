@@ -301,6 +301,14 @@ export const ReelsView = memoView(function ReelsView(props: {
     focusInput.current = false;
     input.current?.focus();
   });
+  // UXP-19: «إلغاء» في لوحة المشروع كان يوقف تحليلًا طويلًا (whisper) بنقرة واحدة ثم تختفي اللوحة:
+  // الضغطة الأولى تطلب تأكيدًا كبطاقات المهام (U-28)، وبعد الإلغاء أو الإخفاء يعود التركيز إلى حقل الرابط
+  const [cancelArmed, setCancelArmed] = useState(false);
+  useEffect(() => {
+    if (!cancelArmed) return;
+    const tm = window.setTimeout(() => setCancelArmed(false), 3000);
+    return () => window.clearTimeout(tm);
+  }, [cancelArmed]);
   /** ما بدأ أو مُسح لا يعود من الحافظة عند الرجوع إلى النافذة (ولو لصقه المستخدم بنفسه) */
   const markSeen = () => {
     // ما لصقته خامة مسجَّل كاملًا (قد يكون في الحافظة أكثر من رابط): استبداله بالأول يعيد لصقه
@@ -503,13 +511,28 @@ export const ReelsView = memoView(function ReelsView(props: {
           )}
           <div className="reels-project-actions">
             {!project.active && props.onHideProject && (
-              <button className="btn btn-sm btn-ghost" title={t.reelsProjectHideHint} onClick={props.onHideProject}>
+              <button
+                className="btn btn-sm btn-ghost"
+                title={t.reelsProjectHideHint}
+                onClick={() => {
+                  focusInput.current = true;
+                  props.onHideProject!();
+                }}
+              >
                 <Icon name="x" size={16} /> {t.reelsProjectHide}
               </button>
             )}
             {project.active && props.onCancelProject && (
-              <button className="btn btn-sm btn-ghost" onClick={props.onCancelProject}>
-                <Icon name="x" size={16} /> {t.cancel}
+              <button
+                className={`btn btn-sm btn-ghost ${cancelArmed ? "armed" : ""}`}
+                onClick={() => {
+                  if (!cancelArmed) return setCancelArmed(true);
+                  setCancelArmed(false);
+                  focusInput.current = true;
+                  props.onCancelProject!();
+                }}
+              >
+                <Icon name="x" size={16} /> {cancelArmed ? t.cancelConfirm : t.cancel}
               </button>
             )}
             {project.failed && props.onRetryProject && (

@@ -246,6 +246,8 @@ export const DownloadView = memoView(function DownloadView(props: {
     if (props.inject && props.inject.n !== session.lastInject) {
       session.lastInject = props.inject.n;
       setUrl(props.inject.url);
+      // UXP-15: «نزّله مرة أخرى» من السجل أو ملف روابط: التركيز في الحقل، فيعمل Enter بعد الفحص كما يقول الدليل
+      requestAnimationFrame(() => input.current?.focus());
     }
   }, [session, props.inject]);
 
@@ -534,6 +536,8 @@ export const DownloadView = memoView(function DownloadView(props: {
             inputMode="url"
             enterKeyHint="go"
             aria-invalid={shown.status === "error" || !!startError || undefined}
+            // قارئ الشاشة يسمع سبب الخطأ من الحقل نفسه، كما في تبويب الريلز (UXP-2)
+            aria-describedby={(shown.status === "error" && !multiLinks) || startError ? "download-field-error" : undefined}
             autoFocus={!isMobile}
             onChange={(e) => {
               setUrl(e.target.value);
@@ -590,8 +594,12 @@ export const DownloadView = memoView(function DownloadView(props: {
         )}
       </div>
 
-      {shown.status === "error" && !multiLinks && <ErrorBox error={shown.error} inline onFix={fix} onCookies={useBrowserCookies} />}
-      {startError && <ErrorBox error={startError} inline onFix={fix} onCookies={useBrowserCookies} />}
+      {((shown.status === "error" && !multiLinks) || startError) && (
+        <div id="download-field-error">
+          {shown.status === "error" && !multiLinks && <ErrorBox error={shown.error} inline onFix={fix} onCookies={useBrowserCookies} />}
+          {startError && <ErrorBox error={startError} inline onFix={fix} onCookies={useBrowserCookies} />}
+        </div>
+      )}
       {before && !multiLinks && (
         <div className="alert info already">
           <Icon name="history" size={16} />
@@ -765,7 +773,8 @@ export const DownloadView = memoView(function DownloadView(props: {
 
       {!ready && (
         <div className="faint options-locked">
-          <Icon name="info" size={16} /> {t.pasteFirst}
+          {/* بعد فحص فشل الرابط موجود: «الصق رابطًا أولًا» كان يناقض ما في الحقل (UXP-1) */}
+          <Icon name="info" size={16} /> {shown.status === "error" ? t.pasteFixFirst : t.pasteFirst}
         </div>
       )}
       <div className={`options-wrap ${ready ? "" : "locked"}`} inert={!ready || undefined}>

@@ -105,6 +105,10 @@ export function PlaylistPanel(props: {
     return `${formatDuration(c.clips[0].start)}–${formatDuration(c.clips[0].end)}`;
   };
 
+  /** UXP-9: «تم» و«العنصر كاملًا» يختفيان بنقرتهما، فكان التركيز يسقط إلى أول الصفحة: يعود إلى زر قص العنصر */
+  const backToRow = (i: number) =>
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`.playlist [data-trim="${i}"]`)?.focus());
+
   const toggle = (set: Set<number>, i: number) => {
     const next = new Set(set);
     if (next.has(i)) next.delete(i);
@@ -165,7 +169,16 @@ export function PlaylistPanel(props: {
                 </span>
               </label>
               {on && (
-                <button className="pl-stem" aria-pressed={trimmed} aria-expanded={editing} onClick={() => openTrim(i)} title={t.trimToggle}>
+                <button
+                  className="pl-stem"
+                  data-trim={i}
+                  aria-pressed={trimmed}
+                  aria-expanded={editing}
+                  onClick={() => openTrim(i)}
+                  title={t.trimToggle}
+                  // 450 زرًّا اسمها «قص»: قارئ الشاشة يسمع العنصر معه (UXP-8)
+                  aria-label={`${trimLabel(c)}: ${e.title}`}
+                >
                   <Icon name="scissors" size={16} />
                   <span className="ltr-num">{trimLabel(c)}</span>
                 </button>
@@ -176,6 +189,7 @@ export function PlaylistPanel(props: {
                   aria-pressed={picked.has(i)}
                   onClick={() => props.onPicked((cur) => toggle(cur, i))}
                   title={props.pickLabel}
+                  aria-label={`${props.pickLabel}: ${e.title}`}
                 >
                   <Icon name={picked.has(i) ? "check" : "plus"} size={16} />
                   <span>{props.pickLabel}</span>
@@ -200,11 +214,23 @@ export function PlaylistPanel(props: {
                       />
                       <div className="pl-clip-actions">
                         {trimmed && (
-                          <button className="btn btn-sm btn-ghost" onClick={() => props.onClips(i, null)}>
+                          <button
+                            className="btn btn-sm btn-ghost"
+                            onClick={() => {
+                              props.onClips(i, null);
+                              backToRow(i);
+                            }}
+                          >
                             {t.plTrimReset}
                           </button>
                         )}
-                        <button className="btn btn-sm" onClick={() => setOpen(null)}>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setOpen(null);
+                            backToRow(i);
+                          }}
+                        >
                           {t.plTrimDone}
                         </button>
                       </div>

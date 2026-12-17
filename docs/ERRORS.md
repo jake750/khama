@@ -76,7 +76,7 @@ Failed job cards show the same fix button (cookies, update yt-dlp) as the main e
 | `noDownloadsDir` | Couldn't find your Downloads folder. Choose a save folder in Settings. | — |
 | `outputDirCreate` | Couldn't create the save folder. Choose another one in Settings. | — |
 | `invalidUrl` | Paste a valid link starting with http:// or https:// | — |
-| `toolMissing` | The {param} tool is missing. Please reinstall Khama. | — |
+| `toolMissing` | The {param} tool is missing. Reinstall Khama to bring it back. | — |
 | `probeFileFailed` | Couldn't inspect the file after downloading. The file is saved; try opening it, or download it again. | — |
 | `convertFailed` | The download finished but converting it for editing failed. Try again with Edit-ready off to keep the original file, then convert it in the Convert tab. | — |
 | `moveFailed` | Couldn't move the file to the save folder. Check write permission and free space. | — |

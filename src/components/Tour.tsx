@@ -109,6 +109,24 @@ export function Tour<Tab extends string>(props: { steps: TourStep<Tab>[]; onTab:
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // UXP-7: الخطوة الأولى تُرسم مخفية حتى يُحسب مكانها، والتركيز على عنصر مخفي لا يحدث، فكان يبقى على الصفحة
+  // خلف الجولة. وعند الإغلاق يعود إلى زر «ابدأ الجولة» إن بقي، وإلا إلى حقل الشاشة الظاهرة أو تبويبها
+  const placed = pos != null;
+  useEffect(() => {
+    if (placed && !card.current?.contains(document.activeElement)) next.current?.focus({ preventScroll: true });
+  }, [placed]);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      // بعد أن تُزال inert عن الواجهة في الرسم التالي
+      requestAnimationFrame(() => {
+        if (opener?.isConnected && opener !== document.body && !opener.closest("[inert]")) return opener.focus();
+        const field = [...document.querySelectorAll<HTMLElement>("main .url-input")].find((el) => el.offsetParent);
+        (field ?? document.querySelector<HTMLElement>('.tab[aria-current="page"]'))?.focus();
+      });
+    };
+  }, []);
+
   // المحتوى الجديد يدخل بهدوء، والتركيز على زر «التالي»
   useLayoutEffect(() => {
     next.current?.focus({ preventScroll: true });

@@ -626,6 +626,9 @@ export default function App() {
   }, []);
   // الملف نُقل أو حُذف (يحدث كثيرًا: الممنتج ينقل الملفات لمجلد المشروع): رسالة بدل نقرة بلا أثر
   const fileFailed = (e: unknown) => toast(errorText(t, asAppError(e)));
+  // UXP-16: خطوة تبدأ بعد أخرى (تحويل بعد الذكاء الاصطناعي، تصدير المقاطع، القص هنا، حذف الصمت، تحليل المواضيع)
+  // كان رفضُ بدئها يُكتب في السجل وحده: البطاقة تومض وتختفي، أو لا يحدث شيء
+  const startFailed = (e: unknown) => toast(errorText(tRef.current, asAppError(e)));
   // تحميل الدليل مسبقًا بعد الإقلاع بقليل: فتحه لاحقًا فوري بلا فراغ
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -856,7 +859,7 @@ export default function App() {
         // يُسجَّل قبل البدء، فلا يسبقه حدث «اكتمل» من عملية قصيرة
         afterDownload.current.set(id, (file) => {
           const n = next(file);
-          startConvert(n.req, title, n.meta).catch(logError("chainConvert"));
+          startConvert(n.req, title, n.meta).catch(startFailed);
         });
         return api.startConvert(first, id).catch((e) => {
           afterDownload.current.delete(id);
@@ -960,11 +963,20 @@ export default function App() {
         // ملف .txt فيه روابط يذهب لحقل التنزيل، لا للمحوّل (U-51)
         const texts = p.paths.filter((x) => x.toLowerCase().endsWith(".txt"));
         if (texts.length) {
-          Promise.all(texts.map((x) => api.readLinksFile(x).catch(() => "")))
+          // UXP-14: ملف أكبر من 1 MB كان يُبلَّغ «لا روابط فيه»: رسالة الرفض نفسها تقول السبب وما يُفعل
+          let refused: unknown = null;
+          Promise.all(
+            texts.map((x) =>
+              api.readLinksFile(x).catch((e) => {
+                refused ??= e;
+                return "";
+              }),
+            ),
+          )
             .then((all) => {
               const links = extractUrls(all.join(" "));
               // ملف نصي بلا روابط: نقول ذلك بدل إفلات بلا أثر (R2-87)
-              if (!links.length) return toast(tRef.current.noLinksInFile);
+              if (!links.length) return toast(refused ? errorText(tRef.current, asAppError(refused)) : tRef.current.noLinksInFile);
               // على قسم الريلز: أول رابط إلى حقله (RV-73). كان ينقل إلى التنزيل ويضع الروابط هناك
               if (tabNowRef.current === "reels") {
                 setReelsInject({ source: links[0], n: Date.now() });
@@ -1335,7 +1347,7 @@ ${navigator.userAgent}`).catch(() => {})
       },
       baseName(input),
       `${t.splitHere} · ${presetById(preset)?.name[lang] ?? preset}`,
-    ).catch(logError("splitHere"));
+    ).catch(startFailed);
   };
 
   /** صيغة الناتج عند القص والحذف: بنفس عائلة المصدر (ملف من التنزيلات قد لا يكون في قائمة المحوّل) */
@@ -1374,7 +1386,7 @@ ${navigator.userAgent}`).catch(() => {})
       },
       baseName(input),
       `${label} · ${presetById(preset)?.name[lang] ?? preset}`,
-    ).catch(logError("removeFound"));
+    ).catch(startFailed);
   };
 
   /**
@@ -1386,6 +1398,8 @@ ${navigator.userAgent}`).catch(() => {})
     // فيديو واحد أو تايم لاين: المقاطع المتداخلة مقطع واحد (ملف لكل مقطع يبقى كما اختير)
     const sections = o.join || o.as === "timeline" ? mergeRanges(picked) : picked;
     const input = j.convert.inputs[0];
+    // UXP-18: المقاطع تُضاف خلف الاستوديو المفتوح بلا أي علامة، فكانت نقرة ثانية تصدّرها كلها مرتين
+    if (!o.as || o.as === "video") toast(t.exportQueued(o.join ? 1 : sections.length));
     if (/^https?:\/\//.test(input)) {
       exportFromUrl(j, input, sections, o);
       return;
@@ -1436,7 +1450,7 @@ ${navigator.userAgent}`).catch(() => {})
           const shifted = o.marks && { ...o, marks: o.marks.map((m) => ({ ...m, start: m.start - from, end: m.end - from })) };
           if (id != null) afterDownload.current.set(id, (file) => exportFromFile(moved, file, secs.map(shift), shifted || o));
         })
-        .catch(logError("exportFromUrl"));
+        .catch(startFailed);
     }
   };
 
@@ -1515,7 +1529,7 @@ ${navigator.userAgent}`).catch(() => {})
       const title = name || `${baseName(input)} · ${formatTimecode(start)}`;
       const meta = `${label} · ${presetById(preset)?.name[lang] ?? preset}`;
       if (!name || isMobile) {
-        startConvert(convert, title, meta, undefined, false, "reels").catch(logError("exportTopics"));
+        startConvert(convert, title, meta, undefined, false, "reels").catch(startFailed);
         return;
       }
       // عنوان الموضوع اسمًا للملف (R3-U5): يُعاد تسمية الناتج حين يكتمل، ومعه ترجمته وسطره في السجلّ
@@ -1530,7 +1544,7 @@ ${navigator.userAgent}`).catch(() => {})
           afterDownload.current.delete(id);
           throw e;
         });
-      }).catch(logError("exportTopics"));
+      }).catch(startFailed);
     });
   };
 
@@ -1609,13 +1623,14 @@ ${navigator.userAgent}`).catch(() => {})
         if (j.thumbnail) setJobs((prev) => prev.map((x) => (x.id === id && !x.thumbnail ? { ...x, thumbnail: j.thumbnail } : x)));
         setTab(isMobile ? "convert" : "reels");
       })
-      .catch(logError("findTopics"));
+      .catch(startFailed);
   };
 
   const copyText = (text: string, note?: string) => {
     writeText(text)
       .then(() => toast(note ?? t.toastCopied))
-      .catch(logError("copyText"));
+      // UXP-17: حافظة يمسكها برنامج آخر: كان المستخدم يلصق ما كان فيها قبلُ دون أن يعرف
+      .catch(() => toast(t.topicTextCopyFailed));
   };
 
   const copyMarkers = (j: Job) => {
@@ -1623,7 +1638,7 @@ ${navigator.userAgent}`).catch(() => {})
     // أين يُلصق؟ نقول ذلك بدل «تم النسخ» وحدها (U-60)
     writeText(text)
       .then(() => toast(t.timesCopied))
-      .catch(logError("copyMarkers"));
+      .catch(() => toast(t.topicTextCopyFailed));
   };
 
   const jobActions: JobActions = {
@@ -1631,7 +1646,13 @@ ${navigator.userAgent}`).catch(() => {})
     retry,
     fix: fixJob,
     cookies: cookiesAndRetry,
-    remove: (j) => setJobs((p) => p.filter((x) => x.id !== j.id)),
+    // UXP-13: × على بطاقة واحدة بلا «تراجع» (بطاقة فاشلة ليست في السجل فتضيع بطلبها)، والتركيز كان يسقط إلى الصفحة
+    remove: (j) => {
+      const card = document.querySelector(`[data-job-id="${j.id}"]`);
+      const near = (card?.nextElementSibling ?? card?.previousElementSibling)?.querySelector<HTMLElement>("button");
+      removeJobs([j]);
+      requestAnimationFrame(() => (near?.isConnected ? near : document.querySelector<HTMLElement>(".jobs-header h3"))?.focus());
+    },
     startNow: (j) => void api.startNow(j.id).catch(logError("startNow")),
     reveal: (file) => void api.revealFile(file).catch(fileFailed),
     open: (file) => void api.openFile(file).catch(fileFailed),
@@ -1899,7 +1920,7 @@ ${navigator.userAgent}`).catch(() => {})
                 {tabKind && (
                   <>
                     <div className="jobs-header">
-                      <h3>{t.jobsAllTitle}</h3>
+                      <h3 tabIndex={-1}>{t.jobsAllTitle}</h3>
                       <div className="job-filter" role="group" aria-label={t.jobsFilter}>
                         {(["all", "download", "reels", "convert"] as const)
                           .filter((k) => k === "all" || k === tabKind || kindCounts[k] > 0)

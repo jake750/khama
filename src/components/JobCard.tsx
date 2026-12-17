@@ -461,6 +461,8 @@ export function JobCard(props: {
         {(active || j.state === "scheduled") && (
           <button
             className={`btn btn-sm btn-danger ${armed ? "armed" : ""}`}
+            // عشر بطاقات فيها عشرة أزرار «إلغاء»: قارئ الشاشة يسمع أيّها (UXP-5)
+            aria-label={`${armed ? t.cancelConfirm : t.cancel}: ${j.title}`}
             onClick={() => {
               // المجدول لم يبدأ بعد: إلغاؤه لا يضيّع شيئًا
               if (armed || j.state === "scheduled") props.onCancel();
@@ -471,16 +473,16 @@ export function JobCard(props: {
           </button>
         )}
         {j.state === "done" && j.file && props.onReveal && (
-          <button className="btn btn-sm" onClick={props.onReveal}>
+          <button className="btn btn-sm" onClick={props.onReveal} aria-label={`${t.showInFolder}: ${fileName ?? j.title}`}>
             <Icon name="folder" size={16} /> {t.showInFolder}
           </button>
         )}
         {(j.state === "error" || j.state === "canceled") && (
-          <button className="btn btn-sm" onClick={props.onRetry}>
+          <button className="btn btn-sm" onClick={props.onRetry} aria-label={`${t.retry}: ${j.title}`}>
             <Icon name="retry" size={16} /> {t.retry}
           </button>
         )}
-        <MoreMenu label={t.moreActions} items={extra} />
+        <MoreMenu label={t.moreActions} name={`${t.moreActions}: ${j.title}`} items={extra} />
         {!active && j.state !== "scheduled" && (
           <button className="icon-btn sm" title={t.remove} aria-label={`${t.remove}: ${j.title}`} onClick={props.onRemove}>
             <Icon name="x" size={16} />

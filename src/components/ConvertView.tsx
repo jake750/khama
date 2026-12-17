@@ -1008,11 +1008,18 @@ export const ConvertView = memoView(function ConvertView(props: {
               )}
             </h2>
             <span className="spacer" />
-            <button className="btn btn-sm" onClick={chooseFiles}>
-              <Icon name="plus" size={16} /> {t.addFiles}
+            {/* UXP-10: مع ملفات في القائمة كان فحص مجلد كبير بلا علامة، وخطؤه («لا ملفات وسائط») لا يظهر إلا في الشاشة الفارغة.
+                aria-disabled لا disabled: الزر المعطّل يُسقط تركيز لوحة المفاتيح */}
+            <button className="btn btn-sm" onClick={() => !importing && chooseFiles()} aria-disabled={importing || undefined}>
+              <Icon name="plus" size={16} /> {importing ? t.importing : t.addFiles}
             </button>
             {!isMobile && (
-              <button className="btn btn-sm btn-ghost" onClick={chooseFolder} title={t.chooseFolder}>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => !importing && chooseFolder()}
+                aria-disabled={importing || undefined}
+                title={t.chooseFolder}
+              >
                 <Icon name="folder" size={16} /> {t.addFolder}
               </button>
             )}
@@ -1025,6 +1032,7 @@ export const ConvertView = memoView(function ConvertView(props: {
               {t.clearFiles}
             </button>
           </div>
+          {importError && <ErrorBox error={importError} inline />}
           <AnimatedList className="file-list">
             {files.map((f, i) => (
               <div className="file-row" key={f.path}>
