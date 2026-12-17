@@ -17,6 +17,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef, useState } from "react";
 import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type Settings } from "../api";
+import { cachedProbe, probeShared } from "../probeCache";
 import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
 import { extractUrls, formatDuration, formatEta, isHttpUrl } from "../format";
 import { errorText, useI18n } from "../i18n";
@@ -160,6 +161,8 @@ export const ReelsView = memoView(function ReelsView(props: {
   const { t } = useI18n();
   const { session } = props;
   const [text, setText] = useState(session.text);
+  /** النص التالي وصل كاملًا (لصق، إفلات، الحافظة، رابط من خارج الشاشة): يُقرأ بلا انتظار */
+  const wholeText = useRef(false);
   const [file, setFile] = useState<string | null>(session.file);
   const [range, setRange] = useState<Range | null>(session.range);
   const [opts, setOpts] = useState<ReelsOptions>(readOpts);
@@ -205,6 +208,7 @@ export const ReelsView = memoView(function ReelsView(props: {
     setError(null);
     if (isHttpUrl(inj.source)) {
       setFile(null);
+      wholeText.current = true;
       setText(inj.source);
     } else {
       setText("");
@@ -223,6 +227,7 @@ export const ReelsView = memoView(function ReelsView(props: {
       // رابط واحد: التقسيم لملف واحد في كل مرة
       const one = link.split(" ")[0];
       fresh();
+      wholeText.current = true;
       setText(one);
       setAutoPasted(one);
     },
@@ -239,6 +244,7 @@ export const ReelsView = memoView(function ReelsView(props: {
   sourceKeyRef.current = sourceKey;
   // زر الإصلاح تحت خطأ المعاينة يعيد قراءة المصدر نفسه (الخطأ لا يُحفظ في الجلسة، فلا شيء يتخطاه)
   const [reprobe, setReprobe] = useState(0);
+  const seenReprobe = useRef(0);
   // معاينة ما سيُقسَّم: عنوان الرابط وصورته ومدته، أو مدة الملف
   useEffect(() => {
     let alive = true;
@@ -252,8 +258,23 @@ export const ReelsView = memoView(function ReelsView(props: {
       return;
     }
     // رجوع إلى التبويب والمصدر نفسه: المعاينة المحفوظة بدل قراءة جديدة
-    if (session.preview?.key === sourceKey) {
+    // «أعد المحاولة» يقرأ من جديد
+    const again = reprobe !== seenReprobe.current;
+    seenReprobe.current = reprobe;
+    const whole = wholeText.current;
+    wholeText.current = false;
+    if (!again && session.preview?.key === sourceKey) {
       setPreview(session.preview.value);
+      return;
+    }
+    const fromProbe = (p: ProbeInfo) => {
+      if (p.entries?.length) keep({ status: "playlist" });
+      else keep({ status: "ok", title: p.title, thumb: p.thumbnail, duration: p.duration, site: p.site, live: p.isLive });
+    };
+    // الرابط نفسه عوين في التنزيل أو هنا قبل قليل: يُعرض فورًا بلا yt-dlp (SPD)
+    const known = !again && !path && url ? cachedProbe(url) : null;
+    if (known) {
+      fromProbe(known);
       return;
     }
     setPreview({ status: "loading" });
@@ -264,12 +285,10 @@ export const ReelsView = memoView(function ReelsView(props: {
             .then((m: MediaInfo) =>
               keep({ status: "ok", title: m.name, thumb: m.thumbnail, duration: m.duration, silent: !m.audio.length }),
             )
-        : api.probe(url!, { replace: true }).then((p: ProbeInfo) => {
-            if (p.entries?.length) keep({ status: "playlist" });
-            else keep({ status: "ok", title: p.title, thumb: p.thumbnail, duration: p.duration, site: p.site, live: p.isLive });
-          });
-    // ملف اختير يُقرأ فورًا، وما يُكتب في الحقل بعد توقف قصير (لا قراءة لكل حرف)
-    const timer = setTimeout(() => read().catch((e) => alive && setPreview({ status: "error", error: asAppError(e) })), file ? 0 : 400);
+        : probeShared(url!, { replace: true, fresh: again }).then(fromProbe);
+    // ملف اختير أو رابط لُصق أو أُفلت يُقرأ فورًا، وما يُكتب حرفًا حرفًا بعد توقف قصير (لا قراءة لكل حرف، SPD)
+    const wait = file || whole || again ? 0 : 400;
+    const timer = setTimeout(() => read().catch((e) => alive && setPreview({ status: "error", error: asAppError(e) })), wait);
     return () => {
       alive = false;
       clearTimeout(timer);
@@ -340,6 +359,7 @@ export const ReelsView = memoView(function ReelsView(props: {
   /** نص لُصق أو أُفلت في الحقل: مسار ملف يصير شريحة الملف (كما لو اختير)، وغيره يبقى نصًا */
   function takeText(next: string) {
     const p = localMediaPath(next, MEDIA_EXTENSIONS);
+    wholeText.current = true;
     setFile(p);
     setText(p ? "" : next);
     fresh();

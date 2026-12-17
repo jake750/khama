@@ -16,6 +16,7 @@ import {
 } from "../api";
 import { extractUrls, formatBytes, formatDuration, isHttpUrl, mediaKey } from "../format";
 import { limiter } from "../limit";
+import { cachedProbe, probeShared } from "../probeCache";
 import { planDownloads, type EntryClips, RATES, scheduledAt, type Stems, type Stills } from "../downloadPlan";
 import { numLocale, useI18n } from "../i18n";
 import { ErrorBox, type ErrorFix } from "./ErrorBox";
@@ -123,6 +124,9 @@ export const DownloadView = memoView(function DownloadView(props: {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<AppError | null>(null);
   const probeToken = useRef(0);
+  /** الرابط التالي وصل كاملًا (لصق أو اختيار): لا انتظار للكتابة قبل قراءته */
+  const wholeUrl = useRef(false);
+  const seenReprobe = useRef(0);
   const [trimOn, setTrimOn] = useState(false);
   // المقاطع المختارة (null = مقطع واحد يغطي الفيديو كله، قبل أن يحرّك المستخدم شيئًا)
   const [clips, setClips] = useState<Range[] | null>(null);
@@ -156,23 +160,32 @@ export const DownloadView = memoView(function DownloadView(props: {
     setClips(null);
     if (!isHttpUrl(clean)) {
       probeToken.current++;
+      wholeUrl.current = false;
       setProbe({ status: "idle" });
       return;
     }
     const token = ++probeToken.current;
-    // نفس الرابط الذي عاينّاه قبل الانتقال لتبويب آخر: نعرضه فورًا بلا انتظار
-    if (session.lastProbe?.url === clean && reprobe === 0) {
-      const info = session.lastProbe.info;
+    // «أعد المحاولة» (reprobe) يقرأ من جديد، وإلا فمعاينة حديثة للرابط نفسه (هنا أو في الريلز) تُعرض فورًا بلا yt-dlp (SPD)
+    const fresh = reprobe !== seenReprobe.current;
+    seenReprobe.current = reprobe;
+    const known = fresh ? null : session.lastProbe?.url === clean ? session.lastProbe.info : cachedProbe(clean);
+    if (known) {
+      const info = known;
+      session.lastProbe = { url: clean, info };
+      wholeUrl.current = false;
       setSelected(new Set(info.entries?.map((_, i) => i) ?? []));
       setPicked(new Set());
       setEntryClips(new Map());
       setProbe({ status: "ok", url: clean, info });
       return;
     }
+    // رابط وصل كاملًا (لصق، الحافظة، السجلّ، زر الإصلاح) يُقرأ فورًا؛ والكتابة حرفًا حرفًا تنتظر نصف ثانية (SPD)
+    const wait = wholeUrl.current || fresh ? 0 : 500;
+    wholeUrl.current = false;
     const timer = setTimeout(async () => {
       setProbe({ status: "loading" });
       try {
-        const info = await api.probe(clean, { replace: true });
+        const info = await probeShared(clean, { replace: true, fresh });
         session.lastProbe = { url: clean, info };
         if (token === probeToken.current) {
           setSelected(new Set(info.entries?.map((_, i) => i) ?? []));
@@ -183,7 +196,7 @@ export const DownloadView = memoView(function DownloadView(props: {
       } catch (e) {
         if (token === probeToken.current) setProbe({ status: "error", url: clean, error: asAppError(e) });
       }
-    }, 500);
+    }, wait);
     return () => clearTimeout(timer);
   }, [session, url, reprobe]);
 
@@ -216,7 +229,7 @@ export const DownloadView = memoView(function DownloadView(props: {
     for (const u of urls.slice(0, BATCH_PREVIEW)) {
       if (session.links.has(u)) continue;
       session.links.set(u, "loading");
-      linkTurn(() => api.probe(u))
+      linkTurn(() => probeShared(u))
         .then((info) => session.links.set(u, info))
         .catch(() => session.links.set(u, "error"))
         .finally(() => bumpLinks((n) => n + 1));
@@ -245,6 +258,7 @@ export const DownloadView = memoView(function DownloadView(props: {
     // نتجاهل رابطًا عالجناه من قبل (لا يعود بعد الانتقال بين التبويبات)
     if (props.inject && props.inject.n !== session.lastInject) {
       session.lastInject = props.inject.n;
+      wholeUrl.current = true;
       setUrl(props.inject.url);
       // UXP-15: «نزّله مرة أخرى» من السجل أو ملف روابط: التركيز في الحقل، فيعمل Enter بعد الفحص كما يقول الدليل
       requestAnimationFrame(() => input.current?.focus());
@@ -254,6 +268,7 @@ export const DownloadView = memoView(function DownloadView(props: {
   const urlRef = useRef(url);
   urlRef.current = url;
   const autoFill = (link: string) => {
+    wholeUrl.current = true;
     setUrl(link);
     setStartedUrl(null);
     setAutoPasted(link);
@@ -306,11 +321,13 @@ export const DownloadView = memoView(function DownloadView(props: {
   async function paste() {
     const found = await clipboardLinks();
     if (found) {
+      wholeUrl.current = true;
       setUrl(found);
       return;
     }
     try {
       const text = await readText();
+      wholeUrl.current = true;
       setUrl(extractUrls(text).join(" ") || text.trim());
     } catch {
       setStartError({ code: "clipboard" });
@@ -509,6 +526,7 @@ export const DownloadView = memoView(function DownloadView(props: {
             <button
               className="btn btn-sm btn-primary"
               onClick={() => {
+                wholeUrl.current = true;
                 setUrl(clipSuggest);
                 setStartedUrl(null);
                 props.onClipDone();
@@ -539,6 +557,7 @@ export const DownloadView = memoView(function DownloadView(props: {
             // قارئ الشاشة يسمع سبب الخطأ من الحقل نفسه، كما في تبويب الريلز (UXP-2)
             aria-describedby={(shown.status === "error" && !multiLinks) || startError ? "download-field-error" : undefined}
             autoFocus={!isMobile}
+            onPaste={() => (wholeUrl.current = true)}
             onChange={(e) => {
               setUrl(e.target.value);
               setStartedUrl(null);
