@@ -15,7 +15,7 @@ import {
 } from "../reels";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type Settings } from "../api";
 import { cachedProbe, probeShared } from "../probeCache";
 import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
@@ -510,7 +510,7 @@ export const ReelsView = memoView(function ReelsView(props: {
                   aria-valuemax={100}
                   aria-valuenow={pct == null || project.queued ? undefined : Math.round(pct)}
                 >
-                  <div style={{ width: `${project.queued ? 0 : (pct ?? 0)}%` }} />
+                  <div style={{ "--p": project.queued ? 0 : (pct ?? 0) } as CSSProperties} />
                 </div>
               </>
             ) : project.failed ? (

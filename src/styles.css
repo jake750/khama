@@ -679,6 +679,12 @@ details.tech pre {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
+  /* النسبة في --p: الشريط كله يُزاح بـ transform (لا width) فلا يعيد كل إطار من الانتقال تخطيط الصفحة،
+     وطرفه المدوّر يبقى كما هو (scaleX كان يشوّهه) [PRF-1] */
+  transform: translateX(calc((var(--p, 0) - 100) * 1%));
+}
+[dir="rtl"] .progress > div {
+  transform: translateX(calc((100 - var(--p, 0)) * 1%));
 }
 
 .progress.indeterminate > div {
@@ -1127,7 +1133,7 @@ details.tech pre {
 /* التحديثات تصل كل نصف ثانية تقريبًا: انزلاق خطي بطول الفترة نفسها
    يجعل الشريط يتحرك باستمرار بدل «قفزة ثم توقف» */
 .progress > div {
-  transition: width 0.6s linear;
+  transition: transform 0.6s linear;
 }
 
 .url-input {
@@ -1172,6 +1178,7 @@ details.tech pre {
   width: 100% !important;
   opacity: 0.5;
   animation: none;
+  transform: none;
 }
 
 .trim-box {

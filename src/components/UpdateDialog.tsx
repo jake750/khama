@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
 import { useBackdropClose } from "../backdrop";
@@ -457,7 +457,7 @@ export function UpdateDialog(props: {
               {pct != null && <bdi className="ltr"> {pct}%</bdi>}
             </span>
             <div className={`progress ${pct == null ? "indeterminate" : ""}`}>
-              <div style={{ width: `${pct ?? 0}%` }} />
+              <div style={{ "--p": pct ?? 0 } as CSSProperties} />
             </div>
           </div>
         )}

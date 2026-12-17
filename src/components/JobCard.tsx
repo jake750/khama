@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { AppError, ConvertRequest, Cue, DownloadRequest, Word, JobState, JobUpdate, Retry, SilenceLevels, Topic } from "../api";
 import type { Range, SilenceEdits, TopicPlan } from "../reels";
 import { LevelsLine, TopicPanel, type ClipEdits, type ExportOptions } from "./TopicPanel";
@@ -351,7 +351,7 @@ export function JobCard(props: {
             aria-valuemax={100}
             aria-valuenow={indeterminate ? undefined : Math.round(pct ?? 0)}
           >
-            <div style={{ width: `${pct ?? 0}%` }} />
+            <div style={{ "--p": pct ?? 0 } as CSSProperties} />
           </div>
         )}
 
