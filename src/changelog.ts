@@ -7,6 +7,11 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.74",
+    en: ["On the phone, the start and end times of a trim show in full in Convert. The last digits were cut off."],
+    ar: ["على الهاتف، وقتا البداية والنهاية عند القص في المحوّل يظهران كاملين. كانت آخر الأرقام مقطوعة."],
+  },
+  {
     version: "0.3.73",
     en: [
       "Links are read better: links without https://, links wrapped by Google, Messenger or Outlook, and links with text glued to their end. The same video pasted twice becomes one, and «Already downloaded» knows that twitter.com is x.com.",

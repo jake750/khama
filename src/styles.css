@@ -945,6 +945,26 @@ details.tech pre {
   padding-bottom: var(--s-2);
 }
 
+/* عرض الهاتف أو لوحة ضيقة: ثلاثة أعمدة لا تسع 00:01:01:00 فكان يُقطع آخر الوقت في الحقلين.
+   المدة تأخذ سطرًا لها فوقهما. القياس من الشريط نفسه لا من النافذة */
+.trim {
+  container-type: inline-size;
+}
+@container (max-width: 400px) {
+  .trim-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .trim-length {
+    display: flex;
+    grid-column: 1 / -1;
+    order: -1;
+    align-items: baseline;
+    justify-content: center;
+    gap: var(--s-2);
+    padding-bottom: 0;
+  }
+}
+
 .input {
   width: 100%;
   max-width: 140px;

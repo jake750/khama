@@ -72,6 +72,20 @@ test("المحوّل: إضافة ملف ثم اختيار إعداد ثم الب
   await expect(page.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
+test("القص في المحوّل على عرض الهاتف: الوقت كامل في حقلي البداية والنهاية", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await open(page);
+  await tab(page, "Convert").click();
+  await page.getByRole("button", { name: "Choose files" }).first().click();
+  await page.getByRole("button", { name: /^Trim/ }).first().click();
+  await page.getByText("Trim", { exact: true }).click();
+  for (const name of ["Start", "End"]) {
+    const field = page.getByRole("textbox", { name, exact: true });
+    await expect(field).toHaveValue(/^\d\d:\d\d:\d\d:\d\d$/);
+    expect(await field.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  }
+});
+
 test("اللغة والمظهر يبقيان بعد إعادة التحميل", async ({ page }) => {
   await open(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
