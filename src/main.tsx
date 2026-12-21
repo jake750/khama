@@ -19,6 +19,10 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installGlobalErrorLog } from "./log";
 import { installNativeFeel } from "./nativeFeel";
 
+// الأوزان تُطلب قبل أول رسم: وصولها متفرّقةً بعده كان يعيد تخطيط الصفحة كلها مع كل ملف
+const sample = document.documentElement.lang === "en" ? "A1" : "خA1";
+for (const w of [400, 500, 600, 700]) void document.fonts?.load(`${w} 1em "IBM Plex Sans Arabic"`, sample).catch(() => {});
+
 followSystemMotion();
 installFocusTrap();
 installGlobalErrorLog();

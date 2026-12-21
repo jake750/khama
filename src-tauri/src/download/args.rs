@@ -93,12 +93,16 @@ pub fn format_args(req: &DownloadRequest) -> Vec<String> {
     } else if req.kind == "audio" {
         // "original" = الصوت كما رُفع بلا تحويل (U-95): WAV من مصدر AAC لا يحسّن شيئًا.
         // «best» في yt-dlp يستخرج المسار الصوتي كما هو دون إعادة ترميز
-        let fmt = match req.audio_format.as_str() {
-            "m4a" | "wav" => req.audio_format.as_str(),
-            "original" => "best",
-            _ => "mp3",
+        // "m4a-fast" = مسار AAC الذي يعرضه الموقع، ويُنقل إلى M4A بلا إعادة ترميز. "m4a" يأخذ أفضل صوت (غالبًا
+        // Opus) ويحوّله: أجود، لكن التحويل أطول من التنزيل نفسه. موقع بلا AAC منفصل = أفضل صوت كما في "m4a"
+        let (from, fmt) = match req.audio_format.as_str() {
+            "m4a-fast" => ("ba[acodec^=mp4a]/ba/b", "m4a"),
+            "m4a" => ("ba/b", "m4a"),
+            "wav" => ("ba/b", "wav"),
+            "original" => ("ba/b", "best"),
+            _ => ("ba/b", "mp3"),
         };
-        a.extend(["-f", "ba/b", "-x", "--audio-format", fmt, "--audio-quality", "0"].map(String::from));
+        a.extend(["-f", from, "-x", "--audio-format", fmt, "--audio-quality", "0"].map(String::from));
     } else {
         let container = if req.video_format == "mov" { "mov" } else { "mp4" };
         // -S = ترتيب الأفضلية: أولًا الدقة (لا تتجاوز المطلوبة)،

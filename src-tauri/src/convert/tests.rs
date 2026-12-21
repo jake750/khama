@@ -74,7 +74,7 @@ fn prores_plan() {
     let p = preset("prores_hq").unwrap();
     let plan = build_plan(&p, &ConvertOptions::default(), &[video(1920, 1080)], &[], Path::new("o.mov"), None).unwrap();
     let s = joined(&plan);
-    assert!(s.contains("-c:v prores_ks -profile:v 3"));
+    assert!(s.contains("-c:v prores_aw -profile:v 3"));
     assert!(s.contains("-c:a pcm_s16le"));
     assert!(s.contains("format=yuv422p10le"));
     assert_eq!(plan.duration, 60.0);

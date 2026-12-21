@@ -334,8 +334,11 @@ pub(super) fn codec_args(p: &Preset, o: &ConvertOptions, hw: &[String], src: Opt
                 "prores_hq" => ("3", "yuv422p10le"),
                 _ => ("4", "yuva444p10le"),
             };
+            // prores_aw أسرع من prores_ks بمرتين إلى خمس على المعالج نفسه، والجودة نفسها عمليًا: من −1.1 إلى +3 dB
+            // حول 34–65 dB (docs/PERFORMANCE.md). ‏4444 يبقى على prores_ks: فيه الشفافية
+            let encoder = if profile == "4" { "prores_ks" } else { "prores_aw" };
             [
-                s(&["-c:v", "prores_ks", "-profile:v", profile, "-vendor", "apl0", "-pix_fmt", pix]),
+                s(&["-c:v", encoder, "-profile:v", profile, "-vendor", "apl0", "-pix_fmt", pix]),
                 pcm(),
             ]
             .concat()

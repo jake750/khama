@@ -546,6 +546,9 @@ button.menu-item:hover {
   align-items: center;
   padding: 8px;
   border-radius: var(--r-sm);
+  /* ما خارج الشاشة لا يُخطَّط ولا يُرسم حتى يقترب: سجلّ من مئات الأسطر يفتح كسجلّ من عشرين */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 .history-item:hover {

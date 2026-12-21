@@ -43,6 +43,22 @@ export function followSystemMotion() {
   q.addEventListener?.("change", apply);
 }
 
+type Box = { x: number; y: number; w: number; h: number };
+const put = (el: HTMLElement, to: Box) => {
+  el.style.width = `${to.w}px`;
+  el.style.height = `${to.h}px`;
+  el.style.transform = `translate(${to.x}px, ${to.y}px)`;
+};
+/** داخل قسم مطويّ (details): قياسه يُجبر المتصفح على تخطيط ما لا يراه أحد. حين يُفتح يُبلّغنا ResizeObserver */
+const folded = (el: HTMLElement) => !!el.closest("details:not([open]) > :not(summary)");
+/** مؤشّرات ركّبها الرسم الحالي: كل عنصر يقيس ويعيد دالة الكتابة */
+let firsts: (() => () => void)[] = [];
+const flushFirsts = () => {
+  const all = firsts;
+  firsts = [];
+  all.map((measure) => measure()).forEach((write) => write());
+};
+
 /**
  * مؤشّر منزلق تحت العنصر المختار (تبويبات، أزرار مجزّأة).
  * يقيس الزر المختار ويحرّك «حبّة» واحدة إليه بـtransform بدل أن يقفز اللون من زر لآخر.
@@ -76,11 +92,35 @@ export function useSlidingIndicator(container: RefObject<HTMLElement | null>, se
     });
   };
 
+  // أول ظهور: تُقاس كل المؤشّرات التي ركّبها الرسم نفسه معًا ثم تُكتب معًا (قبل أن يُرسم شيء).
+  // كل مؤشّر يقيس ثم يكتب وحده كان يعيد تخطيط الصفحة مرة لكل مؤشّر
+  const placeFirst = () => {
+    if (!firsts.length) queueMicrotask(flushFirsts);
+    firsts.push(() => {
+      const box = state.current.box;
+      if (!box || folded(box)) return () => {};
+      const active = box.querySelector<HTMLElement>(selector);
+      const to = active && { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight };
+      return () => {
+        const el = pill.current;
+        if (!el || state.current.box !== box) return;
+        el.style.opacity = to ? "1" : "0";
+        if (!to) return;
+        put(el, to);
+        state.current.placed = true;
+      };
+    });
+  };
+
   const place = (animate: boolean) => {
     const s = state.current;
     const box = s.box;
     const el = pill.current;
     if (!box || !el) return;
+    if (folded(box)) {
+      s.placed = false; // قد يتغيّر المختار وهو مطويّ: يُوضع من جديد عند الفتح
+      return;
+    }
     const active = box.querySelector<HTMLElement>(selector);
     if (!active) {
       el.style.opacity = "0";
@@ -99,9 +139,7 @@ export function useSlidingIndicator(container: RefObject<HTMLElement | null>, se
     }
 
     el.style.opacity = "1";
-    el.style.width = `${to.w}px`;
-    el.style.height = `${to.h}px`;
-    el.style.transform = `translate(${to.x}px, ${to.y}px)`;
+    put(el, to);
     s.placed = true;
     if (!glide || (from.x === to.x && from.y === to.y && from.w === to.w)) return;
 
@@ -126,7 +164,8 @@ export function useSlidingIndicator(container: RefObject<HTMLElement | null>, se
       s.dep = dep;
       if (!box) return;
       // تغيّر الخط/اللغة/حجم النافذة: نعيد القياس بلا حركة
-      s.ro = new ResizeObserver(placeSoon);
+      // أول ظهور بعد فتح قسم مطويّ: قبل أن يُرسم، لا في الإطار التالي
+      s.ro = new ResizeObserver(() => (s.placed ? placeSoon() : place(false)));
       s.ro.observe(box);
       // تبديل اتجاه الصفحة (عربي ↔ إنجليزي) يعكس أماكن الخيارات دون أن تتغيّر أحجامها،
       // فلا يلاحظه ResizeObserver: نراقب dir على الصفحة ونعيد القياس
@@ -134,7 +173,7 @@ export function useSlidingIndicator(container: RefObject<HTMLElement | null>, se
       s.mo = new MutationObserver(placeSoon);
       s.mo.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
       box.querySelectorAll("button").forEach((b) => s.ro?.observe(b));
-      place(false);
+      placeFirst();
       return;
     }
     if (!box || Object.is(s.dep, dep)) return;
@@ -382,7 +421,8 @@ export function SlideSwitch(props: {
       };
     };
 
-    resize(pane.getBoundingClientRect().height);
+    // عند التركيب يكفي أول إبلاغ من ResizeObserver: القياس هنا كان يخطّط الصفحة كلها قبل أول رسم
+    if (ready.current) resize(pane.getBoundingClientRect().height);
     const ro = new ResizeObserver(() => resize(pane.getBoundingClientRect().height));
     ro.observe(pane);
     return () => ro.disconnect();
@@ -441,10 +481,10 @@ function SlidePane(props: {
     const fromO = parseFloat(cs.opacity);
     el.getAnimations().forEach((a) => a.cancel());
     if (props.fade) {
-      // يختفي القديم في 120ms ثم يظهر الجديد في 150ms، فلا تُرى الشاشتان معًا
+      // يختفي القديم في 70ms ثم يظهر الجديد في 120ms، فلا تُرى الشاشتان معًا
       const a = props.out
-        ? el.animate([{ opacity: fromO }, { opacity: 0 }], { duration: 120, easing: "linear", fill: "forwards" })
-        : el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, delay: 120, easing: EASE_OUT, fill: "backwards" });
+        ? el.animate([{ opacity: fromO }, { opacity: 0 }], { duration: 70, easing: "linear", fill: "forwards" })
+        : el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: 70, easing: EASE_OUT, fill: "backwards" });
       if (props.out) a.onfinish = () => onGone.current();
       return;
     }

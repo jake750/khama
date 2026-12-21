@@ -330,9 +330,30 @@ pub struct ToolsInfo {
     deno: Option<String>,
 }
 
-async fn version_of(mut cmd: Command, arg: &str) -> Option<String> {
+/// أول سطر من رقم إصدار الأداة. يُحفظ ما دام الملف كما هو: فتح الإعدادات كان يشغّل الأدوات الثلاث كل مرة
+/// (yt-dlp وحده يفكّ Python في ثانيتين)
+async fn version_of(program: &Path, mut cmd: Command, arg: &str) -> Option<String> {
+    type Known = std::collections::HashMap<PathBuf, (u64, std::time::SystemTime, String)>;
+    use crate::errors::LockExt;
+    static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
+    let stamp = std::fs::metadata(program).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
+    if let Some((len, at)) = stamp
+        && let Some((l, a, v)) = KNOWN.lock_ok().get_or_insert_default().get(program)
+        && (*l, *a) == (len, at)
+    {
+        return Some(v.clone());
+    }
     let out = cmd.arg(arg).stdout(Stdio::piped()).stderr(Stdio::null()).output().await.ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().next().map(|l| l.trim().to_string())
+    let line = String::from_utf8_lossy(&out.stdout).lines().next()?.trim().to_string();
+    if let Some((len, at)) = stamp
+        && out.status.success()
+    {
+        KNOWN
+            .lock_ok()
+            .get_or_insert_default()
+            .insert(program.to_path_buf(), (len, at, line.clone()));
+    }
+    Some(line)
 }
 
 #[tauri::command]
@@ -341,9 +362,9 @@ pub async fn tools_info(app: AppHandle) -> Result<ToolsInfo, AppError> {
     let js = t.js_runtime.split_once(':').map(|(_, p)| PathBuf::from(p)).unwrap_or_default();
     let js_cmd = command(&js);
     let (ytdlp, ffmpeg, deno) = tokio::join!(
-        version_of(ytdlp_command(&t), "--version"),
-        version_of(ffmpeg_command(&t), "-version"),
-        version_of(js_cmd, "--version"),
+        version_of(&t.ytdlp, ytdlp_command(&t), "--version"),
+        version_of(&t.ffmpeg, ffmpeg_command(&t), "-version"),
+        version_of(&js, js_cmd, "--version"),
     );
     Ok(ToolsInfo {
         ytdlp,

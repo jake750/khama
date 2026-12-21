@@ -1,7 +1,7 @@
 import { Announce } from "./Announce";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { Toast } from "../toast";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { matches } from "../search";
 import { api, asAppError, type AppError, type HistoryEntry } from "../api";
 import { errorText, numLocale, useI18n } from "../i18n";
@@ -21,6 +21,9 @@ function relFormat(lang: string): Intl.RelativeTimeFormat {
   if (!f) relFormats.set(lang, (f = new Intl.RelativeTimeFormat(numLocale(lang), { numeric: "auto" })));
   return f;
 }
+
+/** أسطر أول رسم: أكثر مما تعرضه شاشة طويلة */
+const FIRST_ROWS = 24;
 
 /** حذف من السجل ينتظر مهلة «تراجع» ثم يُكتب، حتى لو غادر المستخدم التبويب (R2-34) */
 const UNDO_MS = 5000;
@@ -77,6 +80,14 @@ export const HistoryView = memoView(function HistoryView(props: {
   const [kind, setKind] = useState<"all" | "video" | "audio" | "convert">("all");
   const [since, setSince] = useState<"all" | "7" | "30">("all");
   const [limit, setLimit] = useState(100);
+  // ما يملأ الشاشة أولًا، ثم بقية المئة بعد أن تظهر: رسمها كلها كان يؤخّر فتح السجل
+  const [all, setAll] = useState(false);
+  const listed = !!list;
+  useEffect(() => {
+    if (!listed) return;
+    const id = window.setTimeout(() => startTransition(() => setAll(true)), 350);
+    return () => window.clearTimeout(id);
+  }, [listed]);
   const [brokenThumbs, setBrokenThumbs] = useState<Set<number>>(() => new Set());
 
   // خطأ القراءة يُعرض خطأً مع «حاول مرة أخرى»، لا سجلًّا فارغًا
@@ -128,23 +139,24 @@ export const HistoryView = memoView(function HistoryView(props: {
     const from = since === "all" ? 0 : Date.now() - Number(since) * 86_400_000;
     return (
       visible
+        .filter((e) => (kind === "all" || e.kind === kind) && e.date >= from)
         // والتحويل يُبحث باسم الصيغة الظاهر عليه، لا بمعرّفها وحده
         .filter((e) => matches(q, [e.title, e.url, e.meta, e.file, e.kind === "convert" ? (presetById(e.meta)?.name[lang] ?? "") : ""]))
-        .filter((e) => kind === "all" || e.kind === kind)
-        .filter((e) => e.date >= from)
     );
   }, [visible, q, kind, since, lang]);
   const shown = useMemo(() => {
     // مجموعات حسب اليوم
     const groups: { label: string; items: HistoryEntry[] }[] = [];
-    for (const e of filtered.slice(0, limit)) {
-      const label = dayLabel(lang, e.date);
-      const g = groups[groups.length - 1];
-      if (g?.label === label) g.items.push(e);
-      else groups.push({ label, items: [e] });
+    let day = "";
+    for (const e of filtered.slice(0, all ? limit : FIRST_ROWS)) {
+      const d = new Date(e.date).toDateString();
+      if (d === day) groups[groups.length - 1].items.push(e);
+      else groups.push({ label: dayLabel(lang, e.date), items: [e] });
+      day = d;
     }
     return groups;
-  }, [filtered, lang, limit]);
+  }, [filtered, lang, limit, all]);
+  const time = useMemo(() => new Intl.DateTimeFormat(numLocale(lang), { hour: "2-digit", minute: "2-digit" }), [lang]);
   const total = visible.length;
   const any = !!list && visible.length > 0;
   /** زر يختفي بنقرته (حذف سطر، مسح البحث): التركيز ينتقل إلى السطر التالي أو مربع البحث بدل أن يضيع إلى أول الصفحة */
@@ -399,7 +411,7 @@ export const HistoryView = memoView(function HistoryView(props: {
                     {e.title}
                   </div>
                   <div className="job-meta">
-                    <span>{new Date(e.date).toLocaleTimeString(numLocale(lang), { hour: "2-digit", minute: "2-digit" })}</span>
+                    <span>{time.format(e.date)}</span>
                     <span className="faint">{e.kind === "convert" ? (presetById(e.meta)?.name[lang] ?? e.meta) : e.meta}</span>
                     {!e.exists && !isMobile && (
                       <span className="missing-tag">

@@ -193,6 +193,9 @@ describe("optionsFromMeta (U-40)", () => {
     expect(optionsFromMeta("video", "MOV · 4K")).toEqual({ kind: "video", videoFormat: "mov", quality: "2160" });
     expect(optionsFromMeta("audio", "AAC")).toEqual({ kind: "audio", audioFormat: "m4a" });
     expect(optionsFromMeta("audio", "WAV")).toEqual({ kind: "audio", audioFormat: "wav" });
+    expect(optionsFromMeta("audio", "الأصلي")).toEqual({ kind: "audio", audioFormat: "original" });
+    expect(optionsFromMeta("audio", "M4A سريع")).toEqual({ kind: "audio", audioFormat: "m4a-fast" });
+    expect(optionsFromMeta("audio", "Fast M4A")).toEqual({ kind: "audio", audioFormat: "m4a-fast" });
   });
   it("leaves what it can't read", () => {
     expect(optionsFromMeta("video", "ملف Drive")).toEqual({ kind: "video" });

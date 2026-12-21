@@ -74,6 +74,8 @@ const en = {
   audio: "Audio only",
   format: "Format",
   aacTooltip: "AAC in an .m4a file: smaller than MP3 at the same quality",
+  m4aFast: "Fast M4A",
+  m4aFastNote: "The site's own AAC, not converted: ready as soon as it downloads. Usually about 128 kbps, so AAC sounds a little better.",
   mp3Note: "MP3 at the highest variable quality (about 220–260 kbps).",
   wavNote:
     "WAV is uncompressed: a much bigger file, but not better than the source, which is already compressed. Pick it when your editor asks for WAV.",
@@ -1249,6 +1251,8 @@ const ar: Dict = {
   audio: "صوت فقط",
   format: "الصيغة",
   aacTooltip: "AAC داخل ملف ‎.m4a: أصغر من MP3 بنفس الجودة",
+  m4aFast: "M4A سريع",
+  m4aFastNote: "صوت AAC من الموقع كما هو بدون تحويل: جاهز فور تنزيله. غالبًا بنحو 128 kbps، فخيار AAC أجود منه قليلًا.",
   mp3Note: "MP3 بأعلى جودة متغيّرة (نحو 220–260 kbps).",
   wavNote: "WAV غير مضغوط: ملف أكبر بكثير لكنه ليس أجود من المصدر المضغوط أصلًا. اختره حين يطلب برنامج المونتاج WAV.",
   bestTooltip: "أعلى دقة يعطيها الموقع لهذا الفيديو (قد تكون 4K أو 8K). ومع «جاهز للمونتاج» فما فوق 1080p يحتاج تحويلًا غالبًا.",

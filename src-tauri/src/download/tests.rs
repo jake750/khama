@@ -146,6 +146,17 @@ fn audio_wav() {
 }
 
 #[test]
+fn fast_m4a_takes_the_sites_own_aac() {
+    let picks = |fmt: &str| {
+        let a = format_args(&req("audio", fmt, "best", true));
+        let after = |k: &str| a[a.iter().position(|x| x == k).unwrap() + 1].clone();
+        (after("-f"), after("--audio-format"))
+    };
+    assert_eq!(picks("m4a-fast"), ("ba[acodec^=mp4a]/ba/b".into(), "m4a".into()));
+    assert_eq!(picks("m4a"), ("ba/b".into(), "m4a".into()), "التحويل الحالي كما هو");
+}
+
+#[test]
 fn parses_progress_line() {
     let p = parse_dl_line("downloading|1024|2048|NA|5000.5|3|avc1.4D400C|none|NA|NA").unwrap();
     assert_eq!(p.stage, "video");

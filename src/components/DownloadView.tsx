@@ -18,7 +18,7 @@ import {
 import { extractUrls, formatBytes, formatDuration, isHttpUrl, mediaKey } from "../format";
 import { limiter } from "../limit";
 import { cachedProbe, probeShared, quickInfo } from "../probeCache";
-import { planDownloads, type EntryClips, RATES, scheduledAt, type Stems, type Stills } from "../downloadPlan";
+import { audioName, planDownloads, type EntryClips, RATES, scheduledAt, type Stems, type Stills } from "../downloadPlan";
 import { numLocale, useI18n } from "../i18n";
 import { ErrorBox, type ErrorFix } from "./ErrorBox";
 import { Icon } from "./Icon";
@@ -438,9 +438,12 @@ export const DownloadView = memoView(function DownloadView(props: {
       ? s.videoFormat === "mov"
         ? t.movTooltip
         : null
-      : (({ mp3: t.mp3Note, m4a: t.aacTooltip, wav: t.wavNote, original: t.audioOriginalTooltip } as Record<string, string>)[
-          s.audioFormat
-        ] ?? null);
+      : ((
+          { mp3: t.mp3Note, m4a: t.aacTooltip, "m4a-fast": t.m4aFastNote, wav: t.wavNote, original: t.audioOriginalTooltip } as Record<
+            string,
+            string
+          >
+        )[s.audioFormat] ?? null);
   const qualityLabel = (q: string) => (q === "best" ? t.best : q === "2160" ? "4K" : `${q}p`);
   // الدقة المختارة أعلى مما يوفّره الفيديو: نستعمل أقرب دقة أقل منها لهذا الرابط فقط،
   // ولا نغيّر الإعداد المحفوظ (U-13)
@@ -485,7 +488,7 @@ export const DownloadView = memoView(function DownloadView(props: {
 
   // ملخّص الإعداد الحالي: يظهر على سطر «الصيغة والجودة» المطويّ وعلى زر التنزيل،
   // فيعرف المستخدم ما سيحصل عليه دون أن يفتح الخيارات
-  const formatName = s.kind === "video" ? s.videoFormat.toUpperCase() : s.audioFormat === "m4a" ? "AAC" : s.audioFormat.toUpperCase();
+  const formatName = s.kind === "video" ? s.videoFormat.toUpperCase() : audioName(t, s.audioFormat);
   const optionsSummary = // الدقة الفعلية لهذا الرابط لا المحفوظة: حين لا يوفّر الفيديو 1440 يُنزَّل 1080 ويُكتب 1080 (R2-3)
     (s.kind === "video" ? [t.video, formatName, qualityLabel(effQuality), s.editorReady && t.editorReady] : [t.audio, formatName])
       .filter(Boolean)
@@ -888,6 +891,7 @@ export const DownloadView = memoView(function DownloadView(props: {
                       options={[
                         { value: "mp3", label: "MP3" },
                         { value: "m4a", label: "AAC", title: t.aacTooltip },
+                        { value: "m4a-fast", label: t.m4aFast, title: t.m4aFastNote },
                         { value: "wav", label: "WAV" },
                         { value: "original", label: t.audioOriginal, title: t.audioOriginalTooltip },
                       ]}
@@ -1054,7 +1058,7 @@ export const DownloadView = memoView(function DownloadView(props: {
           <Icon name={when === "later" ? "clock" : "download"} />
           <span className="download-btn-text">
             <span>{startCount ? t.downloadN(startCount) : t.download}</span>
-            {buttonMeta && <small className="ltr">{buttonMeta}</small>}
+            {buttonMeta && <small className={s.kind === "video" ? "ltr" : undefined}>{buttonMeta}</small>}
           </span>
         </button>
       </div>

@@ -20,7 +20,7 @@ Paste a link, pick a format, and get a file that drops straight into Premiere, D
 
 - **Paste a link, download at the best quality**: YouTube and 1,000+ sites supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp). Instagram, TikTok and X often need cookies (Settings → Cookies) and break more often when they change.
 - **Copied a link? It is already there**: when Khama opens, or when you come back to it, a link you copied is pasted into the empty link field on its own, with **Remove** next to it (Settings: "Look for a link when I come back to Khama"). The same link is never pasted twice.
-- **Video or audio**: MP4 / MOV, or MP3 / AAC (M4A) / WAV.
+- **Video or audio**: MP4 / MOV, or MP3 / AAC (M4A) / Fast M4A (the site's own audio, not converted) / WAV.
 - **Quality**: Best, 4K, 1440p, 1080p, 720p, 480p. Options above what the video offers are disabled after the link preview loads.
 - **Edit-ready** (on by default): the output is always **H.264 + AAC at a constant frame rate**. Khama picks native H.264 streams when available, and only re-encodes when it has to (for example 4K VP9/AV1).
 - **Progress, speed and time left** for every download, plus **cancel**. Unfinished files never land in your folder.
@@ -183,7 +183,7 @@ The **Mini** button in the top bar turns Khama into a small always-on-top window
 
 - **الصق رابطًا ونزّله بأعلى جودة متاحة**، من يوتيوب وأكثر من ألف موقع يدعمها yt-dlp. إنستغرام وتيك توك وX تحتاج الكوكيز غالبًا، وتتعطّل أكثر حين تتغيّر.
 - **نسخت رابطًا؟ تجده في مكانه**: حين تفتح خامة أو ترجع إليها، يُلصق الرابط المنسوخ وحده في حقل الرابط الفارغ، وبجانبه **إزالة** (الإعدادات: «ابحث عن رابط حين أرجع إلى خامة»). ولا يُلصق الرابط نفسه مرتين.
-- **فيديو أو صوت**: MP4 / MOV، أو MP3 / AAC (M4A) / WAV.
+- **فيديو أو صوت**: MP4 / MOV، أو MP3 / AAC (M4A) / «M4A سريع» (صوت الموقع كما هو بدون تحويل) / WAV.
 - **اختيار الجودة**: الأفضل، 4K، 1440p، 1080p، 720p، 480p. تُعطَّل الدقات غير المتوفرة بعد ظهور معاينة الرابط.
 - **«جاهز للمونتاج»** (مفعّل افتراضيًا): الناتج دائمًا **H.264 + AAC بمعدل إطارات ثابت**. تختار خامة ترميز H.264 الأصلي حين يتوفر، ولا تحوّل إلا عند الضرورة (مثل 4K بترميز VP9 أو AV1).
 - **شريط تقدّم وسرعة ووقت متبقٍّ** لكل تنزيل، مع زر **إلغاء**. لا يصل إلى مجلدك أي ملف ناقص.

@@ -44,7 +44,7 @@ import { judgeClips, pruneParts } from "./topics";
 import { exportCues, fileStem, keptSource, mergeRanges, savedSummary, shiftEdits, toSrt, type Range } from "./reels";
 import { pausesFor, readSavedEdits, saveEdits, textDiff, textFor } from "./savedEdits";
 import type { ExportOptions } from "./components/TopicPanel";
-import { optionsFromMeta } from "./downloadPlan";
+import { audioName, optionsFromMeta } from "./downloadPlan";
 
 /** تحليل الملفات المضافة للمحوّل: 4 في كل مرة (U-93) */
 const analyzeTurn = limiter(4);
@@ -160,6 +160,8 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
     // يحسب المتصفح الألوان الجديدة الآن والانتقالات مطفأة (data-theme-switch في bubbly.css)، وإلا تتلاشى
     // كل عنصر وحده حين تعود فتظهر ألوان مخلوطة (وجدتها جلسة skill «smooth-theme-switch»)
     const commit = () => void getComputedStyle(root).color;
+    // الإقلاع بالثيم نفسه (boot.js طبّقه): لا شيء يتغيّر، وإطفاء الانتقالات يعيد حساب أنماط الصفحة كلها
+    if (first && from === resolved) return saveBoot();
     if (first || !from || from === resolved || reducedMotion() || !document.startViewTransition) {
       // بلا دائرة: تبديل نظيف في إطار واحد، ويلغي تنظيف انتقال سابق لم ينته
       ++switching.current;
@@ -197,8 +199,7 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
 
 function downloadMeta(t: Dict, r: DownloadRequest): string {
   if (r.original) return t.driveFile;
-  if (r.kind === "audio")
-    return r.audioFormat === "m4a" ? "AAC" : r.audioFormat === "original" ? t.audioOriginal : r.audioFormat.toUpperCase();
+  if (r.kind === "audio") return audioName(t, r.audioFormat);
   return `${r.videoFormat.toUpperCase()} · ${r.quality === "best" ? t.best : r.quality === "2160" ? "4K" : r.quality + "p"}`;
 }
 
@@ -636,6 +637,7 @@ export default function App() {
       void import("./components/HistoryView");
       void import("./components/SettingsView");
       void import("./components/GuideView");
+      if (!isMobile) void import("./components/ReelsView");
     }, 1500);
     return () => window.clearTimeout(id);
   }, []);

@@ -32,7 +32,7 @@ pub struct Settings {
     pub layout_dir: String,
     /// "video" | "audio"
     pub kind: String,
-    /// "mp4" | "mov" للفيديو — "mp3" | "m4a" | "wav" للصوت
+    /// "mp4" | "mov" للفيديو — "mp3" | "m4a" | "m4a-fast" | "wav" | "original" للصوت
     pub video_format: String,
     pub audio_format: String,
     /// "best" | "2160" | "1440" | "1080" | "720" | "480"
@@ -357,7 +357,7 @@ fn pick(v: &mut String, allowed: &[&str], fallback: &str) {
 
 const KINDS: &[&str] = &["video", "audio"];
 const VIDEO_FORMATS: &[&str] = &["mp4", "mov"];
-const AUDIO_FORMATS: &[&str] = &["mp3", "m4a", "wav", "original"];
+const AUDIO_FORMATS: &[&str] = &["mp3", "m4a", "m4a-fast", "wav", "original"];
 const QUALITIES: &[&str] = &["best", "2160", "1440", "1080", "720", "480"];
 
 /// الحقول التي لها قيم محدودة تبقى نصوصًا في JSON (ليقرأها الإصدار الأقدم كما هي)،

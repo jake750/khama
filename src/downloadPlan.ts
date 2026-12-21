@@ -1,6 +1,7 @@
 // منطق شاشة التنزيل بلا React (M-25): أيّ طلبات تُرسل لـ Rust، ومتى، وبأي خيارات.
 // الشاشة تجمع اختيارات المستخدم وتعرضها؛ القرار هنا، وله اختبارات في downloadPlan.test.ts.
-import type { DownloadRequest, PlaylistEntry, ProbeInfo, QuickInfo, Settings, SubLang } from "./api";
+import type { AudioFormat, DownloadRequest, PlaylistEntry, ProbeInfo, QuickInfo, Settings, SubLang } from "./api";
+import { dictionaries, type Dict } from "./i18n";
 
 export type Stills = "off" | "5" | "10" | "scene";
 /** «both» (R3-F21): الحوار والموسيقى معًا من مرور واحد للنموذج */
@@ -189,6 +190,12 @@ export function planDownloads(p: PlanInput): PlannedDownload[] {
   ];
 }
 
+const AUDIO: AudioFormat[] = ["mp3", "m4a", "m4a-fast", "wav", "original"];
+
+/** اسم صيغة الصوت كما يراها المستخدم */
+export const audioName = (t: Dict, f: string): string =>
+  f === "m4a" ? "AAC" : f === "m4a-fast" ? t.m4aFast : f === "original" ? t.audioOriginal : f.toUpperCase();
+
 /**
  * «نزّله مرة أخرى» من السجلّ (U-40): نستعيد النوع والصيغة والجودة من نص البطاقة
  * («MP4 · 1080p»، «MP3»، «AAC»…). ما لا نفهمه يُترك كما هو في الإعدادات.
@@ -196,10 +203,9 @@ export function planDownloads(p: PlanInput): PlannedDownload[] {
 export function optionsFromMeta(kind: Settings["kind"], meta: string): Partial<Settings> {
   const [fmt = "", q = ""] = meta.split("·").map((x) => x.trim().toLowerCase());
   if (kind === "audio") {
-    const audioFormat = fmt === "aac" ? "m4a" : fmt === "original" || fmt === "الأصلي" ? "original" : fmt;
-    return audioFormat === "mp3" || audioFormat === "m4a" || audioFormat === "wav" || audioFormat === "original"
-      ? { kind, audioFormat }
-      : { kind };
+    // باسمها في البطاقة بأي من لغتي الواجهة
+    const audioFormat = AUDIO.find((f) => Object.values(dictionaries).some((t) => audioName(t, f).toLowerCase() === fmt));
+    return audioFormat ? { kind, audioFormat } : { kind };
   }
   const out: Partial<Settings> = { kind };
   if (fmt === "mp4" || fmt === "mov") out.videoFormat = fmt;

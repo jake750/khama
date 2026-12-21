@@ -57,6 +57,10 @@ test("التحويل إلى صوت فقط يغيّر زر التنزيل", async
   await page.getByRole("group", { name: "Type" }).getByRole("button", { name: "Audio only" }).click();
   await expect(page.getByRole("button", { name: /^Download MP3/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Download MP4/ })).toHaveCount(0);
+  // «M4A سريع» خيار بجانب AAC، ولا يصير المختار وحده
+  await page.getByRole("group", { name: "Format" }).getByText("Fast M4A", { exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Download Fast M4A/ })).toBeVisible();
+  await saved(page, { kind: "audio", audioFormat: "m4a-fast" });
 });
 
 test("المحوّل: إضافة ملف ثم اختيار إعداد ثم البدء", async ({ page }) => {

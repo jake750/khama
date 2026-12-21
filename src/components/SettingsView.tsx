@@ -26,7 +26,7 @@ import { Select } from "./Select";
 import { Segmented, Toggle } from "./Segmented";
 import { isMobile, isWindows, MOBILE_BASES, mobileSaveDir, type MobileBase } from "../platform";
 import { logError } from "../log";
-import { RATES } from "../downloadPlan";
+import { audioName, RATES } from "../downloadPlan";
 import { memoView } from "../stable";
 import { getVersion } from "@tauri-apps/api/app";
 import type { UpdateStatus } from "./UpdateDialog";
@@ -699,7 +699,7 @@ function ProjectsSection(props: {
   // ما في المشروع، سطرًا مختصرًا: النوع والصيغة والجودة
   const summary = (p: (typeof s.projects)[number]) =>
     [
-      p.kind === "audio" ? (p.audioFormat === "original" ? t.audioOriginal : p.audioFormat.toUpperCase()) : p.videoFormat.toUpperCase(),
+      p.kind === "audio" ? audioName(t, p.audioFormat) : p.videoFormat.toUpperCase(),
       p.kind === "video" && (p.quality === "best" ? t.best : p.quality === "2160" ? "4K" : `${p.quality}p`),
       p.kind === "video" && p.editorReady && t.editorReady,
     ]

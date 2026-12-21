@@ -256,7 +256,7 @@ pub struct DownloadRequest {
     pub kind: String,
     /// "mp4" | "mov"
     pub video_format: String,
-    /// "mp3" | "m4a" | "wav"
+    /// "mp3" | "m4a" | "m4a-fast" | "wav" | "original"
     pub audio_format: String,
     /// "best" | "2160" | "1440" | "1080" | "720" | "480"
     pub quality: String,
