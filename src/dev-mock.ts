@@ -308,6 +308,15 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       return ["h264_nvenc"];
     case "has_saved_cookies":
       return false;
+    case "quick_info":
+      return String(args.url).match(/bad|offline|list=|slow/)
+        ? null
+        : {
+            title: "كيف تصوّر لقطات سينمائية بهاتفك — دليل كامل للمبتدئين",
+            thumbnail: thumb("cine"),
+            uploader: "استوديو الضوء",
+            site: "YouTube",
+          };
     case "probe": {
       const url = String(args.url);
       if (url.includes("bad")) throw { code: "unavailable", detail: "ERROR: [youtube] xyz: Video unavailable" };
@@ -343,6 +352,8 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
     case "plugin:dialog|open":
       // «أضف مجلدًا» يعطي مجلدًا يتوسّع إلى ملفين (expand_media_paths أدناه)
       if ((args.options as { directory?: boolean } | undefined)?.directory) return ["C:\\Users\\me\\Videos\\Shoot"];
+      // كما في Tauri: مسار واحد نصًّا حين لا يُطلب أكثر من ملف (الريلز)
+      if (!(args.options as { multiple?: boolean } | undefined)?.multiple) return "C:\\Users\\me\\Videos\\clip-phone.mp4";
       return ["C:\\Users\\me\\Videos\\clip-phone.mp4"];
     case "sample_estimate":
       return { bytes: 41_500_000, seconds: (args.options as { enhance?: string }).enhance === "strong" ? 412 : 95 };

@@ -71,6 +71,13 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    // عاد المستخدم إلى خامة (نسخ رابطًا غالبًا): yt-dlp جاهز قبل أن يلصقه
+    if let WindowEvent::Focused(on) = event {
+        crate::standby::focused(*on);
+        if *on {
+            crate::tools::prepare_ytdlp(window.app_handle());
+        }
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         let app = window.app_handle();
         if !app.state::<SettingsState>().0.lock_ok().close_to_tray {
@@ -183,7 +190,8 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
                 std::thread::park();
                 continue;
             }
-            std::thread::sleep(Duration::from_millis(1000));
+            // على Windows رقم تسلسل الحافظة لا يكلّف شيئًا، فنسأله أربع مرات في الثانية؛ غيره يقرأ النص كل ثانية
+            std::thread::sleep(Duration::from_millis(if cfg!(windows) { 250 } else { 1000 }));
             let now = clipboard_seq();
             if primed && now.is_some() && now == seq {
                 continue;
@@ -209,6 +217,7 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
                 continue;
             }
             last = Some(url.clone());
+            crate::tools::prepare_ytdlp(&app);
             let _ = app.emit("clipboard-url", &url);
             let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
             if !focused && !TOLD_CLIP.swap(true, Ordering::Relaxed) {

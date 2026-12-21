@@ -11,12 +11,13 @@ import {
   type HistoryEntry,
   type Kind,
   type ProbeInfo,
+  type QuickInfo,
   type Settings,
   type VideoFormat,
 } from "../api";
 import { extractUrls, formatBytes, formatDuration, isHttpUrl, mediaKey } from "../format";
 import { limiter } from "../limit";
-import { cachedProbe, probeShared } from "../probeCache";
+import { cachedProbe, probeShared, quickInfo } from "../probeCache";
 import { planDownloads, type EntryClips, RATES, scheduledAt, type Stems, type Stills } from "../downloadPlan";
 import { numLocale, useI18n } from "../i18n";
 import { ErrorBox, type ErrorFix } from "./ErrorBox";
@@ -43,7 +44,8 @@ const QUALITIES = ["best", "2160", "1440", "1080", "720", "480"] as const;
 // النتيجة تحمل رابطها: في نصف الثانية قبل معاينة رابط جديد تبقى نتيجة القديم، ولا تُستعمل له (Enter يبدأ القديم)
 type ProbeState =
   | { status: "idle" }
-  | { status: "loading" }
+  /** quick: العنوان والصورة وصلا والباقي (الدقات، المدة) ما زال يُقرأ (SPD) */
+  | { status: "loading"; url: string; quick: QuickInfo | null }
   | { status: "ok"; url: string; info: ProbeInfo }
   | { status: "error"; url: string; error: AppError };
 
@@ -186,7 +188,10 @@ export const DownloadView = memoView(function DownloadView(props: {
     const wait = wholeUrl.current || fresh ? 0 : 500;
     wholeUrl.current = false;
     const timer = setTimeout(async () => {
-      setProbe({ status: "loading" });
+      setProbe({ status: "loading", url: clean, quick: null });
+      void quickInfo(clean).then((quick) => {
+        if (quick && token === probeToken.current) setProbe((p) => (p.status === "loading" ? { ...p, quick } : p));
+      });
       try {
         const info = await probeShared(clean, { replace: true, fresh });
         session.lastProbe = { url: clean, info };
@@ -319,7 +324,9 @@ export const DownloadView = memoView(function DownloadView(props: {
   // الدمج يحتاج ffmpeg على الكمبيوتر؛ على الهاتف تُحفظ المقاطع ملفات منفصلة
   const willJoin = multi && joinClips;
   const original = !!info?.original;
-  const ready = !!info || multiLinks;
+  // فيديو واحد معروف العنوان: الخيارات وزر التنزيل يعملان قبل أن تكتمل القراءة
+  const quick = shown.status === "loading" && !multiLinks ? shown.quick : null;
+  const ready = !!info || !!quick || multiLinks;
 
   async function paste() {
     const found = await clipboardLinks();
@@ -387,6 +394,7 @@ export const DownloadView = memoView(function DownloadView(props: {
       settings: { ...s, quality: effQuality },
       urls: multiLinks ? urls : [clean],
       info,
+      quick,
       stills,
       stems,
       selected,
@@ -696,18 +704,41 @@ export const DownloadView = memoView(function DownloadView(props: {
 
       {probe.status === "loading" && !multiLinks && (
         <div className="preview" aria-busy="true">
-          <div className="thumb skeleton" />
+          {quick?.thumbnail ? (
+            <img
+              className="thumb"
+              src={quick.thumbnail}
+              alt=""
+              referrerPolicy="no-referrer"
+              decoding="async"
+              onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+            />
+          ) : (
+            <div className="thumb skeleton" />
+          )}
           <div className="grow stack-2">
-            <div className="skeleton skeleton-title" />
+            {quick ? (
+              <div className="preview-title selectable" dir="auto">
+                {quick.title}
+              </div>
+            ) : (
+              <div className="skeleton skeleton-title" />
+            )}
             {/* بشكل المعاينة الحقيقية: عنوان ثم شارات (D-52) */}
             <div className="meta-tags">
-              <span className="skeleton skeleton-tag" />
+              {quick?.uploader ? (
+                <span className="meta-tag" dir="auto">
+                  {quick.uploader}
+                </span>
+              ) : (
+                <span className="skeleton skeleton-tag" />
+              )}
               <span className="skeleton skeleton-tag" />
               <span className="skeleton skeleton-tag" />
             </div>
             {/* نص صريح وعدّاد بدل هيكل رمادي فقط (U-77)، وإلغاء لمعاينة عالقة (U-78) */}
             <div className="faint probe-wait">
-              {t.probeReading}
+              {quick ? t.probeDetails : t.probeReading}
               {probeSecs >= 3 && <span className="ltr-num"> {t.probeSecs(probeSecs)}</span>}
             </div>
           </div>

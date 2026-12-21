@@ -31,6 +31,7 @@ pub mod read_bench {
 mod analysis_cache;
 mod settings;
 mod srt;
+mod standby;
 #[cfg(desktop)]
 mod timeline;
 mod tools;
@@ -156,6 +157,7 @@ macro_rules! handlers_with {
             download::reveal_file,
             download::open_file,
             download::cancel_probe,
+            download::quick_info,
             download::read_links_file,
             download::start_now,
             separate::ai_ready,

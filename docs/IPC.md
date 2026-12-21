@@ -20,6 +20,7 @@ The React interface only talks to Rust through `src/api.ts`. Every command below
 | `update_ytdlp` | — | `{ version?, updated }` | Downloads the official release into the data folder. |
 | `probe` | `url`, `replace` | `ProbeInfo` | Reads title, formats, chapters, playlist entries. `replace` cancels a running probe. |
 | `cancel_probe` | — | — | |
+| `quick_info` | `url` | `QuickInfo \| null` | Title, thumbnail and uploader from the site's public oEmbed (YouTube, Vimeo, Dailymotion, TikTok, SoundCloud), shown while `probe` runs. `null` on any failure, and always on Android. |
 | `new_job_id` | — | `number` | Reserve an ID so the card exists before the first update. |
 | `start_download` | `request`, `id?` | `number` (job ID) | Progress arrives as `job-update` events. |
 | `start_convert` | `request`, `id?` | `number` (job ID) | Same events as downloads. |

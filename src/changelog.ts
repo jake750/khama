@@ -7,6 +7,21 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.75",
+    en: [
+      "Pasting a link shows its title and picture in under a second (YouTube, Vimeo, Dailymotion, TikTok and SoundCloud), and you can choose options and press Download without waiting for the rest.",
+      "Reading a link takes about 2 seconds less, and a download after the preview starts almost at once instead of reading the site again. Subtitles, picture and source info are fetched during the download.",
+      "Analyzing a link in Reels works again. It was refused with «This file couldn't be read» since 0.3.73. It also reads the site once instead of up to three times.",
+      "The studio is much lighter while playing, a copied link is noticed sooner, and the app starts with less work.",
+    ],
+    ar: [
+      "لصق رابط يعرض عنوانه وصورته في أقل من ثانية (يوتيوب وVimeo وDailymotion وتيك توك وساوند كلاود)، ويمكنك اختيار الخيارات وضغط «تنزيل» بدون انتظار الباقي.",
+      "قراءة الرابط أقصر بنحو ثانيتين، والتنزيل بعد المعاينة يبدأ فورًا تقريبًا بدل قراءة الموقع مرة ثانية. الترجمة والصورة ومعلومات المصدر تُجلب أثناء التنزيل.",
+      "تحليل رابط في قسم الريلز يعمل من جديد. كان يُرفض برسالة «تعذّرت قراءة هذا الملف» منذ 0.3.73. وصار يقرأ الموقع مرة واحدة بدل ثلاث.",
+      "الاستوديو أخف كثيرًا أثناء التشغيل، والرابط المنسوخ يُلاحظ أسرع، والتطبيق يفتح بعمل أقل.",
+    ],
+  },
+  {
     version: "0.3.74",
     en: ["On the phone, the start and end times of a trim show in full in Convert. The last digits were cut off."],
     ar: ["على الهاتف، وقتا البداية والنهاية عند القص في المحوّل يظهران كاملين. كانت آخر الأرقام مقطوعة."],

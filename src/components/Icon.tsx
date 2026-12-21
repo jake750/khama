@@ -1,3 +1,4 @@
+import { memo } from "react";
 // أيقونات SVG خفيفة مرسومة يدويًا (بلا مكتبة خارجية)
 
 const paths = {
@@ -68,7 +69,8 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
-export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+/** memo: عشرات الأيقونات في كل شاشة، وخاصيتاها نص ورقم لا يتغيّران */
+export const Icon = memo(function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return (
     <svg
       width={size}
@@ -85,4 +87,4 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
       <path d={paths[name]} />
     </svg>
   );
-}
+});

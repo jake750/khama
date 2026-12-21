@@ -1261,5 +1261,21 @@ fn convert_requests_take_local_files_only() {
         ..req(ConvertOptions::default())
     };
     assert!(request_files(&url).is_err());
+    // قسم الريلز يحلّل رابطًا قبل تنزيله: فحص الملفات كان يرفضه فلا يبدأ شيء (0.3.73)
+    let topics = |inputs: &[&str]| ConvertRequest {
+        inputs: inputs.iter().map(|s| s.to_string()).collect(),
+        preset: "topics".into(),
+        ..req(ConvertOptions::default())
+    };
+    assert!(request_files(&topics(&["https://example.com/watch?v=1"])).is_ok());
+    for bad in [
+        &["file:///c:/a.mp4"][..],
+        &["concat:a.wav|b.wav"],
+        &["https://"],
+        &[" https://example.com/v"],
+        &["https://example.com/a", "https://example.com/b"],
+    ] {
+        assert!(request_files(&topics(bad)).is_err(), "{bad:?}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

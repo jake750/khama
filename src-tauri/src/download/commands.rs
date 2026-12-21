@@ -669,6 +669,10 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
         return Err(friendly_ytdlp_error(&err));
     }
     let j: Value = serde_json::from_str(&out).map_err(|e| AppError::with_detail("probeParse", e.to_string()))?;
+    // التنزيل بعدها يبدأ من هنا بدل قراءة الموقع مرة ثانية (المتقمّص لا: تقمّصه من سطر الأوامر لا من المعلومات)
+    if !wants_browser(&site) {
+        keep_info(&site, &s, &j, &out);
+    }
     if j["_type"].as_str() == Some("playlist") {
         let entries = playlist::entries_from_ytdlp(&j);
         if entries.is_empty() {
@@ -743,6 +747,7 @@ pub async fn save_thumbnail(app: AppHandle, settings: State<'_, SettingsState>, 
     let url = validate_url(&url)?;
     let s = settings.0.lock_ok().clone();
     let tools = tools::resolve(&app)?;
+    let link = url.clone();
     static N: AtomicU64 = AtomicU64::new(0);
     let work = jobs_root(&app)?.join(format!("thumb-{}", N.fetch_add(1, Ordering::Relaxed)));
     let _ = tokio::fs::remove_dir_all(&work).await;
@@ -760,8 +765,18 @@ pub async fn save_thumbnail(app: AppHandle, settings: State<'_, SettingsState>, 
         "--".into(),
         url,
     ]);
+    // من المعاينة الحديثة إن وُجدت، وإن لم تنجح فمن الرابط
+    let info = InfoFile::of(&link, &s, &work);
+    let mut done = Err(AppError::new("noThumbnail"));
+    if let Some(info) = &info {
+        let mut quick = a.clone();
+        info.replace_url(&mut quick);
+        done = thumbnail_into(&app, &s, &tools, &quick, &work).await;
+    }
     // مخرج واحد لكل الحالات: مجلد العمل لا يبقى بعد مهلة أو خطأ
-    let done = thumbnail_into(&app, &s, &tools, &a, &work).await;
+    if done.is_err() {
+        done = thumbnail_into(&app, &s, &tools, &a, &work).await;
+    }
     let _ = tokio::fs::remove_dir_all(&work).await;
     done
 }
@@ -822,7 +837,7 @@ pub(super) async fn run_probe(tools: &Tools, args: &[&str], replace: bool) -> Re
     }
     let mut newer = latest.subscribe();
 
-    let mut child = spawn_tree(tools::ytdlp_command(tools).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let mut child = crate::standby::spawn(tools, args).await?;
     let read = |pipe: Option<Box<dyn tokio::io::AsyncRead + Send + Unpin>>| {
         tokio::spawn(async move {
             let mut buf = Vec::new();

@@ -1,6 +1,6 @@
 // منطق شاشة التنزيل بلا React (M-25): أيّ طلبات تُرسل لـ Rust، ومتى، وبأي خيارات.
 // الشاشة تجمع اختيارات المستخدم وتعرضها؛ القرار هنا، وله اختبارات في downloadPlan.test.ts.
-import type { DownloadRequest, PlaylistEntry, ProbeInfo, Settings, SubLang } from "./api";
+import type { DownloadRequest, PlaylistEntry, ProbeInfo, QuickInfo, Settings, SubLang } from "./api";
 
 export type Stills = "off" | "5" | "10" | "scene";
 /** «both» (R3-F21): الحوار والموسيقى معًا من مرور واحد للنموذج */
@@ -76,6 +76,8 @@ export interface PlanInput {
   urls: string[];
   /** معاينة الرابط الواحد إن اكتملت */
   info: ProbeInfo | null;
+  /** عنوان الرابط وصورته إن بدأ التنزيل قبل أن تكتمل المعاينة */
+  quick?: Pick<QuickInfo, "title" | "thumbnail"> | null;
   stills: Stills;
   stems: Stems;
   /** قائمة تشغيل: العناصر المحدَّدة، ومن تُزال منها الموسيقى */
@@ -181,8 +183,8 @@ export function planDownloads(p: PlanInput): PlannedDownload[] {
         stems,
         timeline: cut.clips.length > 1 && !cut.joinClips && p.canTimeline && s.kind === "video" && p.timeline,
       },
-      title: p.info?.title ?? url,
-      thumbnail: p.info?.thumbnail,
+      title: p.info?.title ?? p.quick?.title ?? url,
+      thumbnail: p.info?.thumbnail ?? p.quick?.thumbnail,
     },
   ];
 }

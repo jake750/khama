@@ -21,6 +21,7 @@ export const checks: true[] = [
   true as Keys<api.PreviewFrames, rs.PreviewFrames>,
   true as Keys<api.AppError, rs.AppError>,
   true as Keys<api.ProbeInfo, rs.ProbeInfo>,
+  true as Keys<api.QuickInfo, rs.QuickInfo>,
   true as Keys<api.PlaylistEntry, rs.Entry>,
   // tzOffsetMin يضيفه api.startDownload عند الإرسال
   true as Keys<api.DownloadRequest, Omit<rs.DownloadRequest, "tzOffsetMin">>,

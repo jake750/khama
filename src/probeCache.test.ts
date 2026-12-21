@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const probe = vi.fn();
-vi.mock("./api", () => ({ api: { probe: (...a: unknown[]) => probe(...a) } }));
+const quick = vi.fn();
+vi.mock("./api", () => ({ api: { probe: (...a: unknown[]) => probe(...a), quickInfo: (...a: unknown[]) => quick(...a) } }));
 
-const { cachedProbe, clearProbeCache, probeShared } = await import("./probeCache");
+const { cachedProbe, clearProbeCache, probeShared, quickInfo } = await import("./probeCache");
 
 const info = (title: string) => ({ title }) as never;
 
@@ -11,6 +12,7 @@ describe("probeCache", () => {
   beforeEach(() => {
     clearProbeCache();
     probe.mockReset();
+    quick.mockReset();
   });
 
   it("reads a link once and shares the result", async () => {
@@ -34,5 +36,17 @@ describe("probeCache", () => {
     await expect(probeShared("u3")).rejects.toEqual({ code: "network" });
     expect(cachedProbe("u3")).toBeNull();
     expect((await probeShared("u3")) as unknown).toEqual({ title: "ok" });
+  });
+
+  it("asks for the quick title once, never fails, and asks again after no answer", async () => {
+    quick.mockResolvedValue({ title: "q" });
+    expect(await quickInfo("u4")).toEqual({ title: "q" });
+    await quickInfo("u4");
+    expect(quick).toHaveBeenCalledTimes(1);
+    quick.mockReset();
+    quick.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ title: "back" });
+    expect(await quickInfo("u5")).toBeNull();
+    await Promise.resolve();
+    expect(await quickInfo("u5")).toEqual({ title: "back" });
   });
 });

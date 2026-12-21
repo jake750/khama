@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as RPointerEvent,
@@ -152,6 +153,53 @@ interface StudioView {
   now: number;
 }
 const views = new Map<string, StudioView>();
+
+/**
+ * موضع التشغيل خارج حالة الاستوديو: يتغيّر 25 مرة في الثانية، وكان كل تغيير يعيد رسم الاستوديو كله.
+ * يقرؤه رأس التشغيل والوقتان وحدهم، والاستوديو يُرسم حين يتغيّر السطر الظاهر فقط
+ */
+interface Clock {
+  get: () => number;
+  set: (at: number) => void;
+  on: (fn: () => void) => () => void;
+}
+function makeClock(at: number): Clock {
+  const subs = new Set<() => void>();
+  return {
+    get: () => at,
+    set: (x) => {
+      if (x === at) return;
+      at = x;
+      subs.forEach((fn) => fn());
+    },
+    on: (fn) => {
+      subs.add(fn);
+      return () => void subs.delete(fn);
+    },
+  };
+}
+const useClock = (c: Clock) => useSyncExternalStore(c.on, c.get);
+
+/** رأس التشغيل: يتحرك بالإزاحة لا بـ left، فلا يعيد ترتيب التايم لاين */
+function Playhead({ clock, pps }: { clock: Clock; pps: number }) {
+  return <div className="st-head" style={{ left: 0, transform: `translateX(${useClock(clock) * pps}px)` }} aria-hidden="true" />;
+}
+
+function NowTime({ clock }: { clock: Clock }) {
+  return formatTimecode(useClock(clock));
+}
+
+/** الموضع داخل الريل نفسه (بعد حذف الصمت إن اختير)، كما سيظهر في الملف المصدَّر */
+function InClipTime({ clock, outAt, len }: { clock: Clock; outAt: (now: number) => number | null; len: number }) {
+  const { t } = useI18n();
+  const out = outAt(useClock(clock));
+  if (out == null) return null;
+  return (
+    <span className="st-time faint" title={t.studioInClipHint}>
+      {t.studioInClip} <span className="ltr-num">{`⁦${formatTimecode(out)} / ${formatTimecode(len)}⁩`}</span>
+    </span>
+  );
+}
 
 /** خطوة في «تراجع» و«إعادة»: ما كان عليه النص، أو الوقفات، أو حدّا مقطع */
 type Step = { words: Word[] | null } | { pauses: SilenceEdits | null } | { edge: { key: string; base: Range; range: Range } };
@@ -477,7 +525,8 @@ export function ReelsStudio(props: StudioProps) {
   const hasVideo = shown?.video ?? true;
   const [readySrc, setReadySrc] = useState<string | null>(null);
   const ready = !!src && readySrc === src;
-  const [now, setNow] = useState(() => mem?.now ?? sel?.range[0] ?? 0);
+  const [clock] = useState(() => makeClock(mem?.now ?? sel?.range[0] ?? 0));
+  const setNow = clock.set;
   const [playing, setPlaying] = useState(false);
   // raw: تشغيل ما يُحذف من وقفة وحده («اسمع المحذوف»)، فلا يُقفز عنه وإن كان «بدون صمت» مختارًا
   const live = useRef({ cuts, tight: o.tight, stopAt: null as number | null, raw: false });
@@ -565,7 +614,7 @@ export function ReelsStudio(props: StudioProps) {
       el.removeEventListener("ended", onStop);
       el.removeEventListener("timeupdate", onTime);
     };
-  }, [src]);
+  }, [src, setNow]);
 
   /** ينقل رأس التشغيل، ويشغّل إن طُلب حتى `stopAt` (نهاية المقطع) أو بلا حد. raw: بلا قفز عن المحذوف */
   const seek = (at: number, play = false, stopAt: number | null = null, raw = false) => {
@@ -631,8 +680,8 @@ export function ReelsStudio(props: StudioProps) {
     anchor.current = { at, x };
     setPpsWant(want);
   };
-  const headX = () => clamp(now * pps - (scroller.current?.scrollLeft ?? 0), 0, viewW);
-  const zoomBy = (k: number) => view(pps * k, now, headX());
+  const headX = () => clamp(clock.get() * pps - (scroller.current?.scrollLeft ?? 0), 0, viewW);
+  const zoomBy = (k: number) => view(pps * k, clock.get(), headX());
   const canZoomIn = pps < maxPps * (1 - 1e-9);
   const canZoomOut = pps > fit * (1 + 1e-9);
   /** يكبّر على المقطع: يملأ 80% من العرض */
@@ -667,9 +716,13 @@ export function ReelsStudio(props: StudioProps) {
   useEffect(() => {
     const el = scroller.current;
     if (!playing || !el) return;
-    const x = now * pps;
-    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 30) el.scrollLeft = x - el.clientWidth * 0.15;
-  }, [now, playing, pps]);
+    const follow = () => {
+      const x = clock.get() * pps;
+      if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 30) el.scrollLeft = x - el.clientWidth * 0.15;
+    };
+    follow();
+    return clock.on(follow);
+  }, [clock, playing, pps]);
   // أول فتح: يرجع إلى موضعه آخر مرة، أو يكبّر على المقطع المختار
   const opened = useRef(false);
   useEffect(() => {
@@ -843,7 +896,7 @@ export function ReelsStudio(props: StudioProps) {
     const [s, en] = sel.range;
     if ((en - s) * pps < twoHandlesPx()) edge = timeAt(e.clientX) < (s + en) / 2 ? 0 : 1;
     drag.current = { edge, key: sel.key, base: sel.base, from: sel.range };
-    dragNow.current = now;
+    dragNow.current = clock.get();
   };
   const edgeTo = (clientX: number) => {
     const d = drag.current;
@@ -896,6 +949,7 @@ export function ReelsStudio(props: StudioProps) {
   };
   const setEdgeHere = (edge: 0 | 1) => {
     // I مرة ثانية والحد عند قيده: لا خطوة، ولا إعلان معلّق يقرأ حد مقطع آخر عند تغيّره التالي
+    const now = clock.get();
     if (!sel || Math.abs(edgeTarget(sel, edge, now) - sel.range[edge]) < 1e-6) return;
     edgeUndo(null);
     props.onEdge(sel.key, sel.base, edge, now);
@@ -1095,7 +1149,7 @@ export function ReelsStudio(props: StudioProps) {
     if (frame) {
       e.preventDefault();
       video.current?.pause();
-      return seek(now + frame * frameStep);
+      return seek(clock.get() + frame * frameStep);
     }
     const at = clips.findIndex((c) => c.key === selNow);
     switch (e.code) {
@@ -1114,7 +1168,7 @@ export function ReelsStudio(props: StudioProps) {
       case "ArrowLeft":
       case "ArrowRight":
         e.preventDefault();
-        seek(now + (e.code === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 5 : 1));
+        seek(clock.get() + (e.code === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 5 : 1));
         break;
       case "ArrowUp":
       case "ArrowDown": {
@@ -1215,17 +1269,17 @@ export function ReelsStudio(props: StudioProps) {
   // يُحفظ عند الإغلاق ليرجع إليه الاستوديو حين يُفتح للملف نفسه
   const latest = useRef<{ key: string; view: StudioView } | null>(null);
   useEffect(() => {
-    latest.current = { key: memKey, view: { selKey: selNow, side, pps: ppsWant, left: scrollLeft.current, now } };
+    latest.current = { key: memKey, view: { selKey: selNow, side, pps: ppsWant, left: scrollLeft.current, now: clock.get() } };
   });
   useEffect(
     () => () => {
       const l = latest.current;
       if (!l) return;
       views.delete(l.key);
-      views.set(l.key, { ...l.view, left: scrollLeft.current });
+      views.set(l.key, { ...l.view, left: scrollLeft.current, now: clock.get() });
       if (views.size > 20) views.delete(views.keys().next().value!);
     },
-    [],
+    [clock],
   );
 
   const topics = useMemo(() => clips.filter((c) => c.part == null), [clips]);
@@ -1247,9 +1301,13 @@ export function ReelsStudio(props: StudioProps) {
   );
 
   // السطر الظاهر الآن على الفيديو (داخل المقطع المختار فقط)
-  const outNow = clipTl && sel && now >= sel.range[0] && now < sel.range[1] ? srcToOut(clipTl.tl, now) : null;
-  const caption = lines && outNow != null ? cueAt(lines.out, outNow) : undefined;
-  const captionAt = caption && lines ? lines.out.indexOf(caption) : -1;
+  const outAt = (now: number) => (clipTl && sel && now >= sel.range[0] && now < sel.range[1] ? srcToOut(clipTl.tl, now) : null);
+  const captionAt = useSyncExternalStore(clock.on, () => {
+    const out = outAt(clock.get());
+    const cue = lines && out != null ? cueAt(lines.out, out) : undefined;
+    return cue && lines ? lines.out.indexOf(cue) : -1;
+  });
+  const caption = lines?.out[captionAt];
   const pausesInSel = stats?.pauses ?? 0;
 
   // المقطع المختار يبقى ظاهرًا في القائمة حين يُختار من التايم لاين أو بالأسهم (داخل اللوحة وحدها:
@@ -1663,7 +1721,7 @@ export function ReelsStudio(props: StudioProps) {
               </div>
             )}
             {snapAt != null && <div className="st-head st-snap" style={{ left: snapAt * pps }} aria-hidden="true" />}
-            <div className="st-head" style={{ left: now * pps }} aria-hidden="true" />
+            <Playhead clock={clock} pps={pps} />
           </div>
         </div>
       </div>
@@ -1729,7 +1787,7 @@ export function ReelsStudio(props: StudioProps) {
                   if (Number.isFinite(el.duration) && el.duration > 0) setMediaDur(el.duration);
                   const p = pending.current;
                   pending.current = null;
-                  el.currentTime = p?.at ?? now;
+                  el.currentTime = p?.at ?? clock.get();
                   if (p?.play) el.play().catch(() => {});
                 }}
                 onLoadedData={() => setReadySrc(src)}
@@ -1768,14 +1826,9 @@ export function ReelsStudio(props: StudioProps) {
             </button>
           )}
           <span className="st-time ltr-num">
-            {formatTimecode(now)} <span className="faint">/ {formatTimecode(dur)}</span>
+            <NowTime clock={clock} /> <span className="faint">/ {formatTimecode(dur)}</span>
           </span>
-          {/* الموضع داخل الريل نفسه (بعد حذف الصمت إن اختير)، كما سيظهر في الملف المصدَّر */}
-          {outNow != null && (
-            <span className="st-time faint" title={t.studioInClipHint}>
-              {t.studioInClip} <span className="ltr-num">{`⁦${formatTimecode(outNow)} / ${formatTimecode(outLen)}⁩`}</span>
-            </span>
-          )}
+          <InClipTime clock={clock} outAt={outAt} len={outLen} />
           <label className="st-check" title={t.studioTightHint}>
             <input type="checkbox" checked={o.tight} onChange={(e) => setO({ ...o, tight: e.target.checked })} /> {t.exportTight}
           </label>

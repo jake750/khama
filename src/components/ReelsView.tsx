@@ -16,8 +16,8 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type Settings } from "../api";
-import { cachedProbe, probeShared } from "../probeCache";
+import { api, asAppError, type AppError, type MediaInfo, type ProbeInfo, type QuickInfo, type Settings } from "../api";
+import { cachedProbe, probeShared, quickInfo } from "../probeCache";
 import { clipboardLinks, takeAutoLink, useClipboardLink } from "../clipboardLink";
 import { extractUrls, formatDuration, formatEta, isHttpUrl } from "../format";
 import { errorText, useI18n } from "../i18n";
@@ -66,7 +66,7 @@ function readOpts(): ReelsOptions {
 
 type Preview =
   | { status: "idle" }
-  | { status: "loading" }
+  | { status: "loading"; quick?: QuickInfo }
   /** قائمة تشغيل: التقسيم لفيديو واحد */
   | { status: "playlist" }
   | {
@@ -285,7 +285,10 @@ export const ReelsView = memoView(function ReelsView(props: {
             .then((m: MediaInfo) =>
               keep({ status: "ok", title: m.name, thumb: m.thumbnail, duration: m.duration, silent: !m.audio.length }),
             )
-        : probeShared(url!, { replace: true, fresh: again }).then(fromProbe);
+        : (void quickInfo(url!).then((q) => {
+            if (q && alive) setPreview((p) => (p.status === "loading" ? { ...p, quick: q } : p));
+          }),
+          probeShared(url!, { replace: true, fresh: again }).then(fromProbe));
     // ملف اختير أو رابط لُصق أو أُفلت يُقرأ فورًا، وما يُكتب حرفًا حرفًا بعد توقف قصير (لا قراءة لكل حرف، SPD)
     const wait = file || whole || again ? 0 : 400;
     const timer = setTimeout(() => read().catch((e) => alive && setPreview({ status: "error", error: asAppError(e) })), wait);
@@ -679,8 +682,22 @@ export const ReelsView = memoView(function ReelsView(props: {
 
         {preview.status === "loading" && (
           <div className="reels-preview loading" role="status" aria-busy="true">
-            <span className="reels-thumb" aria-hidden="true" />
-            <span className="faint">{t.reelsReading}</span>
+            {preview.quick ? (
+              <>
+                <Thumb src={preview.quick.thumbnail} />
+                <div className="reels-preview-text">
+                  <b dir="auto" title={preview.quick.title}>
+                    {preview.quick.title}
+                  </b>
+                  <span className="faint">{t.reelsReading}</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="reels-thumb" aria-hidden="true" />
+                <span className="faint">{t.reelsReading}</span>
+              </>
+            )}
           </div>
         )}
         {ok && (

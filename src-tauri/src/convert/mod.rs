@@ -22,7 +22,7 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::{OnceCell, Semaphore, watch};
 
 use crate::{
-    download::{self, JobUpdate, Jobs, RunOutcome, emit, fraction, num, run_streaming, unique_path},
+    download::{self, InfoFile, JobUpdate, Jobs, RunOutcome, emit, fraction, num, run_streaming, run_ytdlp_streaming, unique_path},
     errors::{AppError, tail},
     separate,
     settings::{self, SettingsState},

@@ -51,6 +51,10 @@ mod job;
 pub use job::*;
 mod extras;
 use extras::*;
+mod kept;
+pub(crate) use kept::*;
+mod quick;
+pub use quick::*;
 mod commands;
 pub use commands::*;
 #[cfg(test)]

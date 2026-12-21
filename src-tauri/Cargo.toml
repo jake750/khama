@@ -69,6 +69,9 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # روابط khama://download?url=... من المتصفح (T-101)
 tauri-plugin-deep-link = "2"
 
+# عنوان الرابط وصورته من الموقع نفسه قبل أن ينتهي yt-dlp (oEmbed). النسخة نفسها التي يجلبها المُحدِّث
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+
 # المساحة الحرة على القرص قبل التنزيل (T-96)
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_JobObjects", "Win32_System_Threading"] }

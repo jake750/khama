@@ -16,6 +16,7 @@ pub(super) async fn fetch_sidecars(
     tools: &Tools,
     cookies: &[String],
     req: &DownloadRequest,
+    from: Option<&InfoFile>,
     dir: &Path,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<Sidecars>, AppError> {
@@ -50,10 +51,11 @@ pub(super) async fn fetch_sidecars(
         "--".into(),
         req.url.clone(),
     ]);
-    let mut cmd = tools::ytdlp_command(tools);
-    cmd.args(a);
+    if let Some(from) = from {
+        from.replace_url(&mut a);
+    }
     let mut info = None;
-    let outcome = run_streaming(cmd, cancel, |line| {
+    let outcome = run_ytdlp_streaming(tools, &a, cancel, |line| {
         if let Some(j) = line.strip_prefix("KHAMA_INFO ") {
             info = serde_json::from_str(j).ok();
         }
@@ -342,6 +344,7 @@ pub fn timeline_xml(clips: &[(PathBuf, (f64, f64))], durations: &[f64], fps: f64
 
 /// تنزيل مقطع واحد (أو الملف كاملًا) بـ yt-dlp إلى dir/out.
 /// part = (رقم المقطع، عدد المقاطع) لحساب نسبة التقدم الكلية.
+/// from = معلومات المعاينة يبدأ منها بدل الرابط (SPD)؛ تُفرَّغ إن لم تنجح، فلا يجرّبها المقطع التالي.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn fetch(
     app: &AppHandle,
@@ -353,94 +356,106 @@ pub(super) async fn fetch(
     section: Option<(f64, f64)>,
     dir: &Path,
     part: (usize, usize),
+    from: &mut Option<InfoFile>,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<(PathBuf, PathBuf)>, AppError> {
     let out_dir = dir.join("out");
-    let mut cmd = tools::ytdlp_command(tools);
-    cmd.args(download_args(
-        tools,
-        cookies.to_vec(),
-        req,
-        opts,
-        section,
-        &out_dir,
-        &dir.join("work"),
-    ));
+    let link_args = download_args(tools, cookies.to_vec(), req, opts, section, &out_dir, &dir.join("work"));
 
     let (i, n) = (part.0 as f64, part.1.max(1) as f64);
-    let mut file: Option<PathBuf> = None;
+    let mut file: Option<PathBuf>;
     // مدة الفيديو كما يعرفها الموقع، لمقارنتها بالملف الناتج (R3-F2)
-    let mut total: Option<f64> = None;
-    let mut last = Instant::now() - Duration::from_secs(1);
-    let outcome = run_streaming(cmd, cancel, |line| {
-        if let Some(rest) = line.strip_prefix("KHAMA_DL ") {
-            if let Some(p) = parse_dl_line(rest) {
-                // نحدّث الواجهة 5 مرات في الثانية كحد أقصى
-                if p.finished || last.elapsed() >= Duration::from_millis(200) {
+    let mut total: Option<f64>;
+    let outcome = loop {
+        (file, total) = (None, None);
+        let mut last = Instant::now() - Duration::from_secs(1);
+        let mut args = link_args.clone();
+        if let Some(info) = from.as_ref() {
+            info.replace_url(&mut args);
+        }
+        let outcome = run_ytdlp_streaming(tools, &args, cancel, |line| {
+            if let Some(rest) = line.strip_prefix("KHAMA_DL ") {
+                if let Some(p) = parse_dl_line(rest) {
+                    // نحدّث الواجهة 5 مرات في الثانية كحد أقصى
+                    if p.finished || last.elapsed() >= Duration::from_millis(200) {
+                        last = Instant::now();
+                        emit(
+                            app,
+                            JobUpdate {
+                                id,
+                                state: "downloading",
+                                stage: Some(p.stage),
+                                percent: p.percent.map(|v| (i * 100.0 + v) / n),
+                                speed: p.speed,
+                                eta: p.eta,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            } else if let Some(us) = line.strip_prefix("out_time_us=") {
+                // جزء ينزّله ffmpeg (--download-sections): وقته في الناتج من طول الجزء
+                if let (Some((s, e)), Ok(us)) = (section, us.trim().parse::<f64>())
+                    && e > s
+                    && us >= 0.0
+                    && last.elapsed() >= Duration::from_millis(200)
+                {
                     last = Instant::now();
+                    let v = (us / 1e6 / (e - s) * 100.0).clamp(0.0, 99.0);
                     emit(
                         app,
                         JobUpdate {
                             id,
                             state: "downloading",
-                            stage: Some(p.stage),
-                            percent: p.percent.map(|v| (i * 100.0 + v) / n),
-                            speed: p.speed,
-                            eta: p.eta,
+                            percent: Some((i * 100.0 + v) / n),
+                            ..Default::default()
+                        },
+                    );
+                }
+            } else if let Some(rest) = line.strip_prefix("KHAMA_PP ") {
+                if rest.starts_with("started") && !rest.ends_with("MoveFiles") {
+                    emit(
+                        app,
+                        JobUpdate {
+                            id,
+                            state: "processing",
+                            ..Default::default()
+                        },
+                    );
+                }
+            } else if let Some(path) = line.strip_prefix("KHAMA_FILE ") {
+                file = Some(PathBuf::from(path.trim()));
+            } else if let Some(rest) = line.strip_prefix("KHAMA_META ") {
+                total = meta_duration(rest).or(total);
+                if let Some((title, thumbnail)) = parse_meta_line(rest) {
+                    emit(
+                        app,
+                        JobUpdate {
+                            id,
+                            state: "downloading",
+                            title,
+                            thumbnail,
                             ..Default::default()
                         },
                     );
                 }
             }
-        } else if let Some(us) = line.strip_prefix("out_time_us=") {
-            // جزء ينزّله ffmpeg (--download-sections): وقته في الناتج من طول الجزء
-            if let (Some((s, e)), Ok(us)) = (section, us.trim().parse::<f64>())
-                && e > s
-                && us >= 0.0
-                && last.elapsed() >= Duration::from_millis(200)
-            {
-                last = Instant::now();
-                let v = (us / 1e6 / (e - s) * 100.0).clamp(0.0, 99.0);
-                emit(
-                    app,
-                    JobUpdate {
-                        id,
-                        state: "downloading",
-                        percent: Some((i * 100.0 + v) / n),
-                        ..Default::default()
-                    },
-                );
-            }
-        } else if let Some(rest) = line.strip_prefix("KHAMA_PP ") {
-            if rest.starts_with("started") && !rest.ends_with("MoveFiles") {
-                emit(
-                    app,
-                    JobUpdate {
-                        id,
-                        state: "processing",
-                        ..Default::default()
-                    },
-                );
-            }
-        } else if let Some(path) = line.strip_prefix("KHAMA_FILE ") {
-            file = Some(PathBuf::from(path.trim()));
-        } else if let Some(rest) = line.strip_prefix("KHAMA_META ") {
-            total = meta_duration(rest).or(total);
-            if let Some((title, thumbnail)) = parse_meta_line(rest) {
-                emit(
-                    app,
-                    JobUpdate {
-                        id,
-                        state: "downloading",
-                        title,
-                        thumbnail,
-                        ..Default::default()
-                    },
-                );
-            }
+        })
+        .await?;
+        // معلومات المعاينة لم تعد صالحة (روابط انتهت أو رُفضت): الرابط نفسه يُقرأ من الموقع كما كان
+        if let RunOutcome::Exited { success: false, stderr } = &outcome
+            && from.take().is_some()
+            && !*cancel.borrow()
+        {
+            log::warn!(
+                "download {id}: preview info failed, reading the link: {}",
+                crate::guard::redact(&tail(stderr, 2))
+            );
+            forget_info(&req.url);
+            continue;
         }
-    })
-    .await?;
+        break outcome;
+    };
 
     match outcome {
         RunOutcome::Canceled => return Ok(None),

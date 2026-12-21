@@ -147,9 +147,26 @@ const STALL_AFTER: Duration = Duration::from_secs(15 * 60);
 pub(crate) async fn run_streaming(
     mut cmd: Command,
     cancel: &mut watch::Receiver<bool>,
-    mut on_line: impl FnMut(&str),
+    on_line: impl FnMut(&str),
 ) -> Result<RunOutcome, AppError> {
-    let mut child = spawn_tree(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let child = spawn_tree(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    stream(child, cancel, on_line).await
+}
+
+/// كـ run_streaming لـ yt-dlp: بالنسخة الجاهزة إن وُجدت (SPD)
+pub(crate) async fn run_ytdlp_streaming(
+    tools: &Tools,
+    args: &[String],
+    cancel: &mut watch::Receiver<bool>,
+    on_line: impl FnMut(&str),
+) -> Result<RunOutcome, AppError> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let child = crate::standby::spawn(tools, &args).await?;
+    stream(child, cancel, on_line).await
+}
+
+/// يقرأ مخرجات عملية بدأت (stdout وstderr موصولان) حتى تنتهي أو تُلغى
+async fn stream(mut child: TreeChild, cancel: &mut watch::Receiver<bool>, mut on_line: impl FnMut(&str)) -> Result<RunOutcome, AppError> {
     let stdout = child.stdout.take().expect("stdout piped");
     let stderr = child.stderr.take().expect("stderr piped");
 

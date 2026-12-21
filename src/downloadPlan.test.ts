@@ -109,6 +109,12 @@ describe("planDownloads", () => {
     expect(planDownloads(input({ clips, joinClips: false, canTimeline: false }))[0].request.timeline).toBe(false);
   });
 
+  it("بدأ قبل أن تكتمل القراءة: العنوان والصورة السريعان على البطاقة، والطلب للفيديو كاملًا", () => {
+    const [d] = planDownloads(input({ info: null, quick: { title: "سريع", thumbnail: "q.jpg" } }));
+    expect([d.title, d.thumbnail]).toEqual(["سريع", "q.jpg"]);
+    expect([d.request.start, d.request.end, d.request.original]).toEqual([null, null, false]);
+  });
+
   it("عدة روابط: طلب لكل رابط بالرابط عنوانًا", () => {
     const urls = ["https://a.com/1", "https://a.com/2"];
     const plan = planDownloads(input({ urls, info: null, stems: "voice" }));

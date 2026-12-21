@@ -961,26 +961,42 @@ fn video_info(info: Value) -> Value {
 }
 
 /// الترجمة من الموقع، وهل هي تلقائية: كلمات json3 في التلقائية مسموعة، وفي اليدوية موزّعة على السطر
-async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue>, Vec<Word>, bool)> {
+/// `from` = معلومات الرابط: من معاينة حديثة، أو تُملأ من أول قراءة هنا، فلا يُقرأ الموقع من جديد للترجمة ثم للصوت (SPD)
+async fn site_captions(tools: &Tools, url: &str, work: &Path, from: &mut Option<InfoFile>) -> Option<(Vec<Cue>, Vec<Word>, bool)> {
     // الخيارات المشتركة (مكان ffmpeg، Deno، تجاهل ملف إعدادات yt-dlp) مثل كل استدعاء آخر،
     // ومهلة لكل خطوة: موقع لا يرد لا يُعلّق التحليل كله
-    let run = |extra: Vec<String>| {
+    let run = |extra: Vec<String>, from: Option<&InfoFile>| {
         let mut a = tools::ytdlp_base_args(tools);
         a.extend(extra);
         a.extend(["--".to_string(), url.to_string()]);
+        if let Some(f) = from {
+            f.replace_url(&mut a);
+        }
         async move {
             let args: Vec<&str> = a.iter().map(String::as_str).collect();
-            tokio::time::timeout(Duration::from_secs(90), tools::run_ytdlp_tree(tools, &args))
+            tokio::time::timeout(Duration::from_secs(90), tools::run_ytdlp(tools, &args))
                 .await
                 .ok()?
                 .ok()
         }
     };
-    let (ok, out, _) = run(vec!["-J".into(), "--skip-download".into(), "--playlist-items".into(), "1".into()]).await?;
-    if !ok {
-        return None;
-    }
-    let info = video_info(serde_json::from_str(out.lines().last()?).ok()?);
+    let info = match from.as_ref().and_then(InfoFile::json) {
+        Some(j) => j,
+        None => {
+            let (ok, out, _) = run(
+                vec!["-J".into(), "--skip-download".into(), "--playlist-items".into(), "1".into()],
+                None,
+            )
+            .await?;
+            if !ok {
+                return None;
+            }
+            let line = out.lines().last()?;
+            let j: Value = serde_json::from_str(line).ok()?;
+            *from = InfoFile::from_json(&j, line, work);
+            video_info(j)
+        }
+    };
     let Some((key, auto)) = pick_caption(&info, WHISPER.is_none()) else {
         log::info!("captions: none in the video's language, transcribing instead");
         return None;
@@ -988,7 +1004,7 @@ async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue
     let tmpl = work.join("cap.%(ext)s").to_string_lossy().into_owned();
     // بلا --convert-subs: نقرأ الملف مباشرة، فلا نحتاج ffmpeg ولا نفشل لأجله.
     // json3 أولًا: فيه وقت كل كلمة في الترجمة التلقائية
-    let (ok, _, err) = run(vec![
+    let ask = vec![
         "--skip-download".into(),
         "--playlist-items".into(),
         "1".into(),
@@ -999,8 +1015,11 @@ async fn site_captions(tools: &Tools, url: &str, work: &Path) -> Option<(Vec<Cue
         "json3/vtt/srt/best".into(),
         "-o".into(),
         tmpl,
-    ])
-    .await?;
+    ];
+    let (mut ok, _, mut err) = run(ask.clone(), from.as_ref()).await?;
+    if !ok && from.take().is_some() {
+        (ok, _, err) = run(ask, None).await?;
+    }
     if !ok {
         // قد يكتب الملف ثم يفشل في خطوة لاحقة: نقبله إن وُجد
         log::warn!("captions: {}", crate::guard::redact(&tail(&err, 3)));
@@ -1721,8 +1740,9 @@ pub(super) async fn run_topics(
         && let Some(url) = o.source_url.as_deref().filter(|u| download::validate_url(u).is_ok())
     {
         // الإلغاء يوقفه (إسقاطه يقتل yt-dlp)، ولا ينتظر موقعًا بطيئًا 90 ثانية مرتين ثم ينتهي «تم»
+        let mut from = InfoFile::recent(c.app, url, c.work);
         let got = tokio::select! {
-            r = site_captions(c.tools, url, c.work) => r,
+            r = site_captions(c.tools, url, c.work, &mut from) => r,
             _ = download::canceled(cancel) => return Ok(None),
         };
         if let Some((mut found, mut w, auto)) = got {
@@ -1828,11 +1848,12 @@ pub(super) async fn run_topics_url(
 ) -> Result<Option<TopicsResult>, AppError> {
     let (lo, hi) = range_of(o);
     stage(c, "captions", None);
+    let mut from = InfoFile::recent(c.app, url, c.work);
     let captions = if o.align_speech {
         None
     } else {
         tokio::select! {
-            r = site_captions(c.tools, url, c.work) => r,
+            r = site_captions(c.tools, url, c.work, &mut from) => r,
             _ = download::canceled(cancel) => return Ok(None),
         }
     };
@@ -1884,10 +1905,8 @@ pub(super) async fn run_topics_url(
         .iter()
         .map(|s| s.to_string()),
     );
-    let mut cmd = tools::ytdlp_command(c.tools);
-    cmd.args(&a);
     let mut last = Instant::now() - Duration::from_secs(1);
-    let outcome = run_streaming(cmd, cancel, |line| {
+    let mut on_line = |line: &str| {
         // [download]  42.3% of ...
         if let Some(p) = line
             .strip_prefix("[download]")
@@ -1907,8 +1926,15 @@ pub(super) async fn run_topics_url(
                 },
             );
         }
-    })
-    .await?;
+    };
+    let link_args = a.clone();
+    if let Some(f) = &from {
+        f.replace_url(&mut a);
+    }
+    let mut outcome = run_ytdlp_streaming(c.tools, &a, cancel, &mut on_line).await?;
+    if matches!(outcome, RunOutcome::Exited { success: false, .. }) && from.take().is_some() {
+        outcome = run_ytdlp_streaming(c.tools, &link_args, cancel, &mut on_line).await?;
+    }
     match outcome {
         RunOutcome::Canceled => return Ok(None),
         RunOutcome::Exited {

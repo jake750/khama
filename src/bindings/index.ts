@@ -11,6 +11,7 @@ export type { JobUpdate } from "./JobUpdate";
 export type { MediaInfo } from "./MediaInfo";
 export type { PreviewFrames } from "./PreviewFrames";
 export type { ProbeInfo } from "./ProbeInfo";
+export type { QuickInfo } from "./QuickInfo";
 export type { Project } from "./Project";
 export type { SampleEstimate } from "./SampleEstimate";
 export type { Settings } from "./Settings";

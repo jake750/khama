@@ -231,10 +231,39 @@ pub(crate) fn unreadable(stderr: &str) -> AppError {
     AppError::with_detail(code, tail(stderr, 6))
 }
 
+/// آخر الملفات المقروءة (SPD): الملف نفسه كان يُفحص بـ ffprobe عند إضافته، ومع كل إطار معاينة، وكل تقدير حجم،
+/// ومرة رابعة عند التحويل. الحجم والتاريخ في المفتاح، فملف تغيّر يُقرأ من جديد
+type Read = (PathBuf, u64, std::time::SystemTime, MediaInfo);
+static READ: std::sync::Mutex<Vec<Read>> = std::sync::Mutex::new(Vec::new());
+const READ_MAX: usize = 32;
+
 pub(super) async fn probe_file(tools: &Tools, path: &Path) -> Result<MediaInfo, AppError> {
+    use crate::errors::LockExt;
     let meta = tokio::fs::metadata(path)
         .await
         .map_err(|e| AppError::with_detail("badInput", e.to_string()))?;
+    let Ok(at) = meta.modified() else {
+        return probe_uncached(tools, path, &meta).await;
+    };
+    let hit = READ
+        .lock_ok()
+        .iter()
+        .find(|(p, len, t, _)| p == path && *len == meta.len() && *t == at)
+        .map(|r| r.3.clone());
+    if let Some(info) = hit {
+        return Ok(info);
+    }
+    let info = probe_uncached(tools, path, &meta).await?;
+    let mut read = READ.lock_ok();
+    read.retain(|(p, ..)| p != path);
+    if read.len() >= READ_MAX {
+        read.remove(0);
+    }
+    read.push((path.to_path_buf(), meta.len(), at, info.clone()));
+    Ok(info)
+}
+
+async fn probe_uncached(tools: &Tools, path: &Path, meta: &std::fs::Metadata) -> Result<MediaInfo, AppError> {
     let p = path.to_string_lossy();
     // warning لا error: تحذير «Estimating duration from bitrate» هو ما يكشف المدة التقديرية
     let (ok, out, err) = tools::run_capture(
@@ -349,39 +378,69 @@ pub(super) async fn detect_hw(tools: &Tools, root: &Path) -> Vec<String> {
         }
     }
     let _ = std::fs::create_dir_all(&dir);
-    for enc in hw_candidates() {
-        let fmt = if enc.ends_with("_qsv") { "nv12" } else { "yuv420p" };
-        let out = dir.join(format!("{enc}.mp4"));
-        let ok = tools::command(&tools.ffmpeg)
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-nostdin",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=s=320x240:r=30:d=0.5",
-                "-pix_fmt",
-                fmt,
-                "-c:v",
-                enc,
-                "-b:v",
-                "1M",
-            ])
-            .arg(&out)
-            .output();
-        if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(20), ok).await
-            && o.status.success()
-            && video_packets(tools, &out).await > 0
-        {
-            found.push(enc.to_string());
+    // كل صانع وحده في مهمة (SPD): NVIDIA وIntel وAMD لا يتقاسمون شيئًا، فلا ينتظر أحدهم مهلة الآخر.
+    // ومشفّرا الصانع نفسه واحدًا بعد الآخر: بعض الكروت تحدّ الجلسات المفتوحة معًا
+    let vendor = |e: &str| e.rsplit('_').next().unwrap_or_default().to_string();
+    let mut groups: Vec<Vec<&'static str>> = Vec::new();
+    for e in hw_candidates() {
+        match groups.iter_mut().find(|g| vendor(g[0]) == vendor(e)) {
+            Some(g) => g.push(e),
+            None => groups.push(vec![e]),
         }
-        let _ = std::fs::remove_file(&out);
+    }
+    let tasks: Vec<_> = groups
+        .into_iter()
+        .map(|g| {
+            let (tools, dir) = (tools.clone(), dir.clone());
+            tokio::spawn(async move {
+                let mut ok = Vec::new();
+                for enc in g {
+                    if encoder_works(&tools, enc, &dir).await {
+                        ok.push(enc.to_string());
+                    }
+                }
+                ok
+            })
+        })
+        .collect();
+    // بترتيب المرشّحين كما كان
+    for t in tasks {
+        found.extend(t.await.unwrap_or_default());
     }
     let _ = std::fs::remove_dir_all(&dir);
     found
+}
+
+async fn encoder_works(tools: &Tools, enc: &str, dir: &Path) -> bool {
+    let fmt = if enc.ends_with("_qsv") { "nv12" } else { "yuv420p" };
+    let out = dir.join(format!("{enc}.mp4"));
+    let ok = tools::command(&tools.ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x240:r=30:d=0.5",
+            "-pix_fmt",
+            fmt,
+            "-c:v",
+            enc,
+            "-b:v",
+            "1M",
+        ])
+        .arg(&out)
+        .output();
+    if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(20), ok).await
+        && o.status.success()
+        && video_packets(tools, &out).await > 0
+    {
+        return true;
+    }
+    false
 }
 
 /// إطارات الفيديو المرمّزة في أول الملف (0 = لا فيديو). يكفي أولها: كان يقرأ الملف كله

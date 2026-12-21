@@ -27,15 +27,10 @@ Round 1 stopped at the user's request (wrap up and release) after **6 finished i
 
 **Decision for the user:** every yt-dlp call here starts the one-file PyInstaller build, which unpacks Python before it runs (14–70 s per `--version` on this machine today, under load). yt-dlp also ships an unpacked Windows build (`yt-dlp_win.zip`) that starts much faster, but it can't update itself with `-U`, so the in-app «Update yt-dlp» would have to download the zip instead. Worth measuring on a quiet machine before deciding.
 
-**Next** (code in `SPD-rust-wip.patch`, in the shared notes folder of this round; each still needs a build and a measurement):
-- Startup: `ensure_managed_ytdlp` runs both yt-dlp copies with `--version` at every start (two Python unpacks next to the first preview); remember the bundled file's size and date instead.
-- Startup: `clean_stale_jobs` deletes leftover job folders before the window exists; move them aside (rename) in `setup` and delete them in a thread.
-- Download start: subtitles, thumbnail and source info are a full yt-dlp read before the download starts; run them alongside the download.
-- Download start and «Save thumbnail»: reuse the preview's `-J` JSON for 10 minutes (`--load-info-json`), with a fallback to reading the site if it fails before the first progress line.
-- Link analysis: `site_captions` reads the site twice (`-J`, then the subtitles), and the audio download reads it a third time; reuse the first JSON.
-- Convert: cache `probe_file` per path, size and date (it ran on file add, every preview frame, every estimate and again at «Convert»).
-- First Convert open after each update: the six GPU encoder tests run one after another; run each vendor in parallel.
-- Clipboard watch on Windows: poll every 250 ms instead of 1 s (the check is only the sequence number).
+**Done in 0.3.75** (measured in docs/PERFORMANCE.md): the `--version` check at startup, sidecars alongside the download, the preview's JSON reused, link analysis reading the site once, the `probe_file` cache, GPU tests per vendor in parallel, the 250 ms clipboard check, and a yt-dlp copy on standby.
+
+**Next:**
+- Startup: `clean_stale_jobs` deletes leftover job folders before the window exists; move them aside (rename) in `setup` and delete them in a thread. Only matters after a crash with a large job.
 - Not started: the Reels tab chunk isn't in the 1.5 s preload; a link analysed again after a restart (no captions) downloads and transcribes again, because the analysis cache only keys local files.
 
 **Test log row:**

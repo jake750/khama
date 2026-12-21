@@ -1,4 +1,4 @@
-import { api, type ProbeInfo } from "./api";
+import { api, type ProbeInfo, type QuickInfo } from "./api";
 
 /**
  * معاينات الروابط الأخيرة، مشتركة بين التنزيل والريلز (SPD): كل معاينة تشغّل yt-dlp (ثوانٍ)، والرابط نفسه
@@ -43,8 +43,27 @@ export function probeShared(url: string, opts: { replace?: boolean; fresh?: bool
   return p;
 }
 
+const quick = new Map<string, Promise<QuickInfo | null>>();
+
+/** العنوان والصورة في أقل من ثانية بينما تكتمل المعاينة (SPD). لا يفشل: بلا نتيجة = null وننتظر المعاينة */
+export function quickInfo(url: string): Promise<QuickInfo | null> {
+  let p = quick.get(url);
+  if (!p) {
+    p = api.quickInfo(url).then(
+      (q) => q ?? null,
+      () => null,
+    );
+    quick.set(url, p);
+    while (quick.size > MAX) quick.delete(quick.keys().next().value!);
+    // بلا نتيجة (شبكة مقطوعة مثلًا): المرة القادمة تسأل من جديد
+    void p.then((q) => q || quick.delete(url));
+  }
+  return p;
+}
+
 /** للاختبارات */
 export function clearProbeCache() {
   done.clear();
   running.clear();
+  quick.clear();
 }

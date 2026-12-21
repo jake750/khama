@@ -224,6 +224,23 @@ pub(super) fn delivered_before(clip_dir: &Path) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+/// جلب الإضافات بجانب التنزيل. إسقاطه (فشل التنزيل أو إلغاؤه) يوقف yt-dlp الذي شغّله
+struct SideTask(tauri::async_runtime::JoinHandle<Result<Option<Sidecars>, AppError>>);
+
+impl SideTask {
+    async fn done(mut self) -> Result<Option<Sidecars>, AppError> {
+        (&mut self.0)
+            .await
+            .unwrap_or_else(|e| Err(AppError::with_detail("unknown", e.to_string())))
+    }
+}
+
+impl Drop for SideTask {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub(super) async fn run_job(
     app: &AppHandle,
     id: u64,
@@ -272,20 +289,29 @@ pub(super) async fn run_job(
     // الدمج يحتاج ffmpeg، وهو على الكمبيوتر فقط
     let join = req.join_clips && parts.len() > 1;
 
-    // الترجمة والصورة ومعلومات المصدر: تُجلب مرة واحدة قبل التنزيل
-    let side = fetch_sidecars(&tools, &cookies, &req, &job_dir.join("side"), cancel).await?;
-    let Some(side) = side else { return Ok(None) };
+    // معاينة حديثة للرابط: يبدأ التنزيل منها بلا قراءة الموقع مرة ثانية (SPD)
+    let info = |url: &str| if impersonate { None } else { InfoFile::of(url, &settings, job_dir) };
+    let mut from = info(&req.url);
+    // الترجمة والصورة ومعلومات المصدر: تُجلب مرة واحدة، مع التنزيل لا قبله (كانت تؤخّر بدايته بقراءة كاملة للموقع)
+    let side = {
+        let (tools, cookies, req, from) = (tools.clone(), cookies.to_vec(), req.clone(), info(&req.url));
+        let (dir, mut cancel) = (job_dir.join("side"), cancel.clone());
+        SideTask(tauri::async_runtime::spawn(async move {
+            fetch_sidecars(&tools, &cookies, &req, from.as_ref(), &dir, &mut cancel).await
+        }))
+    };
 
     // مقطع واحد أو الملف كاملًا
     if parts.len() <= 1 {
         let section = parts.first().copied();
-        let Some((file, sub)) = fetch(app, id, &tools, &cookies, &req, &opts, section, job_dir, (0, 1), cancel).await? else {
+        let Some((file, sub)) = fetch(app, id, &tools, &cookies, &req, &opts, section, job_dir, (0, 1), &mut from, cancel).await? else {
             return Ok(None);
         };
         let Some(file) = finish(app, id, &tools, &req, file, job_dir, cancel).await? else {
             return Ok(None);
         };
         let dir = final_dir.join(sub);
+        let Some(side) = side.done().await? else { return Ok(None) };
         let done = deliver_with_extras(app, &tools, &req, &file, &dir, &side, &parts, job_dir, cancel).await?;
         return Ok(done);
     }
@@ -299,7 +325,21 @@ pub(super) async fn run_job(
             files.push(Err(done));
             continue;
         }
-        let Some((file, sub)) = fetch(app, id, &tools, &cookies, &req, &opts, Some(*sec), &dir, (i, count), cancel).await? else {
+        let Some((file, sub)) = fetch(
+            app,
+            id,
+            &tools,
+            &cookies,
+            &req,
+            &opts,
+            Some(*sec),
+            &dir,
+            (i, count),
+            &mut from,
+            cancel,
+        )
+        .await?
+        else {
             return Ok(None);
         };
         files.push(Ok((file, dir, sub)));
@@ -323,9 +363,11 @@ pub(super) async fn run_job(
             return Ok(None);
         };
         let dir = final_dir.join(&files[0].2);
+        let Some(side) = side.done().await? else { return Ok(None) };
         return deliver_with_extras(app, &tools, &req, &file, &dir, &side, &parts, job_dir, cancel).await;
     }
 
+    let Some(side) = side.done().await? else { return Ok(None) };
     // ملف لكل مقطع: نعيد مسار الأول (الواجهة تفتح مجلده)
     let mut first = None;
     let mut delivered = Vec::with_capacity(count);

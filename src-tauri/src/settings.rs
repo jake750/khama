@@ -531,6 +531,7 @@ pub fn save_cookies(app: AppHandle, content: String) -> Result<(), AppError> {
     let out = clean_cookies(&content, now).map_err(AppError::new)?;
     let path = cookies_path(&app)?;
     crate::persist::write_atomic_private(&path, out.as_bytes())?;
+    crate::download::forget_all_info();
     remove_cookie_leftovers(&path, false);
     Ok(())
 }
@@ -580,6 +581,7 @@ pub fn delete_cookies(app: AppHandle) -> Result<(), AppError> {
     if p.exists() {
         fs::remove_file(&p)?;
     }
+    crate::download::forget_all_info();
     remove_cookie_leftovers(&p, true);
     Ok(())
 }

@@ -179,26 +179,11 @@ pub fn ffmpeg_command(tools: &Tools) -> Command {
     c
 }
 
-/// يشغّل yt-dlp وينتظر مخرجاته كاملة
-pub async fn run_ytdlp(tools: &Tools, args: &[&str]) -> Result<(bool, String, String), AppError> {
-    let out = ytdlp_command(tools)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .await?;
-    Ok((
-        out.status.success(),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    ))
-}
-
-/// كـ run_ytdlp، لكن في مجموعة عمليات: إسقاط المستقبل (إلغاء أو مهلة) يقتل yt-dlp وما شغّله.
+/// يشغّل yt-dlp وينتظر مخرجاته كاملة، في مجموعة عمليات: إسقاط المستقبل (إلغاء أو مهلة) يقتل yt-dlp وما شغّله.
 /// نسخة Windows تشغّل نفسها مرتين، فقتل الأب وحده (kill_on_drop) كان يُبقي الابن يكتب في مجلد العمل
-pub async fn run_ytdlp_tree(tools: &Tools, args: &[&str]) -> Result<(bool, String, String), AppError> {
+pub async fn run_ytdlp(tools: &Tools, args: &[&str]) -> Result<(bool, String, String), AppError> {
     use tokio::io::AsyncReadExt;
-    let mut child = crate::download::spawn_tree(ytdlp_command(tools).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let mut child = crate::standby::spawn(tools, args).await?;
     let (mut so, mut se) = (child.stdout.take(), child.stderr.take());
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let (_, _, status) = tokio::join!(
@@ -252,15 +237,40 @@ pub async fn ensure_managed_ytdlp(app: &AppHandle) -> Result<(), AppError> {
 }
 
 /// تسخين بعد الإقلاع (U-96): أول تشغيل لـ yt-dlp يفكّ Python ويقرأ مئات الملفات من القرص،
-/// فتكون أول معاينة أبطأ بثوانٍ. نشغّل --version مرة في الخلفية بعد أن تهدأ الواجهة،
-/// فتأتي المعاينة الأولى والملفات في ذاكرة النظام.
+/// فتكون أول معاينة أبطأ بثوانٍ. بعد أن تهدأ الواجهة نجهّز نسخة تنتظر أول رابط (standby.rs)،
+/// وعلى الهاتف نشغّل --version مرة لتكون الملفات في ذاكرة النظام.
 pub fn warm_up(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        if let Ok(tools) = resolve(&app) {
-            let _ = run_ytdlp(&tools, &["--version"]).await;
+        #[cfg(desktop)]
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            crate::standby::open();
+            prepare_ytdlp(&app);
+        }
+        #[cfg(mobile)]
+        {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            if let Ok(tools) = resolve(&app) {
+                let _ = run_ytdlp(&tools, &["--version"]).await;
+            }
         }
     });
+}
+
+/// نسخة yt-dlp جاهزة للرابط القادم، إن لم تكن هناك واحدة
+#[cfg(desktop)]
+pub fn prepare_ytdlp(app: &AppHandle) {
+    if let Ok(tools) = resolve(app) {
+        crate::standby::prepare(tools);
+    }
+}
+
+/// بصمة الملف المضمّن (حجمه وتاريخه): ما دامت كما هي فلا شيء يُنسخ، بلا تشغيل النسختين لمقارنة إصدارهما
+#[cfg(desktop)]
+fn file_stamp(p: &Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok()?;
+    let at = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("{} {at}", m.len()))
 }
 
 /// أول تشغيل (أو بعد تحديث التطبيق): انسخ yt-dlp المضمّن إلى مجلد البيانات
@@ -272,6 +282,12 @@ pub async fn ensure_managed_ytdlp(app: &AppHandle) -> Result<(), AppError> {
     if !bundled.exists() {
         return Ok(()); // لا شيء لننسخه؛ resolve() سيبلّغ عن النقص
     }
+    // كل إقلاع كان يشغّل النسختين ليعرف إصدارهما (3 إلى 5 ثوانٍ من المعالج مع فتح التطبيق)
+    let stamp_file = managed.with_file_name("bundled.txt");
+    let stamp = file_stamp(&bundled);
+    if managed.exists() && stamp.is_some() && std::fs::read_to_string(&stamp_file).ok() == stamp {
+        return Ok(());
+    }
     let copy = if !managed.exists() {
         true
     } else {
@@ -282,6 +298,7 @@ pub async fn ensure_managed_ytdlp(app: &AppHandle) -> Result<(), AppError> {
     };
     if copy {
         // نسخ إلى ملف جانبي ثم إعادة تسمية: معاينة تبدأ أثناء النسخ لا تشغّل ملفًا نصف مكتوب
+        let _free = crate::standby::pause().await;
         let fresh = managed.with_extension("new");
         tokio::fs::copy(&bundled, &fresh).await?;
         if let Err(e) = tokio::fs::rename(&fresh, &managed).await {
@@ -295,6 +312,9 @@ pub async fn ensure_managed_ytdlp(app: &AppHandle) -> Result<(), AppError> {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&managed, std::fs::Permissions::from_mode(0o755))?;
         }
+    }
+    if let Some(s) = stamp {
+        let _ = std::fs::write(&stamp_file, s);
     }
     Ok(())
 }
@@ -386,12 +406,22 @@ const UPDATE_ARGS: [&str; 2] = ["--ignore-config", "-U"];
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn update_ytdlp(app: AppHandle) -> Result<UpdateResult, AppError> {
+    let r = replace_ytdlp(&app).await;
+    // النسخة المنتظرة أُغلقت للتحديث: تُجهَّز غيرها نجح أو فشل، وإلا دفع الرابط التالي ثمن الإقلاع
+    prepare_ytdlp(&app);
+    r
+}
+
+#[cfg(desktop)]
+async fn replace_ytdlp(app: &AppHandle) -> Result<UpdateResult, AppError> {
     let _one = UPDATING.lock().await;
-    ensure_managed_ytdlp(&app).await?;
-    let path = managed_ytdlp(&app)?;
+    ensure_managed_ytdlp(app).await?;
+    let path = managed_ytdlp(app)?;
     if !path.exists() {
         return Err(missing("yt-dlp", &path));
     }
+    // النسخة المنتظرة تُقفل الملف على Windows، فتُغلق ولا تُجهَّز غيرها حتى ينتهي التحديث
+    let _free = crate::standby::pause().await;
     let before = first_line(&path, "--version").await;
     // نسخة احتياطية قبل التحديث (T-99): إن فشل التحديث أو لم تعمل النسخة الجديدة نعيد القديمة
     let backup = path.with_extension("bak");

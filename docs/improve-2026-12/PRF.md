@@ -19,9 +19,9 @@ A production build of the dev mock (`define import.meta.env.DEV=true`, unminifie
 
 ## For the parent
 
+**Done in 0.3.75:** the studio clock store and `memo` on `Icon` (script 756 → 53 ms per second of playback).
+
 **Next (not started or reverted):**
-- Studio playback: the playhead time is React state in `ReelsStudio`, so the whole studio re-renders about 25 times a second while playing (measured in the dev mock with a real webm: ReelsStudio 19 renders/s, Icon 600/s), and the playhead moves by `left`. Plan: a small clock store read with `useSyncExternalStore` by the playhead (moved by `transform`), the timecode, the in-clip time and the caption index only. Written, then reverted unchecked at the stop.
-- `Icon` is not memoized: about 100 renders/s in the job list and 600/s in the studio.
 - `AnimatedList` re-renders every `ListItem` wrapper on each update (195 per commit); cheap in production but avoidable.
 - ONNX separation uses `with_intra_threads(available_parallelism())`, i.e. logical cores; ONNX Runtime's default is physical cores. Measure CPU time on a quiet machine before changing.
 - History: `history.json` (up to 1000 entries with base64 thumbnails, about 4–5 MB) is rewritten with fsync twice per finished download, under the lock, on an async worker (RD12/F23). F23 is the user's call.

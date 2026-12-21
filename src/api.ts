@@ -219,6 +219,14 @@ export interface AppError {
   detail?: string | null;
 }
 
+/** عنوان الرابط وصورته من الموقع نفسه، قبل أن تكتمل قراءته */
+export interface QuickInfo {
+  title: string;
+  thumbnail: string | null;
+  uploader: string | null;
+  site: string;
+}
+
 export interface ProbeInfo {
   title: string;
   thumbnail?: string | null;
@@ -444,6 +452,7 @@ export const api = {
   /** يسمح بتشغيل ملف وسائط واحد في الواجهة (asset://) */
   allowMedia: (path: string) => invoke<void>("allow_media", { path }),
   aiReady: () => invoke<boolean>("ai_ready"),
+  quickInfo: (url: string) => invoke<QuickInfo | null>("quick_info", { url }),
   cancelProbe: () => invoke<void>("cancel_probe"),
   startNow: (id: number) => invoke<void>("start_now", { id }),
   readLinksFile: (path: string) => invoke<string>("read_links_file", { path }),

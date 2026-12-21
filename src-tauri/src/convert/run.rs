@@ -104,9 +104,7 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         },
     );
     // تحليل رابط قبل تنزيله: لا ملف محلي يُفحص (ترجمة الموقع أو الصوت وحده)
-    if p.id == "topics"
-        && let Some(url) = req.inputs.first().filter(|u| u.starts_with("http://") || u.starts_with("https://"))
-    {
+    if let Some(url) = topics_link(&req) {
         let work = download::jobs_root(app)?.join(format!("c{id}"));
         std::fs::create_dir_all(&work)?;
         let c = Ctx {
@@ -582,7 +580,17 @@ pub async fn import_files(app: AppHandle, paths: Vec<String>) -> Result<Vec<Stri
     }
 }
 
-/// المدخلات والملفات المساعدة في طلب تحويل: ملفات محلية موجودة فقط (SEC-1)
+/// رابط يُحلَّل قبل تنزيله: «المواضيع» وحدها تقبله، ويذهب إلى yt-dlp لا إلى ffmpeg
+pub(super) fn topics_link(r: &ConvertRequest) -> Option<&str> {
+    match &r.inputs[..] {
+        [u] if r.preset == "topics" && (u.starts_with("https://") || u.starts_with("http://")) => {
+            download::validate_url(u).is_ok_and(|v| v == *u).then_some(u)
+        }
+        _ => None,
+    }
+}
+
+/// المدخلات والملفات المساعدة في طلب تحويل: ملفات محلية موجودة فقط (SEC-1)، إلا رابط [`topics_link`]
 pub(super) fn request_files(r: &ConvertRequest) -> Result<(), AppError> {
     let o = &r.options;
     let extra = [
@@ -591,8 +599,10 @@ pub(super) fn request_files(r: &ConvertRequest) -> Result<(), AppError> {
         (&o.lut, "LUT"),
         (&o.subtitles, "subtitles"),
     ];
-    for p in &r.inputs {
-        crate::guard::local_file(p, "input")?;
+    if topics_link(r).is_none() {
+        for p in &r.inputs {
+            crate::guard::local_file(p, "input")?;
+        }
     }
     for (p, what) in extra.iter().filter_map(|(p, w)| p.as_deref().map(|p| (p, *w))) {
         crate::guard::local_file(p, what)?;
