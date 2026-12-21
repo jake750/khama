@@ -29,7 +29,7 @@ layoutDir: string,
  */
 kind: string, 
 /**
- * "mp4" | "mov" للفيديو — "mp3" | "m4a" | "wav" للصوت
+ * "mp4" | "mov" للفيديو — "mp3" | "m4a" | "m4a-fast" | "wav" | "original" للصوت
  */
 videoFormat: string, audioFormat: string, 
 /**

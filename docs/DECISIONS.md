@@ -136,7 +136,7 @@ Format: **Decision** · Why · Instead of · Revisit when
 - **Not changed: the AAC encoder.** Converting Opus to M4A takes most of a long audio download (23 s for 10:35). FFmpeg's fast AAC coder takes 7 to 8 s but lost 3 to 12 dB of accuracy above 12 kHz at the same settings, so quality wins.
 - **Revisit when**: yt-dlp drops stdin configs, or a site's oEmbed starts to need a key.
 
-### D24. Fast M4A, faster ProRes, and lighter sections (0.3.76)
+### D24. Fast M4A, faster ProRes, and lighter sections (0.3.77)
 - **"Fast M4A" next to AAC, not instead of it** (`m4a-fast`): `ba[acodec^=mp4a]/ba/b` with `-x --audio-format m4a`, so yt-dlp copies the site's AAC (usually 128 kbps) and no encoding runs. The user chose to keep the converted AAC (from the best source, usually Opus) as the default. On a 10:35 video both have the same level; above 16 kHz the fast one is 7 dB weaker. A site with no AAC still gets converted.
 - **`prores_aw` for ProRes Proxy to HQ, `prores_ks` only for 4444** (alpha): 2 to 5 times faster on a real 1080p60 clip, PSNR within -1.1 to +2.3 dB (at 48 to 65 dB), size -35 % to +12 %. Same profile, tag and pixel format in the file.
 - **History**: 24 rows first, the rest 350 ms later as a transition; rows off screen use `content-visibility: auto`. **Instead of** a virtual list, which breaks page search and the keyboard order.

@@ -27,7 +27,7 @@ kind: string,
  */
 videoFormat: string, 
 /**
- * "mp3" | "m4a" | "wav"
+ * "mp3" | "m4a" | "m4a-fast" | "wav" | "original"
  */
 audioFormat: string, 
 /**

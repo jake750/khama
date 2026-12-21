@@ -7,7 +7,7 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
-    version: "0.3.76",
+    version: "0.3.77",
     en: [
       "New audio format in Download: «Fast M4A». It takes the site's own M4A audio without converting, so long recordings are ready much sooner. The usual AAC (M4A) stays the default.",
       "Download, Convert, Reels and most of all a long History open faster, and moving between sections is quicker.",
