@@ -680,10 +680,7 @@ mod tests {
         assert!(run(
             "echo ok > inside.txt && mv inside.txt sub/ && mv sub/inside.txt . && echo x > /dev/null"
         ));
-        assert!(
-            run("read -r x < \"$USER_DIR/mine.txt\" && [ \"$x\" = original ]"),
-            "reading stays possible"
-        );
+        assert!(run("[ \"$(< \"$USER_DIR/mine.txt\")\" = original ]"), "reading stays possible");
         for bad in [
             "echo hacked > \"$USER_DIR/mine.txt\"",
             "echo x > \"$USER_DIR/new.txt\"",
