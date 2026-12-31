@@ -1,0 +1,60 @@
+# فحص أمان الكود مع كل push: CodeQL (أخطاء مثل حقن الأوامر وتسرّب المسارات) وgitleaks (مفاتيح أو كلمات سر دخلت
+# التاريخ بالخطأ). ومرة كل أسبوع أيضًا، لأن قواعد CodeQL تتجدد والكود كما هو.
+# النتائج في تبويب Security. لا يوقف الإصدار: الذي يوقفه Check وحده (build.yml).
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # رفع النتائج إلى تبويب Security
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Kotlin (ToolsPlugin.kt) ليس هنا: CodeQL يحتاج بناء أندرويد كاملًا ليقرأه
+        language: [javascript-typescript, rust, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  gitleaks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # كل التاريخ: مفتاح حُذف في commit لاحق ما زال مكشوفًا في السابق
+          fetch-depth: 0
+      - name: gitleaks 8.30.1
+        env:
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "$SHA256  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --redact --no-banner --verbose .
