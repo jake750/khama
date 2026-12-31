@@ -83,8 +83,8 @@ console.log(
 const areas = [
   ["Rust core (src-tauri/src)", /^src-tauri\/src\//],
   ["interface (src)", /^src\//],
-  ["Android (src-tauri/gen, *.kt)", /^src-tauri\/gen\/|\.kt$/],
-  ["CI and scripts (.github, scripts)", /^\.github\/|^scripts\//],
+  ["Android (src-tauri/gen, *.kt)", /(?:^src-tauri\/gen\/)|(?:\.kt$)/],
+  ["CI and scripts (.github, scripts)", /^(?:\.github|scripts)\//],
   ["bench (research scripts and results)", /^bench\//],
   ["report (docs/report)", /^docs\/report\//],
   ["other docs (docs, *.md)", /^docs\/(?!report\/)|^[^/]+\.md$/],

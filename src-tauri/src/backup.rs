@@ -66,8 +66,9 @@ pub fn seal(text: &str, password: &str) -> Result<String, AppError> {
     if password.chars().count() < MIN_PASSWORD {
         return Err(AppError::new("backupPasswordShort"));
     }
-    let (mut salt, mut nonce) = ([0u8; 16], [0u8; 12]);
-    rand::fill(&mut salt).and(rand::fill(&mut nonce)).map_err(|_| bad("random"))?;
+    let random = rand::SystemRandom::new();
+    let salt: [u8; 16] = rand::generate(&random).map_err(|_| bad("random"))?.expose();
+    let nonce: [u8; 12] = rand::generate(&random).map_err(|_| bad("random"))?.expose();
     let mut data = text.as_bytes().to_vec();
     key(password, &salt, MEMORY_KB, ROUNDS)?
         .seal_in_place_append_tag(

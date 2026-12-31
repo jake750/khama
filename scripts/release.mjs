@@ -36,7 +36,7 @@ else if (/^\d+\.\d+\.\d+$/.test(bump)) next = bump;
 else die(`نوع رفع غير معروف: ${bump}`);
 if (next === current) die(`الإصدار هو ${current} بالفعل`);
 
-const esc = current.replace(/\./g, "\\.");
+const esc = current.replace(/\W/g, "\\$&");
 // كل ملف: نمط يطابق موضع رقم الإصدار بالضبط، وعدد المطابقات المتوقع
 const targets = [
   ["src-tauri/tauri.conf.json", new RegExp(`^(\\s*"version":\\s*")${esc}(")`, "m"), 1],

@@ -55,7 +55,7 @@
 ## الفحص الآلي
 
 - `fuzz.rs`: سبعة اختبارات تشوّه الروابط والكوكيز والترجمات ومخرجات yt-dlp وffprobe وصفحات المواقع والتوقيعات والنسخ الاحتياطية، في كل تشغيل للاختبارات. جولة أطول: `KHAMA_FUZZ_SECS=60 cargo test --lib fuzz -- --nocapture`.
-- `security.yml`: ‏CodeQL على Rust وTypeScript وملفات CI، وgitleaks على التاريخ كله، مع كل دفعة وكل أسبوع. لا يشمل كود Kotlin.
+- `security.yml`: ‏CodeQL على Rust وTypeScript وملفات CI، وgitleaks على التاريخ كله، مع كل دفعة وكل أسبوع. لا يشمل كود Kotlin. أول فحص (2026-12-31): ‏13 ملاحظة من CodeQL وواحدة من gitleaks، ولا ثغرة فيها: كلمات سر داخل الاختبارات، وسكربتات البناء تكتب ملفات نزّلتها (تُفحص ببصمتها)، ومفتاح التحديثات العام (`.gitleaksignore`).
 - `check.yml`: ‏`cargo audit` و`npm audit`.
 
 ## قائمة نماذج الخصوصية (LINDDUN)
