@@ -167,7 +167,7 @@ export function PrivacySection(props: { settings: Settings; update: (p: Partial<
                 ))}
               </dl>
               <button
-                className="btn mt-2"
+                className="btn mt-2 mb-2"
                 onClick={() =>
                   api
                     .clearConnections()

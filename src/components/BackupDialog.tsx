@@ -63,7 +63,7 @@ export function BackupDialog(props: {
         <label>
           <span className="field-label">{opening ? t.password : t.backupPwLabel}</span>
           <input
-            className="input ltr"
+            className="input wide ltr"
             data-autofocus
             type={show ? "text" : "password"}
             autoComplete="off"
