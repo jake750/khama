@@ -796,16 +796,16 @@ pub fn build_plan_tracks(
                 a.extend(["-to".into(), format!("{e:.3}")]);
             }
         }
-        a.extend(["-i".into(), info.path.clone()]);
+        a.extend(crate::tools::local_input(&info.path));
     }
     let mut next_input = infos.len();
     let replace_idx = o.replace_audio.as_ref().map(|path| {
-        a.extend(["-i".into(), path.clone()]);
+        a.extend(crate::tools::local_input(path));
         next_input += 1;
         next_input - 1
     });
     let wm_idx = (p.kind == PKind::Video).then_some(()).and(o.watermark.as_ref()).map(|path| {
-        a.extend(["-i".into(), path.clone()]);
+        a.extend(crate::tools::local_input(path));
         next_input += 1;
         next_input - 1
     });

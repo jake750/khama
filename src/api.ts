@@ -14,8 +14,8 @@ export type Language = "en" | "ar";
 export type WatchHit = { id: number; path: string; preset: string; outDir?: string };
 export type { LayoutDir } from "./layoutDir";
 import type { LayoutDir } from "./layoutDir";
-import type { CookieSite, SavedCookies, StoredData, TimelineMarker, TimelineRequest } from "./bindings";
-export type { CookieSite, SavedCookies, StoredData, TimelineMarker, TimelineRequest };
+import type { CookieSite, Protection, SavedCookies, StoredData, TimelineMarker, TimelineRequest } from "./bindings";
+export type { CookieSite, Protection, SavedCookies, StoredData, TimelineMarker, TimelineRequest };
 export type CookiesMode = "none" | "browser" | "file";
 
 export interface Settings {
@@ -456,6 +456,8 @@ export const api = {
   deleteCookies: () => invoke<void>("delete_cookies"),
   /** أحجام ما يُحفظ على الجهاز، ومسحه كله */
   storedData: () => invoke<StoredData>("stored_data"),
+  /** يجرّب كل حماية على هذا الجهاز */
+  protections: () => invoke<Protection[]>("protections"),
   eraseAllData: () => invoke<void>("erase_all_data"),
   connections: () => invoke<Contact[]>("connections"),
   clearConnections: () => invoke<void>("clear_connections"),

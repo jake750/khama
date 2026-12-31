@@ -1109,7 +1109,8 @@ pub(crate) fn decode_args(input: &Path, start: Option<f64>, end: Option<f64>, ma
     if let Some(e) = end {
         a.extend(["-to".into(), format!("{:.6}", e + ctx).into()]);
     }
-    a.extend(["-i".into(), input.as_os_str().to_owned()]);
+    a.extend(["-protocol_whitelist", tools::LOCAL_ONLY, "-i"].map(Into::into));
+    a.push(input.as_os_str().to_owned());
     if lead > 1e-6 {
         a.extend(["-ss".into(), format!("{lead:.6}").into()]);
     }
@@ -1239,7 +1240,8 @@ pub(crate) fn final_args_with(
     if let Some(e) = end {
         a.extend(["-to".into(), format!("{e:.6}").into()]);
     }
-    a.extend(["-i".into(), input.into(), "-i".into(), wav.into()]);
+    a.extend(["-protocol_whitelist", tools::LOCAL_ONLY, "-i"].map(Into::into));
+    a.extend([input.into(), "-i".into(), wav.into()]);
     if both {
         a.extend(["-i".into(), music.into_os_string()]);
     }
@@ -1370,6 +1372,8 @@ async fn source_rate(tools: &Tools, input: &Path) -> Option<u32> {
     let args = [
         "-v",
         "error",
+        "-protocol_whitelist",
+        tools::LOCAL_ONLY,
         "-select_streams",
         "a:0",
         "-show_entries",
@@ -1540,14 +1544,20 @@ mod tests {
         // ثانية سياق قبل البداية وبعد النهاية، والبداية بست خانات
         let (pre, a) = args("a.mp4", Some(10.0), Some(20.0));
         assert_eq!(pre, 44100);
-        assert!(a.contains("-ss 9.000000 -to 21.000000 -i a.mp4 -map"), "{a}");
+        assert!(
+            a.contains("-ss 9.000000 -to 21.000000 -protocol_whitelist file,crypto,data -i a.mp4 -map"),
+            "{a}"
+        );
         // قرب أول الملف: السياق بقدر ما يوجد
         let (pre, a) = args("a.mp4", Some(0.25), None);
         assert_eq!(pre, 11025);
         assert!(!a.contains("-ss"), "{a}");
         // TS: البحث قبل نقطة البدء والقص بعد الفك
         let (_, a) = args("a.ts", Some(30.0), Some(40.0));
-        assert!(a.contains("-ss 24.000000 -to 41.000000 -i a.ts -ss 5.000000 -map"), "{a}");
+        assert!(
+            a.contains("-ss 24.000000 -to 41.000000 -protocol_whitelist file,crypto,data -i a.ts -ss 5.000000 -map"),
+            "{a}"
+        );
     }
 
     use super::*;

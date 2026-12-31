@@ -48,9 +48,9 @@ pub fn preview_args(p: &Preset, o: &ConvertOptions, info: &MediaInfo, at: f64, o
     if at > 0.0 {
         a.extend(["-ss".into(), format!("{at:.3}")]);
     }
-    a.extend(["-i".into(), info.path.clone()]);
+    a.extend(crate::tools::local_input(&info.path));
     let wm_idx = (p.kind == PKind::Video).then_some(()).and(o.watermark.as_ref()).map(|path| {
-        a.extend(["-i".into(), path.clone()]);
+        a.extend(crate::tools::local_input(path));
         1
     });
     // GIF: لوحة الألوان تحتاج المقطع كله، والمعاينة تكفيها الصورة قبلها

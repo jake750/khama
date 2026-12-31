@@ -173,3 +173,14 @@ Format: **Decision** · Why · Instead of · Revisit when
 - **Parsers are fuzzed in the normal test run**, without `cargo-fuzz`, which needs nightly Rust and doesn't run on Windows MSVC without extra setup. It found three faults in the first run: a hidden direction mark that merged two subtitle cues, subtitle text that could turn into a time line, and malformed cookie domains shown under another site's name.
 - **CodeQL and gitleaks don't block a release**: a new CodeQL rule would stop a fix from going out. `check.yml` stays the only gate.
 - **Revisit when**: macOS offers a supported way to confine a child process, or yt-dlp can hand FFmpeg to Khama.
+
+### D28. Everything that touches a stranger's file or server is boxed in, if it costs no speed (0.3.81)
+The user's rule for this round: **speed comes first**. Each item was timed before it was added (docs/PERFORMANCE.md).
+- **yt-dlp now runs confined on Windows and Linux** (this replaces the second point of D27). What stood in the way was its unpacking folder and cache; both moved to a folder of Khama's own. FFmpeg started by yt-dlp for merging inherits the box. Reading cookies straight from a browser needs the browser's files, so that one mode stays outside.
+- **Linux uses Landlock**, called directly: no new dependency, no root. Older kernels run as before, and the report in Settings says so. **macOS was left out**: `sandbox-exec` is deprecated and nobody here can test it.
+- **yt-dlp connects through a small proxy inside Khama** that checks the address at the moment of connecting. The check before the request could not see a redirect. SOCKS5, because a SOCKS connection is a raw tunnel and keeps connections alive for plain http too; HTTP for the parts FFmpeg downloads. Not used when the system has its own proxy: going around it could cut the user off.
+- **FFmpeg moved to the December 31 build**, and Windows now takes it from BtbN, where yt-dlp's own builds come from. The October build lacked the fixes for 144 published vulnerabilities. `scripts/ffmpeg-cves.mjs` repeats the count every week.
+- **`cargo-fuzz` runs weekly on GitHub**, not on every push: it needs nightly Rust and Linux. Both kinds of fuzzing share the same checks.
+- **History doesn't go to Google's backup** on Android. A new phone starts with an empty History unless the two phones are connected during setup (Android 12 and later).
+- **Not done**: encryption on macOS, Linux and Android (put off by the user), a virus scan, a lock on History.
+- **Revisit when**: a user behind a VPN or proxy reports links that fail only in Khama.

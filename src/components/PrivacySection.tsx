@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, asAppError, type Contact, type Settings, type StoredData } from "../api";
+import { api, asAppError, type Contact, type Protection, type Settings, type StoredData } from "../api";
 import { formatBytes } from "../format";
 import { errorText, numLocale, useI18n } from "../i18n";
 import { logError } from "../log";
@@ -9,12 +9,15 @@ import { Icon } from "./Icon";
 import { Hint } from "./Hint";
 import { Segmented, Toggle } from "./Segmented";
 
+const PROTECT_ICON = { on: "check", partial: "info", off: "minus", missing: "minus", failed: "alert" } as const;
+
 const DAY = 24 * 60 * 60 * 1000;
 
 /** «الخصوصية والأمان»: ما يُحفظ على الجهاز، ومن يتصل به التطبيق، ومسح كل ذلك */
 export function PrivacySection(props: { settings: Settings; update: (p: Partial<Settings>) => void; toast: Toast; onCookies: () => void }) {
   const { t, lang } = useI18n();
   const [contacts, setContacts] = useState<Contact[] | null>(null);
+  const [checks, setChecks] = useState<Protection[] | null>(null);
   const { settings: s, update } = props;
   const [stored, setStored] = useState<StoredData | null>(null);
   const [cookies, setCookies] = useState(0);
@@ -133,6 +136,34 @@ export function PrivacySection(props: { settings: Settings; update: (p: Partial<
             </div>
           </dl>
         </div>
+        <details
+          className="tech fs-meta"
+          onToggle={(e) => {
+            if (!e.currentTarget.open) return;
+            setChecks(null);
+            api
+              .protections()
+              .then(setChecks)
+              .catch((err) => props.toast(errorText(t, asAppError(err))));
+          }}
+        >
+          <summary>{t.protectTitle}</summary>
+          <p className="mt-2" role="status">
+            {checks ? t.protectCount(checks.filter((c) => c.state === "on").length, checks.length) : t.protectChecking}
+          </p>
+          {checks && (
+            <ul className="protect-list mt-2 mb-2">
+              {checks.map(({ id, state }) => (
+                <li key={id} data-state={state}>
+                  <Icon name={PROTECT_ICON[state]} size={16} />
+                  <span>{t.protectNames[id]}</span>
+                  <b>{t.protectStates[state]}</b>
+                  {t.protectNotes[`${id}.${state}`] && <small>{t.protectNotes[`${id}.${state}`]}</small>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
         <details
           className="tech fs-meta"
           onToggle={(e) => {

@@ -464,6 +464,7 @@ fn apply(app: &AppHandle, state: &SettingsState, queue: &crate::download::Downlo
     #[cfg(desktop)]
     crate::background::set_clipboard_watch(settings.watch_clipboard);
     queue.set_limit(settings.parallel_downloads.into());
+    crate::gate::follow(&settings);
     write_to(&settings_path(app)?, settings.clone())?;
     *state.0.lock_ok() = settings;
     #[cfg(desktop)]

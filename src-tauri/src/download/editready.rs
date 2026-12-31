@@ -17,7 +17,7 @@ pub(super) struct MediaCheck {
 pub(super) fn editready_args(input: &Path, output: &Path, check: &MediaCheck, hw: Option<&str>) -> Vec<String> {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     let mut a = s(&["-hide_banner", "-nostdin", "-y"]);
-    a.extend(["-i".into(), input.to_string_lossy().into_owned()]);
+    a.extend(crate::tools::local_input(&input.to_string_lossy()));
     // «?» للفيديو أيضًا: رابط فيديو قد يعود بصوت فقط (SoundCloud، Bandcamp، archive.org) بترميز opus أو flac،
     // فيُحوَّل صوته إلى AAC بدل أن يفشل ffmpeg بـ «matches no streams»
     a.extend(s(&["-map", "0:v:0?", "-map", "0:a:0?"]));
@@ -66,6 +66,8 @@ pub(super) async fn check_media(tools: &Tools, file: &Path) -> Result<MediaCheck
         &[
             "-v",
             "error",
+            "-protocol_whitelist",
+            tools::LOCAL_ONLY,
             "-show_entries",
             "stream=codec_type,codec_name,pix_fmt,r_frame_rate,avg_frame_rate,width,height,color_transfer:stream_disposition=attached_pic:format=duration",
             "-of",

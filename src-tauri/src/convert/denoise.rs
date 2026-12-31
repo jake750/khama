@@ -91,7 +91,7 @@ pub(super) async fn run_denoise(
     if let Some(e) = o.end {
         a.extend(["-to".into(), format!("{e:.3}")]);
     }
-    a.extend(["-i".into(), info.path.clone()]);
+    a.extend(crate::tools::local_input(&info.path));
     if info.video.is_some() {
         a.extend(["-map", "0:v:0", "-c:v", "copy"].iter().map(|s| s.to_string()));
     }

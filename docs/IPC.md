@@ -18,6 +18,7 @@ The React interface only talks to Rust through `src/api.ts`. Every command below
 | `saved_cookies` / `remove_cookie_site` | — / `site` | `SavedCookies \| null` | Site names and counts only, never values. |
 | `delete_cookies` | — | — | |
 | `stored_data` | — | `StoredData` | Number of history entries, sizes of the log and of temporary files. |
+| `protections` | — | `Protection[]` | Tries each protection now and returns its state: on, partial, off (by the user), missing (on this system), failed. |
 | `connections` / `clear_connections` | — | `Contact[]` / — | Sites contacted in the last 30 days: host, count, last time, reason. |
 | `note_update_check` | — | — | The interface checked for a Khama update: listed with the connections. |
 | `erase_all_data` | — | — | See docs/DATA.md. Fails with `eraseBusy` while a job runs; the interface reloads after it. |

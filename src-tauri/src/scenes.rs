@@ -482,7 +482,8 @@ pub fn analyze_blocking(
     }
     // -start_at_zero: times from the start of the file, not the container's start_time
     // (TS/MTS/M2TS start at about 1.4 s, so every scene was that late; same as convert/detect.rs)
-    cmd.args(["-copyts", "-start_at_zero"]).arg("-i").arg(input);
+    cmd.args(["-copyts", "-start_at_zero", "-protocol_whitelist", crate::tools::LOCAL_ONLY, "-i"])
+        .arg(input);
     cmd.args([
         "-map",
         "0:v:0",

@@ -102,6 +102,54 @@ pub fn resolve(app: &AppHandle) -> Result<Tools, AppError> {
     Ok(tools)
 }
 
+/// مجلد مؤقت ومخبأ لـ yt-dlp وما يشغّله داخل مجلد نفتحه له: معزولًا لا يكتب في مجلد المستخدم المؤقت ولا في
+/// ‎~/.cache‎، فكان لا يبدأ، أو يعيد تنزيل مشغّل يوتيوب في كل مرة
+#[cfg(desktop)]
+fn work_env(app: &AppHandle) -> Vec<(String, String)> {
+    if !cfg!(any(windows, target_os = "linux")) {
+        return Vec::new();
+    }
+    let Ok(root) = app.path().app_cache_dir().map(|d| d.join("ytdlp")) else {
+        return Vec::new();
+    };
+    let (temp, cache) = (root.join("tmp"), root.join("cache"));
+    if std::fs::create_dir_all(&temp)
+        .and_then(|()| std::fs::create_dir_all(&cache))
+        .is_err()
+    {
+        return Vec::new();
+    }
+    // نسخ مفكوكة تركها إغلاق مفاجئ (عشرات الميغابايت لكل واحدة). ما يستعمله yt-dlp يعمل الآن لا يُحذف على Windows
+    static CLEANED: std::sync::Once = std::sync::Once::new();
+    CLEANED.call_once(|| {
+        for e in std::fs::read_dir(&temp).into_iter().flatten().flatten() {
+            let p = e.path();
+            let _ = if p.is_dir() {
+                std::fs::remove_dir_all(p)
+            } else {
+                std::fs::remove_file(p)
+            };
+        }
+    });
+    crate::sandbox::open_dir(&root);
+    let text = |p: &Path| p.to_string_lossy().into_owned();
+    let mut env = vec![
+        ("XDG_CACHE_HOME".to_string(), text(&cache)),
+        ("DENO_DIR".to_string(), text(&cache.join("deno"))),
+    ];
+    let names: &[&str] = if cfg!(windows) { &["TEMP", "TMP"] } else { &["TMPDIR"] };
+    env.extend(names.iter().map(|n| (n.to_string(), text(&temp))));
+    env
+}
+
+/// يعيد فحص بصمات الأدوات الآن (تقرير الحماية): ملف تغيّر بعد فتح التطبيق يظهر هنا
+pub fn check_files(app: &AppHandle) -> Result<(), AppError> {
+    #[cfg(desktop)]
+    return resolve_uncached(app).map(drop);
+    #[cfg(mobile)]
+    resolve(app).map(drop)
+}
+
 #[cfg(desktop)]
 fn resolve_uncached(app: &AppHandle) -> Result<Tools, AppError> {
     let managed = managed_ytdlp(app)?;
@@ -126,7 +174,7 @@ fn resolve_uncached(app: &AppHandle) -> Result<Tools, AppError> {
         ffprobe: ffmpeg_dir.join(format!("ffprobe{EXE}")),
         ytdlp,
         ytdlp_prefix: Vec::new(),
-        env: Vec::new(),
+        env: work_env(app),
         js_runtime: format!("deno:{}", deno.to_string_lossy()),
         ffmpeg_dir,
     };
@@ -163,7 +211,7 @@ pub fn command(program: &Path) -> Command {
 
 /// الخيارات المشتركة لكل استدعاءات yt-dlp
 pub fn ytdlp_base_args(tools: &Tools) -> Vec<String> {
-    vec![
+    let mut a = vec![
         "--ignore-config".into(), // لا نتأثر بملف إعدادات yt-dlp لو وُجد على الجهاز
         "--encoding".into(),
         "utf-8".into(),
@@ -172,7 +220,18 @@ pub fn ytdlp_base_args(tools: &Tools) -> Vec<String> {
         tools.ffmpeg_dir.to_string_lossy().into_owned(),
         "--js-runtimes".into(),
         tools.js_runtime.clone(),
-    ]
+    ];
+    a.extend(crate::gate::args());
+    a
+}
+
+/// ما يُسمح لـ FFmpeg بفتحه من ملف على الجهاز: ملفات فقط. قائمة تشغيل أو ملف مصنوع يشير إلى موقع أو إلى خادم
+/// داخلي لا يُتبع. FFmpeg يرفضه وحده اليوم؛ هنا نكتبه فلا يتغيّر مع نسخة قادمة منه
+pub const LOCAL_ONLY: &str = "file,crypto,data";
+
+/// `-i` لملف على الجهاز
+pub fn local_input(path: &str) -> [String; 4] {
+    ["-protocol_whitelist", LOCAL_ONLY, "-i", path].map(String::from)
 }
 
 /// أمر yt-dlp جاهز (مع Python ومتغيرات البيئة على الهاتف)
@@ -632,5 +691,83 @@ mod tests {
         assert!(!lists_chrome(missing));
         assert!(!lists_chrome("Safari-17.2     Ios-17.2     curl_cffi\n"));
         assert!(!lists_chrome(""));
+    }
+
+    /// ملفات مصنوعة تشير إلى خادم: تُفتح بخيارات خامة فلا يصل الخادم أي طلب. والضابط: مع السماح بـ http يصل
+    /// cargo test --lib -- --ignored crafted_files
+    #[test]
+    #[ignore = "needs the bundled FFmpeg"]
+    fn crafted_files_never_reach_the_network() {
+        use std::{
+            io::{Read, Write},
+            sync::{
+                Arc,
+                atomic::{AtomicUsize, Ordering},
+            },
+        };
+        let hits = Arc::new(AtomicUsize::new(0));
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let seen = hits.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                seen.fetch_add(1, Ordering::SeqCst);
+                let _ = c.read(&mut [0; 1024]);
+                let _ = c.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("khama-crafted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = format!("http://127.0.0.1:{port}");
+        let hls = format!("#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\n{at}/a.ts\n#EXT-X-ENDLIST\n");
+        let files = [
+            ("list.m3u8", hls.clone()),
+            ("renamed.mp4", hls.clone()),
+            (
+                "key.m3u8",
+                format!("#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXT-X-KEY:METHOD=AES-128,URI=\"{at}/k\"\n#EXTINF:9,\na.ts\n#EXT-X-ENDLIST\n"),
+            ),
+            ("list.ffconcat", format!("ffconcat version 1.0\nfile {at}/a.mp4\n")),
+            (
+                "m.mpd",
+                format!(
+                    "<?xml version=\"1.0\"?><MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" mediaPresentationDuration=\"PT9S\"><Period><AdaptationSet mimeType=\"video/mp4\"><Representation id=\"1\" bandwidth=\"1\" codecs=\"avc1\"><BaseURL>{at}/v.mp4</BaseURL><SegmentBase indexRange=\"0-9\"/></Representation></AdaptationSet></Period></MPD>"
+                ),
+            ),
+        ];
+        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/ffmpeg/bin");
+        let open = |tool: &str, args: &[&str]| {
+            let _ = std::process::Command::new(bin.join(format!("{tool}{EXE}")))
+                .args(["-v", "error"])
+                .args(args)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+        };
+        for (name, text) in &files {
+            let f = dir.join(name);
+            std::fs::write(&f, text).unwrap();
+            let f = f.to_string_lossy();
+            let input = local_input(&f);
+            let input: Vec<&str> = input.iter().map(String::as_str).collect();
+            open("ffmpeg", &[&input[..], &["-f", "null", "-"]].concat());
+            open("ffprobe", &["-protocol_whitelist", LOCAL_ONLY, "-show_format", &f]);
+            assert_eq!(hits.load(Ordering::SeqCst), 0, "{name}");
+        }
+        let f = dir.join("list.m3u8");
+        open(
+            "ffmpeg",
+            &[
+                "-protocol_whitelist",
+                "file,crypto,data,http,tcp",
+                "-i",
+                &f.to_string_lossy(),
+                "-f",
+                "null",
+                "-",
+            ],
+        );
+        assert!(hits.load(Ordering::SeqCst) > 0, "الضابط: الخادم لم يصله شيء حتى مع السماح");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

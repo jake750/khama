@@ -245,7 +245,7 @@ fn levels_with_stall(
     if let Some(e) = t1 {
         cmd.args(["-to", &format!("{e:.3}")]);
     }
-    cmd.arg("-i").arg(input);
+    cmd.args(["-protocol_whitelist", crate::tools::LOCAL_ONLY, "-i"]).arg(input);
     cmd.args([
         "-map",
         "0:a:0",

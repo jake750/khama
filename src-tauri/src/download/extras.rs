@@ -247,7 +247,7 @@ pub(super) async fn grab_stills(
     };
     for (k, filter) in filters.iter().enumerate() {
         let mut cmd = tools::ffmpeg_command(tools);
-        cmd.args(["-hide_banner", "-nostdin", "-y", "-i"])
+        cmd.args(["-hide_banner", "-nostdin", "-y", "-protocol_whitelist", tools::LOCAL_ONLY, "-i"])
             .arg(file)
             .args(["-vf", filter, "-fps_mode", "vfr", "-q:v", "2"])
             // سطر تقدّم كل نصف ثانية: بدونه لا يكتب ffmpeg شيئًا في stdout فيقتله مؤقّت التعليق (T-93) بعد 15 دقيقة
@@ -283,6 +283,8 @@ pub(super) async fn write_timeline(tools: &Tools, clips: &[(PathBuf, (f64, f64))
         &[
             "-v",
             "error",
+            "-protocol_whitelist",
+            tools::LOCAL_ONLY,
             "-select_streams",
             "v:0",
             "-show_entries",
@@ -709,8 +711,19 @@ pub(super) async fn concat_files(
     let mut last_err = String::new();
     for reencode in [false, true] {
         let mut cmd = tools::command(&tools.ffmpeg);
-        cmd.args(["-hide_banner", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i"])
-            .arg(&list);
+        cmd.args([
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+            "-protocol_whitelist",
+            tools::LOCAL_ONLY,
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+        ])
+        .arg(&list);
         if !reencode || is_wav {
             cmd.args(["-c", "copy"]);
         } else if req.kind == "video" {

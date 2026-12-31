@@ -279,6 +279,8 @@ async fn exact_duration(tools: &Tools, path: &Path, start: f64) -> Option<f64> {
     let args = [
         "-v",
         "error",
+        "-protocol_whitelist",
+        tools::LOCAL_ONLY,
         "-show_entries",
         "packet=pts_time,duration_time",
         "-of",
@@ -339,7 +341,17 @@ async fn probe_uncached(tools: &Tools, path: &Path, meta: &std::fs::Metadata) ->
     // warning لا error: تحذير «Estimating duration from bitrate» هو ما يكشف المدة التقديرية
     let (ok, out, err) = tools::run_capture(
         &tools.ffprobe,
-        &["-v", "warning", "-show_format", "-show_streams", "-of", "json", &p],
+        &[
+            "-v",
+            "warning",
+            "-protocol_whitelist",
+            tools::LOCAL_ONLY,
+            "-show_format",
+            "-show_streams",
+            "-of",
+            "json",
+            &p,
+        ],
     )
     .await?;
     if !ok {
@@ -374,7 +386,7 @@ pub async fn small_jpeg(tools: &Tools, input: &std::ffi::OsStr, seek: f64, width
     if seek > 0.0 {
         cmd.args(["-ss", &format!("{seek:.2}")]);
     }
-    cmd.arg("-i").arg(input).args([
+    cmd.args(["-protocol_whitelist", tools::LOCAL_ONLY, "-i"]).arg(input).args([
         "-frames:v",
         "1",
         "-vf",
@@ -521,6 +533,8 @@ pub(crate) async fn video_packets(tools: &Tools, file: &Path) -> u64 {
     let args = [
         "-v",
         "error",
+        "-protocol_whitelist",
+        tools::LOCAL_ONLY,
         "-select_streams",
         "v:0",
         "-read_intervals",

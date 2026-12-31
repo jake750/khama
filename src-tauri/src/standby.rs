@@ -43,7 +43,8 @@ fn config_text(args: &[&str]) -> Option<String> {
 /// يشغّل yt-dlp بهذه الوسائط (stdout وstderr موصولان): بالنسخة الجاهزة إن وُجدت، وإلا بتشغيل جديد
 pub async fn spawn(tools: &Tools, args: &[&str]) -> std::io::Result<TreeChild> {
     #[cfg(desktop)]
-    if let Some(text) = config_text(args)
+    if crate::sandbox::fits(args)
+        && let Some(text) = config_text(args)
         && let Some(mut child) = pool::take(tools)
     {
         use tokio::io::AsyncWriteExt;

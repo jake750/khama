@@ -1321,7 +1321,7 @@ async fn transcribe(
     if let Some(e) = end {
         a.extend(["-to".into(), format!("{e:.3}")]);
     }
-    a.extend(["-i".into(), info.path.clone()]);
+    a.extend(crate::tools::local_input(&info.path));
     a.extend(
         [
             "-map",
@@ -1711,6 +1711,8 @@ pub(super) async fn run_topics(
             "-y",
             "-v",
             "error",
+            "-protocol_whitelist",
+            crate::tools::LOCAL_ONLY,
             "-i",
             &info.path,
             "-map",

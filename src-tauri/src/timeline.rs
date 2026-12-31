@@ -887,8 +887,21 @@ pub fn render(req: &TimelineRequest, m: &Media) -> Result<Vec<(String, String)>,
 async fn probe(app: &tauri::AppHandle, input: &Path) -> Result<Media, AppError> {
     let tools = crate::tools::resolve(app)?;
     let p = input.to_string_lossy();
-    let (ok, out, err) =
-        crate::tools::run_capture(&tools.ffprobe, &["-v", "error", "-show_format", "-show_streams", "-of", "json", &p]).await?;
+    let (ok, out, err) = crate::tools::run_capture(
+        &tools.ffprobe,
+        &[
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            crate::tools::LOCAL_ONLY,
+            "-show_format",
+            "-show_streams",
+            "-of",
+            "json",
+            &p,
+        ],
+    )
+    .await?;
     if !ok {
         return Err(AppError::with_detail("badInput", err.lines().last().unwrap_or("").to_string()));
     }

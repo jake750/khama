@@ -93,7 +93,7 @@ fn trim_and_speed() {
     };
     let plan = build_plan(&p, &o, &[video(1920, 1080)], &[], Path::new("o.mp4"), None).unwrap();
     let s = joined(&plan);
-    assert!(s.contains("-ss 10.000 -to 30.000 -i in.mp4"));
+    assert!(s.contains("-ss 10.000 -to 30.000 -protocol_whitelist file,crypto,data -i in.mp4"));
     assert!(s.contains("setpts=PTS/2.0000"));
     assert!(s.contains("atempo=2"));
     assert_eq!(plan.duration, 10.0);
@@ -242,7 +242,10 @@ fn vertical_crops_to_nine_sixteen_and_ts_seeks_early() {
     };
     let plan = build_plan(&preset("edit_h264").unwrap(), &o, &[ts], &[], Path::new("o.mp4"), None).unwrap();
     let s = joined(&plan);
-    assert!(s.contains("-ss 15.000 -to 40.000 -i in.ts"), "{s}");
+    assert!(
+        s.contains("-ss 15.000 -to 40.000 -protocol_whitelist file,crypto,data -i in.ts"),
+        "{s}"
+    );
     assert!(s.contains("between(t,-0.0167,14.9833)"), "{s}");
     assert_eq!(plan.duration, 10.0);
 }
@@ -835,7 +838,7 @@ fn preview_uses_same_filters_as_build_plan() {
         assert!(plan.contains(f), "{f} missing in plan");
     }
     // إطار واحد مصغّر، بلا صوت ولا مشفّر الفيديو
-    assert!(a.contains("-ss 12.500 -i in.mp4"));
+    assert!(a.contains("-ss 12.500 -protocol_whitelist file,crypto,data -i in.mp4"));
     assert!(a.contains("[vout]scale=480:480:force_original_aspect_ratio=decrease[pv]"));
     assert!(a.contains("-frames:v 1"));
     assert!(a.ends_with("after.jpg"));
@@ -854,7 +857,7 @@ fn preview_watermark_and_timecode() {
     };
     let a = preview("edit_h264", &o, &video(1920, 1080));
     assert!(a.contains("-copyts"), "timecode follows source time");
-    assert!(a.contains("-i in.mp4 -i logo.png"));
+    assert!(a.contains("-protocol_whitelist file,crypto,data -i in.mp4 -protocol_whitelist file,crypto,data -i logo.png"));
     assert!(a.contains("[1:v]scale=") && a.contains("overlay=x=W*0.03:y=H*0.03"));
     assert!(a.contains("drawtext="));
     // السرعة والمعدل لا يغيّران إطارًا ثابتًا
@@ -1112,7 +1115,12 @@ fn clean_voice_replaces_audio_and_keeps_cut_times() {
         ..o.clone()
     };
     let s = joined(&build_plan(&p, &voiced, &src, &[], Path::new("o.mp4"), None).unwrap());
-    assert!(s.contains("-ss 100.000 -to 130.000 -i in.mp4 -i stem.wav"), "{s}");
+    assert!(
+        s.contains(
+            "-ss 100.000 -to 130.000 -protocol_whitelist file,crypto,data -i in.mp4 -protocol_whitelist file,crypto,data -i stem.wav"
+        ),
+        "{s}"
+    );
     assert!(
         s.contains(
             "[1:a:0]aresample=48000,aresample=async=1:first_pts=0,asetnsamples=n=256:p=0,aselect='not(gte(t,10.0000)*lt(t,12.0000))'"
@@ -1168,7 +1176,10 @@ fn ts_lead_spares_the_replacement_audio_and_odd_rates_stay() {
         )
         .unwrap(),
     );
-    assert!(s.contains("-to 12.000 -i in.ts -i voice.wav"), "{s}");
+    assert!(
+        s.contains("-to 12.000 -protocol_whitelist file,crypto,data -i in.ts -protocol_whitelist file,crypto,data -i voice.wav"),
+        "{s}"
+    );
     // بمعدل عينات المصدر فقط، بلا حذف فترة البحث المبكر، ويُمدّ بصمت حتى نهاية الصورة (apad)
     assert!(s.contains("[1:a:0]aresample=48000,apad[aout]"), "{s}");
     // بلا نهاية: لا حد للمدة (مدة حاوية TS قد تكون أقصر من الحقيقة)

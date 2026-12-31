@@ -8,8 +8,9 @@ mod convert;
 mod cookies;
 mod download;
 mod errors;
-#[cfg(test)]
-mod fuzz;
+#[cfg(any(test, feature = "fuzzing"))]
+pub mod fuzz;
+mod gate;
 mod guard;
 mod history;
 #[cfg(desktop)]
@@ -20,6 +21,7 @@ mod netlog;
 mod persist;
 mod playlist;
 mod privacy;
+mod protection;
 mod sandbox;
 pub mod scenes;
 pub mod separate;
@@ -103,6 +105,7 @@ pub fn run() {
             app.state::<download::DownloadQueue>().set_limit(loaded.parallel_downloads.into());
             #[cfg(desktop)]
             background::set_clipboard_watch(loaded.watch_clipboard);
+            gate::follow(&loaded);
             app.manage(settings::SettingsState(Mutex::new(loaded)));
             download::clean_stale_jobs(&handle);
             cookies::protect_existing(&handle);
@@ -196,6 +199,7 @@ macro_rules! handlers_with {
             history::get_scheduled,
             history::save_scheduled,
             privacy::stored_data,
+            protection::protections,
             privacy::erase_all_data,
             convert::analyze_file,
             convert::sample_estimate,

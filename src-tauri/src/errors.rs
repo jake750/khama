@@ -63,6 +63,8 @@ impl From<std::io::Error> for AppError {
 /// "كلمة كاملة" (T-30): "ssl" لا تطابق "classless" و"drm" لا تطابق جزءًا من كلمة أخرى.
 /// الترتيب مهم: الأكثر تحديدًا أولًا. كل قاعدة لها مثال حقيقي في الاختبارات أسفل الملف.
 const RULES: &[(&[&str], &str)] = &[
+    // البوّابة (gate.rs) رفضت عنوانًا في الشبكة المحلية بعد تحويل من الموقع
+    (&["not allowed by ruleset"], "localNetwork"),
     (
         &["unsupported url", "is not a valid url", "no suitable extractor"],
         "unsupportedUrl",
@@ -117,6 +119,8 @@ const RULES: &[(&[&str], &str)] = &[
             "connection refused",
             "timed out",
             "network is unreachable",
+            // من البوّابة: الاسم لا يُعرف أو الموقع لا يرد
+            "host unreachable",
             "connection reset",
             "temporary failure in name resolution",
             "ssl",
@@ -307,6 +311,14 @@ mod tests {
         let cases = [
             ("ERROR: [generic] Unsupported URL: https://example.com/", "unsupportedUrl"),
             ("ERROR: [generic] x: This video is DRM protected", "drm"),
+            (
+                "ERROR: [generic] v: Unable to download webpage: [Errno 2] connection not allowed by ruleset (caused by ProxyError)",
+                "localNetwork",
+            ),
+            (
+                "ERROR: [generic] v: Unable to download webpage: [Errno 4] Host unreachable",
+                "network",
+            ),
             ("ERROR: fragment 12 not found, unable to continue", "incomplete"),
             (
                 "ERROR: [download] Got error: HTTP Error 404: File not found. Giving up after 15 retries",

@@ -347,6 +347,16 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
         { host: "github.com", why: "update", count: 3, last: Date.now() - 26 * 3_600_000 },
         { host: "huggingface.co", why: "model", count: 1, last: Date.now() - 6 * 86_400_000 },
       ];
+    case "protections":
+      return [
+        { id: "tools", state: "on" },
+        { id: "isolation", state: "on" },
+        { id: "encryption", state: localStorage.getItem("khama.mockProtection") ?? "on" },
+        { id: "updates", state: "on" },
+        { id: "fileType", state: "on" },
+        { id: "localNetwork", state: "on" },
+        { id: "location", state: "off" },
+      ];
     case "stored_data":
       return { history: history.length, logBytes: 4842, tempBytes: 182_300_000 };
     case "take_deep_link": {

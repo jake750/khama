@@ -209,6 +209,8 @@ pub(super) fn download_args(
         if req.kind == "video" && !req.original {
             a.push("--force-keyframes-at-cuts".into());
         }
+        // FFmpeg لا يعرف SOCKS
+        a.extend(crate::gate::ffmpeg_args());
         // الجزء ينزّله ffmpeg، ولا يطبع شيئًا حتى ينتهي: جزء طويل يُعاد ترميزه كان يُقتل بعد 15 دقيقة
         // «متوقّفًا». سطر تقدّم كل نصف ثانية (out_time_us=) يُبقيه حيًّا ويعطي نسبة حقيقية
         a.extend(["--downloader-args".into(), "ffmpeg_o:-progress pipe:1 -nostats".into()]);

@@ -18,6 +18,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # لا تُبنى مع التطبيق: cargo run --release --features bench --bin khama-bench -- ...
 [features]
 bench = []
+# الفحوص نفسها لـ cargo-fuzz (fuzz/): .github/workflows/fuzz.yml
+fuzzing = []
 
 [[bin]]
 name = "khama-bench"
@@ -80,7 +82,7 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 
 # المساحة الحرة على القرص قبل التنزيل (T-96)
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

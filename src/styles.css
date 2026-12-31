@@ -4919,6 +4919,38 @@ body.studio-open {
   margin: 0;
 }
 
+.protect-list {
+  display: grid;
+  gap: var(--s-3);
+  padding: 0;
+  list-style: none;
+}
+
+.protect-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 var(--s-2);
+}
+
+.protect-list b {
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.protect-list small {
+  grid-column: 2 / -1;
+  color: var(--text-dim);
+}
+
+.protect-list [data-state="on"] svg {
+  color: var(--ok);
+}
+
+.protect-list [data-state="failed"] :is(svg, b) {
+  color: var(--danger);
+}
+
 .cookie-pick {
   display: grid;
   gap: var(--s-2);

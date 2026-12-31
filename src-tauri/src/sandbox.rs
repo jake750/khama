@@ -1,13 +1,17 @@
-//! عزل FFmpeg وffprobe: هما اللذان يقرآن ملفات من مصادر مجهولة، وأغلب ثغرات برامج الوسائط في قراءة ملف خبيث.
-//! لو استُغلّت ثغرة فيهما لا تملك العملية إلا ما يلزم التحويل:
+//! عزل FFmpeg وffprobe وyt-dlp: كلها تقرأ ملفات وصفحات من مصادر مجهولة، وأغلب ثغرات برامج الوسائط في قراءة ملف خبيث.
+//! لو استُغلّت ثغرة فيها لا تملك العملية إلا ما يلزم عملها:
 //!
-//! - Windows: مستوى سلامة منخفض (Low integrity) فلا تكتب إلا في مجلدات العمل التي فتحناها لها، وبلا أي امتياز،
-//!   وفي Job لا يسمح لها بتشغيل برنامج آخر. الإعداد كله قبل أن تنفّذ أول تعليمة (تبدأ موقوفة).
-//! - Linux وأندرويد: `no_new_privs`، فلا ترتفع صلاحياتها ببرنامج setuid. (أندرويد يعزل التطبيق كله أصلًا.)
+//! - Windows: مستوى سلامة منخفض (Low integrity) فلا تكتب إلا في مجلدات العمل التي فتحناها لها، وبلا أي امتياز.
+//!   وFFmpeg في Job لا يسمح له بتشغيل برنامج آخر. الإعداد كله قبل أن تنفّذ أول تعليمة (تبدأ موقوفة).
+//! - Linux ‏5.19 وما بعده: Landlock، فلا تكتب إلا في مجلدات العمل و/dev. وFFmpeg بلا اتصالات TCP على 6.7 وما بعده.
+//!   نواة أقدم: `no_new_privs` وحده، فلا ترتفع الصلاحيات ببرنامج setuid.
+//! - أندرويد: `no_new_privs`، والنظام يعزل التطبيق كله أصلًا.
 //! - macOS: لا شيء بعد.
 //!
-//! القراءة ليست ممنوعة: العملية تقرأ ما يقرؤه المستخدم. والشبكة ليست ممنوعة على مستوى النظام.
-//! FFmpeg الذي يشغّله yt-dlp بنفسه (دمج الصوت والصورة) خارج هذا العزل.
+//! ما يشغّله yt-dlp (FFmpeg للدمج، وDeno) يرث حدوده.
+//!
+//! القراءة ليست ممنوعة: العملية تقرأ ما يقرؤه المستخدم. والشبكة على Windows ليست ممنوعة على مستوى النظام.
+//! خارج العزل: yt-dlp حين يقرأ الكوكيز من المتصفح (يحتاج مفتاح الحساب)، وFFmpeg حين يكتب خارج مجلدات العمل.
 
 use std::{ffi::OsStr, path::Path};
 
@@ -21,9 +25,9 @@ pub fn is_media_tool(program: &OsStr) -> bool {
 
 /// مجلد عمل تكتب فيه الأدوات المعزولة. يُستدعى بعد إنشائه، وما يُنشأ تحته يرث الإذن.
 pub fn open_dir(dir: &Path) {
-    #[cfg(windows)]
-    win::open_dir(dir);
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_os = "linux"))]
+    limits::open_dir(dir);
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = dir;
 }
 
@@ -35,21 +39,48 @@ pub fn close(path: &Path) {
     let _ = path;
 }
 
-/// يشغّل الأمر، معزولًا إن كان أداة وسائط
+/// هل تعمل هذه الوسائط ونسخة yt-dlp معزولة؟ (النسخة المنتظرة تُعزل قبل أن تُعرف وسائطها)
+pub fn fits(args: &[&str]) -> bool {
+    #[cfg(any(windows, target_os = "linux"))]
+    return limits::downloader_fits(args.iter().copied());
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = args;
+        true
+    }
+}
+
+/// هل يعزل هذا النظام أدوات الوسائط عزلًا كاملًا؟
+pub fn full() -> bool {
+    #[cfg(target_os = "linux")]
+    return landlock::version() >= landlock::NEEDED;
+    #[cfg(not(target_os = "linux"))]
+    cfg!(windows)
+}
+
+/// يشغّل الأمر، معزولًا إن كان أداة وسائط أو yt-dlp
 pub fn spawn(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
     #[cfg(windows)]
-    if win::confinable(cmd.as_std()) {
-        cmd.creation_flags(win::FLAGS);
+    if let Some(tool) = limits::confinable(cmd.as_std()) {
+        cmd.creation_flags(win::flags(tool));
         let mut child = cmd.spawn()?;
         let ok = child
             .raw_handle()
             .zip(child.id())
-            .is_some_and(|(h, pid)| win::confine_and_resume(h.cast(), pid));
+            .is_some_and(|(h, pid)| win::confine_and_resume(h.cast(), pid, tool));
         if !ok {
             let _ = child.start_kill();
-            return Err(std::io::Error::other("could not isolate the media tool"));
+            return Err(std::io::Error::other("could not isolate the tool"));
         }
         return Ok(child);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(rules) = landlock::rules_for(cmd.as_std()) {
+        use std::os::fd::AsRawFd;
+        let fd = rules.as_raw_fd();
+        // SAFETY: نداءا نظام فقط بين fork وexec، والواصف مفتوح حتى تعود spawn
+        unsafe { cmd.pre_exec(move || no_new_privs().and_then(|()| landlock::enter(fd))) };
+        return cmd.spawn();
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     if is_media_tool(cmd.as_std().get_program()) {
@@ -64,16 +95,24 @@ pub fn spawn_std(cmd: &mut std::process::Command) -> std::io::Result<std::proces
     #[cfg(windows)]
     {
         use std::os::windows::{io::AsRawHandle, process::CommandExt};
-        if win::confinable(cmd) {
-            cmd.creation_flags(win::FLAGS);
+        if let Some(tool) = limits::confinable(cmd) {
+            cmd.creation_flags(win::flags(tool));
             let mut child = cmd.spawn()?;
-            if !win::confine_and_resume(child.as_raw_handle().cast(), child.id()) {
+            if !win::confine_and_resume(child.as_raw_handle().cast(), child.id(), tool) {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(std::io::Error::other("could not isolate the media tool"));
+                return Err(std::io::Error::other("could not isolate the tool"));
             }
             return Ok(child);
         }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(rules) = landlock::rules_for(cmd) {
+        use std::os::{fd::AsRawFd, unix::process::CommandExt};
+        let fd = rules.as_raw_fd();
+        // SAFETY: كما في spawn
+        unsafe { cmd.pre_exec(move || no_new_privs().and_then(|()| landlock::enter(fd))) };
+        return cmd.spawn();
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     if is_media_tool(cmd.get_program()) {
@@ -99,13 +138,237 @@ fn no_new_privs() -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
-mod win {
+/// أي أمر يُعزل، وأي مجلدات يكتب فيها
+#[cfg(any(windows, target_os = "linux"))]
+mod limits {
     use std::{
-        os::windows::ffi::OsStrExt,
+        ffi::OsStr,
         path::{Path, PathBuf},
+        process::Command,
         sync::Mutex,
     };
+
+    use crate::errors::LockExt;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Tool {
+        /// FFmpeg وffprobe: عملية واحدة
+        Media,
+        /// yt-dlp، ويشغّل FFmpeg وDeno
+        Downloader,
+    }
+
+    /// المجلدات المفتوحة في هذه الجلسة
+    static OPEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub fn open_dir(dir: &Path) {
+        let known = OPEN.lock_ok().iter().any(|d| d == dir);
+        // مجلد حُذف وأُعيد إنشاؤه بالاسم نفسه يحتاج وسمًا جديدًا على Windows، فالوسم يُكتب دائمًا
+        #[cfg(windows)]
+        let ok = super::win::mark(dir);
+        #[cfg(target_os = "linux")]
+        let ok = dir.is_dir();
+        if !ok {
+            // قرص بلا صلاحيات تغيير المالك (مجلد مشترك مثلًا): التحويل إليه يعمل بلا عزل بدل أن يفشل
+            log::warn!("isolation: a work folder could not be opened, tools run there without isolation");
+            OPEN.lock_ok().retain(|d| d != dir);
+        } else if !known {
+            OPEN.lock_ok().push(dir.to_path_buf());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn opened() -> Vec<PathBuf> {
+        OPEN.lock_ok().clone()
+    }
+
+    fn is_open(dir: &Path) -> bool {
+        OPEN.lock_ok().iter().any(|d| dir.starts_with(d))
+    }
+
+    /// كل `-P` في مجلد مفتوح، ولا كوكيز من المتصفح (فكّ تشفيرها يحتاج صلاحيات الحساب)
+    pub fn downloader_fits<'a>(args: impl Iterator<Item = &'a str>) -> bool {
+        let mut path_next = false;
+        for a in args {
+            if a == "--cookies-from-browser" {
+                return false;
+            }
+            if path_next && !is_open(Path::new(a.strip_prefix("temp:").unwrap_or(a))) {
+                log::warn!("isolation: yt-dlp writes outside the work folders, running without isolation");
+                return false;
+            }
+            path_next = a == "-P";
+        }
+        true
+    }
+
+    /// أداة لا تكتب خارج المجلدات المفتوحة. آخر وسيط في FFmpeg هو الناتج، وffprobe لا يكتب شيئًا
+    pub fn confinable(cmd: &Command) -> Option<Tool> {
+        let program = cmd.get_program();
+        let stem = Path::new(program).file_stem()?.to_string_lossy().to_ascii_lowercase();
+        if stem == "yt-dlp" || stem == "khama-yt-dlp" {
+            // يفكّ نفسه في المجلد المؤقت: بلا مجلد مؤقت مفتوح (tools::work_env) لا يبدأ أصلًا
+            let temp = cmd
+                .get_envs()
+                .find(|(k, _)| *k == OsStr::new(if cfg!(windows) { "TEMP" } else { "TMPDIR" }))?
+                .1?;
+            let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy()).collect();
+            return (is_open(Path::new(temp)) && downloader_fits(args.iter().map(AsRef::as_ref))).then_some(Tool::Downloader);
+        }
+        if !super::is_media_tool(program) {
+            return None;
+        }
+        if stem == "ffprobe" {
+            return Some(Tool::Media);
+        }
+        let Some(out) = cmd.get_args().last().map(|a| a.to_string_lossy()) else {
+            return Some(Tool::Media);
+        };
+        if out.starts_with('-') || out.starts_with("pipe:") {
+            return Some(Tool::Media);
+        }
+        // قوالب image2 وsegment تكتب «%» مضاعفة
+        let out = PathBuf::from(out.replace("%%", "%"));
+        let dir = match out.parent() {
+            Some(p) if p.is_absolute() => p.to_path_buf(),
+            _ => cmd.get_current_dir().map(Path::to_path_buf).unwrap_or_default(),
+        };
+        if !is_open(&dir) {
+            log::warn!("isolation: FFmpeg writes outside the work folders, running without isolation");
+            return None;
+        }
+        Some(Tool::Media)
+    }
+}
+
+/// Landlock (landlock(7)): العملية تتنازل عن الكتابة خارج مجلدات محددة، ولا تستعيدها هي ولا ما تشغّله
+#[cfg(target_os = "linux")]
+mod landlock {
+    use std::{
+        fs::File,
+        io,
+        os::{
+            fd::{AsRawFd, FromRawFd, OwnedFd},
+            unix::fs::OpenOptionsExt,
+        },
+        path::Path,
+        process::Command,
+    };
+
+    use super::limits::{self, Tool};
+
+    /// 2 = نقل ملف بين مجلدين مسموح لمن له الحق (قبلها يصير كل نقل نسخًا كاملًا)
+    pub const NEEDED: i64 = 2;
+
+    const WRITE_FILE: u64 = 1 << 1;
+    /// حذف وإنشاء ملفات ومجلدات (REMOVE_DIR … MAKE_SYM)
+    const CHANGE_DIR: u64 = ((1 << 13) - 1) & !((1 << 4) - 1);
+    const REFER: u64 = 1 << 13;
+    const TRUNCATE: u64 = 1 << 14;
+    const CONNECT_TCP: u64 = 1 << 1;
+    const RULE_PATH_BENEATH: libc::c_long = 1;
+    const GET_VERSION: libc::c_long = 1;
+
+    #[repr(C)]
+    struct RulesetAttr {
+        fs: u64,
+        net: u64,
+    }
+
+    #[repr(C, packed)]
+    struct PathBeneath {
+        allowed: u64,
+        dir: libc::c_int,
+    }
+
+    /// رقم الواجهة في هذه النواة، أو أقل من 1 إن لم تكن فيها
+    pub fn version() -> i64 {
+        // SAFETY: سؤال عن الرقم بلا مؤشرات
+        unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, std::ptr::null::<u8>(), 0usize, GET_VERSION) }
+    }
+
+    /// قواعد هذا الأمر. None = لا يُعزل، أو لا Landlock هنا
+    pub fn rules_for(cmd: &Command) -> Option<OwnedFd> {
+        let abi = version();
+        if abi < NEEDED {
+            return None;
+        }
+        let tool = limits::confinable(cmd)?;
+        // مدة ملف مباشر على الويب يقرؤها ffprobe بنفسه (download::direct_duration)
+        let web = cmd.get_args().any(|a| a.to_string_lossy().starts_with("http"));
+        match rules(abi, tool == Tool::Media && !web) {
+            Ok(fd) => Some(fd),
+            Err(e) => {
+                log::error!("isolation: landlock: {e}");
+                None
+            }
+        }
+    }
+
+    fn rules(abi: i64, offline: bool) -> io::Result<OwnedFd> {
+        let fs = WRITE_FILE | CHANGE_DIR | REFER | if abi >= 3 { TRUNCATE } else { 0 };
+        let attr = RulesetAttr {
+            fs,
+            net: if abi >= 4 && offline { CONNECT_TCP } else { 0 },
+        };
+        // نواة قبل 6.7 ترفض البنية الأطول إن كان الزائد غير صفر، وتقبلها صفرًا
+        // SAFETY: attr حيّ بحجمه الصحيح
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_create_ruleset,
+                &raw const attr,
+                size_of::<RulesetAttr>(),
+                0 as libc::c_long,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: واصف جديد نملكه
+        let set = unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) };
+        for dir in limits::opened() {
+            // مجلد حُذف منذ فتحه لا يمنع التشغيل
+            if dir.is_dir() {
+                allow(&set, &dir, fs)?;
+            }
+        }
+        // /dev/null، وكرت الشاشة، وذاكرة مشتركة بينه وبين المعالج
+        allow(&set, Path::new("/dev"), fs)?;
+        Ok(set)
+    }
+
+    fn allow(set: &OwnedFd, dir: &Path, rights: u64) -> io::Result<()> {
+        let dir = File::options().read(true).custom_flags(libc::O_PATH | libc::O_CLOEXEC).open(dir)?;
+        let rule = PathBeneath {
+            allowed: rights,
+            dir: dir.as_raw_fd(),
+        };
+        // SAFETY: rule حيّ، والواصفان مفتوحان
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_add_rule,
+                set.as_raw_fd(),
+                RULE_PATH_BENEATH,
+                &raw const rule,
+                0 as libc::c_long,
+            )
+        };
+        if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+
+    /// في العملية الجديدة قبل exec: نداء واحد بلا تخصيص ذاكرة
+    pub fn enter(rules: libc::c_int) -> io::Result<()> {
+        // SAFETY: الواصف مفتوح في الابن أيضًا (نُسخ عند fork)
+        if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, rules, 0 as libc::c_long) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use std::{os::windows::ffi::OsStrExt, path::Path};
 
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, LocalFree},
@@ -127,16 +390,21 @@ mod win {
         },
     };
 
-    use crate::errors::LockExt;
+    use super::limits::Tool;
 
-    /// CREATE_SUSPENDED، وDETACHED_PROCESS (بلا نافذة، وبلا conhost الذي يحسبه حدّ العمليات)
-    pub const FLAGS: u32 = 0x0000_0004 | 0x0000_0008;
+    /// موقوفة حتى يكتمل عزلها. FFmpeg: ‏DETACHED_PROCESS (بلا نافذة، وبلا conhost الذي يحسبه حدّ العمليات).
+    /// yt-dlp: ‏CREATE_NO_WINDOW، فما يشغّله يجد وحدة تحكم مخفية ولا يفتح نافذة
+    pub fn flags(tool: Tool) -> u32 {
+        const CREATE_SUSPENDED: u32 = 0x0000_0004;
+        CREATE_SUSPENDED
+            | match tool {
+                Tool::Media => 0x0000_0008,
+                Tool::Downloader => 0x0800_0000,
+            }
+    }
 
     const SE_GROUP_INTEGRITY: u32 = 0x20;
     const LOW: u32 = 0x1000;
-
-    /// المجلدات التي وُسمت بنجاح في هذه الجلسة
-    static OPEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
     fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
         s.encode_wide().chain([0]).collect()
@@ -171,62 +439,25 @@ mod win {
         }
     }
 
-    pub fn open_dir(dir: &Path) {
-        let known = OPEN.lock_ok().iter().any(|d| d == dir);
-        // مجلد حُذف وأُعيد إنشاؤه بالاسم نفسه يحتاج وسمًا جديدًا، فالوسم يُكتب دائمًا
-        if label(dir, "S:(ML;OICI;NW;;;LW)") {
-            if !known {
-                OPEN.lock_ok().push(dir.to_path_buf());
-            }
-        } else {
-            // قرص بلا صلاحيات تغيير المالك (مجلد مشترك مثلًا): التحويل إليه يعمل بلا عزل بدل أن يفشل
-            log::warn!("isolation: a work folder could not be opened, FFmpeg runs there without isolation");
-            OPEN.lock_ok().retain(|d| d != dir);
-        }
+    /// يفتح المجلد وما سيُنشأ تحته لمن هو في المستوى المنخفض
+    pub fn mark(dir: &Path) -> bool {
+        label(dir, "S:(ML;OICI;NW;;;LW)")
     }
 
     pub fn close(path: &Path) {
         label(path, "S:");
     }
 
-    fn is_open(dir: &Path) -> bool {
-        OPEN.lock_ok().iter().any(|d| dir.starts_with(d))
-    }
-
-    /// أداة وسائط لا تكتب خارج المجلدات المفتوحة. آخر وسيط في FFmpeg هو الناتج، وffprobe لا يكتب شيئًا
-    pub fn confinable(cmd: &std::process::Command) -> bool {
-        let program = cmd.get_program();
-        if !super::is_media_tool(program) {
-            return false;
-        }
-        if Path::new(program).file_stem().is_some_and(|s| s.eq_ignore_ascii_case("ffprobe")) {
-            return true;
-        }
-        let Some(out) = cmd.get_args().last().map(|a| a.to_string_lossy()) else {
-            return true;
-        };
-        if out.starts_with('-') || out.starts_with("pipe:") {
-            return true;
-        }
-        // قوالب image2 وsegment تكتب «%» مضاعفة
-        let out = PathBuf::from(out.replace("%%", "%"));
-        let dir = match out.parent() {
-            Some(p) if p.is_absolute() => p.to_path_buf(),
-            _ => cmd.get_current_dir().map(Path::to_path_buf).unwrap_or_default(),
-        };
-        let ok = is_open(&dir);
-        if !ok {
-            log::warn!("isolation: FFmpeg writes outside the work folders, running without isolation");
-        }
-        ok
-    }
-
     /// يخفض صلاحيات عملية بدأت موقوفة ثم يطلقها. false = لم يكتمل العزل، والعملية ما زالت موقوفة
-    pub fn confine_and_resume(process: HANDLE, pid: u32) -> bool {
+    pub fn confine_and_resume(process: HANDLE, pid: u32, tool: Tool) -> bool {
         for (step, ok) in [
             ("token", lower_token as fn(HANDLE) -> bool),
             ("job", one_process as fn(HANDLE) -> bool),
         ] {
+            // yt-dlp يشغّل FFmpeg وDeno، فيبقى له المستوى المنخفض الذي يرثانه
+            if step == "job" && tool == Tool::Downloader {
+                continue;
+            }
             if !ok(process) {
                 log::error!("isolation: {step}: {}", std::io::Error::last_os_error());
                 return false;
@@ -393,6 +624,192 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn yt_dlp_is_confined_only_when_it_stays_in_the_work_folders() {
+        use limits::{Tool, confinable};
+        let root = std::env::temp_dir().join(format!("khama-fits-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        open_dir(&root);
+        let temp = if cfg!(windows) { "TEMP" } else { "TMPDIR" };
+        let tool = |temp_dir: &Path, args: &[&str]| {
+            let mut c = std::process::Command::new(root.join("yt-dlp.exe"));
+            c.env(temp, temp_dir).args(args);
+            confinable(&c)
+        };
+        let inside = root.join("job").to_string_lossy().into_owned();
+        let work = format!("temp:{inside}");
+        assert_eq!(tool(&root, &["-P", &inside, "-P", &work, "-J"]), Some(Tool::Downloader));
+        assert_eq!(tool(&root, &["-P", "/somewhere/else"]), None);
+        assert_eq!(tool(&root, &["--cookies-from-browser", "firefox"]), None);
+        assert_eq!(tool(Path::new("/somewhere/else"), &["-J"]), None);
+        assert_eq!(confinable(&std::process::Command::new("yt-dlp")), None, "no temp folder of ours");
+        assert!(fits(&["-J", "--", "https://example.com"]) && !fits(&["-P", "/somewhere/else"]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// على خوادم CI يجب أن تكون النواة حديثة، وإلا كان نجاح هذا الاختبار بلا معنى
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_confined_tool_writes_only_in_its_work_folder_on_linux() {
+        if !full() {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "this kernel has no Landlock ({})",
+                landlock::version()
+            );
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("khama-sandbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (work, user) = (root.join("work"), root.join("user"));
+        std::fs::create_dir_all(work.join("sub")).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("mine.txt"), "original").unwrap();
+        open_dir(&work);
+        let fake = root.join("ffprobe");
+        std::fs::copy("/bin/bash", &fake).unwrap();
+        let run = |script: &str| {
+            let mut c = std::process::Command::new(&fake);
+            c.current_dir(&work).args(["-c", script]).env("USER_DIR", &user);
+            c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            spawn_std(&mut c).unwrap().wait().unwrap().success()
+        };
+        assert!(run(
+            "echo ok > inside.txt && mv inside.txt sub/ && mv sub/inside.txt . && echo x > /dev/null"
+        ));
+        assert!(
+            run("read -r x < \"$USER_DIR/mine.txt\" && [ \"$x\" = original ]"),
+            "reading stays possible"
+        );
+        for bad in [
+            "echo hacked > \"$USER_DIR/mine.txt\"",
+            "echo x > \"$USER_DIR/new.txt\"",
+            "rm -f \"$USER_DIR/mine.txt\"",
+            "mv \"$USER_DIR/mine.txt\" .",
+        ] {
+            assert!(!run(bad), "{bad}");
+        }
+        assert_eq!(std::fs::read_to_string(user.join("mine.txt")).unwrap(), "original");
+        assert!(!user.join("new.txt").exists());
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let connect = format!("exec 3<>/dev/tcp/127.0.0.1/{}", server.local_addr().unwrap().port());
+        assert_eq!(run(&connect), landlock::version() < 4, "FFmpeg must not reach the network");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// yt-dlp الحقيقي معزولًا وبدون عزل: تنزيل بدمج، وجزء ينزّله FFmpeg، وDeno ليوتيوب
+    /// cargo test --release --lib -- --ignored --nocapture real_ytdlp
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs the bundled tools and the network; about a minute"]
+    fn real_ytdlp_works_confined() {
+        use std::{process::Stdio, time::Instant};
+        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries");
+        let root = std::env::temp_dir().join(format!("khama-ytdlp-{}", std::process::id()));
+        let temp = root.join("tmp");
+        std::fs::create_dir_all(&temp).unwrap();
+        open_dir(&root);
+        // خارج المجلد المفتوح: برنامج عليه الوسم المنخفض يبدأ منخفضًا مهما كان من شغّله
+        let home = std::env::temp_dir().join(format!("khama-ytdlp-bin-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let program = home.join("yt-dlp.exe");
+        // KHAMA_YTDLP: نسخة أخرى غير التي في مجلد التطوير، كالمثبّتة في ملف القفل
+        let from = std::env::var_os("KHAMA_YTDLP").map_or_else(|| bin.join("khama-yt-dlp-x86_64-pc-windows-msvc.exe"), Into::into);
+        std::fs::copy(from, &program).unwrap();
+        // موقع محلي: DASH بصوت وصورة منفصلين، فيدمجهما yt-dlp بـ FFmpeg كما يفعل مع يوتيوب
+        let www = home.join("www");
+        std::fs::create_dir_all(&www).unwrap();
+        let made = std::process::Command::new(bin.join("ffmpeg/bin/ffmpeg.exe"))
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=1280x720:r=30:d=12",
+                "-f",
+                "lavfi",
+                "-i",
+            ])
+            .args(["sine=d=12", "-c:v", "libx264", "-preset", "veryfast", "-g", "60", "-c:a", "aac"])
+            .args(["-f", "dash", "-seg_duration", "2", "v.mpd"])
+            .current_dir(&www)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v.mpd", site.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for mut c in site.incoming().flatten() {
+                let www = www.clone();
+                std::thread::spawn(move || {
+                    let mut b = [0; 4096];
+                    let n = c.read(&mut b).unwrap_or(0);
+                    let head = String::from_utf8_lossy(&b[..n]).into_owned();
+                    let name = head.split(' ').nth(1).unwrap_or("/").trim_start_matches('/').to_string();
+                    let (status, body) = std::fs::read(www.join(name)).map_or(("404 Not Found", Vec::new()), |b| ("200 OK", b));
+                    let _ =
+                        c.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes());
+                    if !head.starts_with("HEAD") {
+                        let _ = c.write_all(&body);
+                    }
+                });
+            }
+        });
+        let deno = format!("deno:{}", bin.join("khama-deno-x86_64-pc-windows-msvc.exe").display());
+        let run = |confined: bool, name: &str, extra: &[&str]| {
+            let work = root.join(format!("عمل {name} {confined}"));
+            std::fs::create_dir_all(&work).unwrap();
+            let mut c = std::process::Command::new(&program);
+            c.args(["--ignore-config", "--js-runtimes", &deno, "--ffmpeg-location"])
+                .arg(bin.join("ffmpeg/bin"))
+                .arg("-P")
+                .arg(&work)
+                .args(extra)
+                .args(["--", &url]);
+            if confined {
+                c.env("TEMP", &temp).env("TMP", &temp).env("XDG_CACHE_HOME", root.join("cache"));
+                c.env("DENO_DIR", root.join("cache/deno"));
+                assert!(limits::confinable(&c).is_some());
+            }
+            c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+            let at = Instant::now();
+            let o = if confined { spawn_std(&mut c) } else { c.spawn() }
+                .unwrap()
+                .wait_with_output()
+                .unwrap();
+            let files: Vec<_> = std::fs::read_dir(&work)
+                .unwrap()
+                .flatten()
+                .map(|e| e.metadata().map_or(0, |m| m.len()))
+                .collect();
+            println!(
+                "{name:8} confined={confined:5} ok={} {:5.2}s files={files:?} {}",
+                o.status.success(),
+                at.elapsed().as_secs_f64(),
+                String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or_default()
+            );
+            assert!(o.status.success());
+            files
+        };
+        for (name, args) in [
+            ("merge", &["-f", "bv+ba"][..]),
+            (
+                "section",
+                &["-f", "bv+ba", "--download-sections", "*2-6", "--force-keyframes-at-cuts"],
+            ),
+            ("merge2", &["-f", "bv+ba"]),
+        ] {
+            assert_eq!(run(false, name, args).len(), run(true, name, args).len());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     /// FFmpeg الحقيقي معزولًا وبدون عزل: يعمل كل مرمّز كما كان، وكم يزيد الوقت؟
     /// cargo test --release --lib -- --ignored --nocapture real_encoders
     #[cfg(windows)]
@@ -426,11 +843,11 @@ mod tests {
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc2=s=1920x1080:r=30:d=8",
+                "testsrc2=s=1920x1080:r=30:d=4",
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=d=8",
+                "sine=d=4",
                 "-c:v",
                 "libx264",
                 "-preset",

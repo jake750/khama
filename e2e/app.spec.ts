@@ -263,6 +263,19 @@ test("تصدير الإعدادات: كلمة سر قصيرة تُرفض برس�
   await expect(ask.getByRole("alert")).toHaveCount(0);
 });
 
+test("الخصوصية: تقرير الحماية يعدّ ما يعمل ويقول ما العمل حين لا يعمل", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => localStorage.setItem("khama.mockProtection", "failed"));
+  await tab(page, "Settings").click();
+  const report = page.locator("details", { hasText: "Is protection working on this device?" });
+  await report.locator("summary").click();
+  await expect(report.getByText("5 of 7 working fully")).toBeVisible();
+  await expect(report.getByRole("listitem")).toHaveCount(7);
+  const broken = report.getByRole("listitem").filter({ hasText: "History and cookies are encrypted" });
+  await expect(broken).toContainText("Not working");
+  await expect(broken).toContainText("Cookies won't be saved.");
+});
+
 test("الخصوصية: روابط الشبكة المحلية تُسمح بخيار، وقائمة المواقع تظهر", async ({ page }) => {
   await open(page);
   await tab(page, "Settings").click();

@@ -7,6 +7,23 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.81",
+    en: [
+      "New report in Settings → Privacy & security: which protections work on this device. Khama tries each one when you open it.",
+      "On Windows and Linux, FFmpeg (the tool that opens videos) was updated. The new version fixes 144 security holes published this year.",
+      "On Windows and Linux, yt-dlp and everything it starts can write only in Khama's work folders.",
+      "A site that redirects to a device on your network is now refused too, with no effect on download speed.",
+      "On Android, History, scheduled downloads and the list of contacted sites are no longer copied to Google's backup. To move them to a new phone (Android 12 or later), connect the two phones when setting it up.",
+    ],
+    ar: [
+      "تقرير جديد في الإعدادات ← الخصوصية والأمان: أيّ الحمايات تعمل على هذا الجهاز. تجرّبها خامة واحدة واحدة حين تفتحه.",
+      "على Windows وLinux حُدّثت أداة فتح الفيديو FFmpeg، والنسخة الجديدة تصلح 144 ثغرة نُشرت هذا العام.",
+      "على Windows وLinux لا يكتب yt-dlp وما يشغّله إلا في مجلدات عمل خامة.",
+      "موقع يحوّلك إلى جهاز في شبكتك يُرفض أيضًا، بدون أثر على سرعة التنزيل.",
+      "على أندرويد لم يعد السجلّ والتنزيلات المجدولة وقائمة المواقع تُنسخ إلى نسخة Google الاحتياطية. لنقلها إلى هاتف جديد (أندرويد 12 أو أحدث) وصّل الهاتفين عند إعداده.",
+    ],
+  },
+  {
     version: "0.3.80",
     en: [
       "Links that lead to a device on your own network (a router, a camera) are refused. You can allow them in Settings → Privacy & security.",

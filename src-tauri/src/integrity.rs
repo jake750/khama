@@ -21,6 +21,11 @@ use crate::{
 /// (اسم الملف، بصمته) لكل أداة مضمّنة. فارغة على غير Windows
 static BUNDLED: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/tool_hashes.rs"));
 
+/// هل لهذا النظام بصمات أدوات؟
+pub fn knows_tools() -> bool {
+    !BUNDLED.is_empty()
+}
+
 /// بصمة الملف، محسوبة مرة ما دام حجمه وتاريخه كما هما في هذه الجلسة
 pub fn hash(path: &Path) -> std::io::Result<String> {
     type Known = HashMap<PathBuf, (u64, SystemTime, String)>;

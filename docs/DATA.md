@@ -27,6 +27,7 @@ On Android all of it lives inside the app and goes away with it.
 | `watch-scans.json` | Config | Which files a watch folder already converted, so they aren't redone. | `convert/watcher.rs` |
 | `bin/` | Data | yt-dlp downloaded by "Update yt-dlp". Used instead of the bundled one when present. Installed only if signed by its developers; on Windows `yt-dlp.sha256` beside it holds its sealed fingerprint. | `tools.rs` |
 | `ai/` | Data | The AI clean-up model (`UVR-MDX-NET-Voc_FT.onnx`, ~140 MB) and its runtime. | `separate.rs` |
+| `ytdlp/` | Cache | yt-dlp's temporary files and its cache of site players (Windows and Linux): the only folder besides the job's own that it may write in. The temporary part is emptied when Khama starts. Safe to delete. | `tools.rs` |
 | `hw-encoders.json` | Cache | Which graphics-card encoders work on this machine. Safe to delete. | `convert/info.rs` |
 
 Every JSON file is written atomically (`persist.rs`: write to `.tmp`, then rename), so a crash never leaves half a file. A file that can't be read falls back to defaults and the problem is logged.
@@ -49,7 +50,7 @@ Unknown fields are ignored and missing ones take their defaults (`#[serde(defaul
 
 ## Moving to another computer · النقل إلى جهاز آخر
 
-Settings → General → Back up settings exports settings and projects to one JSON file and imports it on the other machine. Saved cookies, history and the AI model are not included. The file can be protected with a password (Argon2id, then AES-256-GCM); without the password nobody can open it, Khama included.
+Settings → General → Back up settings exports settings and projects to one JSON file and imports it on the other machine. Saved cookies, history and the AI model are not included. On Android, Google's backup copies the settings only: no cookies, history, scheduled downloads or connections list. A direct transfer between two phones (Android 12 and later) carries everything except the cookies. The file can be protected with a password (Argon2id, then AES-256-GCM); without the password nobody can open it, Khama included.
 
 ## Clean uninstall · إزالة نظيفة
 
