@@ -26,7 +26,8 @@ Paste a link, pick a format, and get a file that drops straight into Premiere, D
 - **Progress, speed and time left** for every download, plus **cancel**. Unfinished files never land in your folder.
 - **Save folder** of your choice, remembered between sessions.
 - **English or Arabic UI** (full RTL), dark or light theme. Errors are explained in plain language, with the raw technical details one click away.
-- **Cookies** (optional): read from your browser, or paste/import a `cookies.txt`. Useful for age-restricted videos or YouTube's "are you a bot?" check.
+- **Cookies** (optional): read from your browser, or paste/import a `cookies.txt` and pick the sites to keep. Useful for age-restricted videos or YouTube's "are you a bot?" check. They are used only when a site asks for them, and saved ones are encrypted on Windows.
+- **Privacy & security** page: remove the filming location (GPS) from converted videos, choose how long History is kept, see what is stored and who Khama connects to, and erase it all. **Private** next to the download button keeps a download out of History.
 - **Download only a part**: pick a start and end, and only that section is downloaded. Cuts are frame-accurate: the few seconds around each cut are re-encoded, which adds a little time.
 - **AI clean-up (remove music or voice)**: keep only the dialogue (or only the music) of a download or any local file. The model (~140 MB) is downloaded once, on first use, and runs fully offline. **Remove noise from speech** (RNNoise, a 300 KB model) cleans room noise, hum and hiss, about a minute of audio per second. **Lead voice only** (KARA_2, 53 MB) keeps the main singer of a nasheed or song and drops the chorus and backing voices with the music.
 - **Update yt-dlp in one click**. Sites change often, and this is the usual fix when downloads start failing.
@@ -189,7 +190,8 @@ The **Mini** button in the top bar turns Khama into a small always-on-top window
 - **شريط تقدّم وسرعة ووقت متبقٍّ** لكل تنزيل، مع زر **إلغاء**. لا يصل إلى مجلدك أي ملف ناقص.
 - **مجلد حفظ** تختاره أنت، ويُحفظ اختيارك.
 - **واجهة بالإنجليزية أو العربية** (RTL كاملة)، بمظهر داكن أو فاتح. رسائل الخطأ مفهومة، والتفاصيل التقنية متاحة بنقرة.
-- **الكوكيز** (اختيارية): من متصفحك مباشرة، أو بلصق ملف `cookies.txt` أو استيراده. تفيد مع الفيديوهات المقيّدة بالعمر، أو حين يسأل يوتيوب «هل أنت روبوت؟».
+- **الكوكيز** (اختيارية): من متصفحك مباشرة، أو بلصق ملف `cookies.txt` أو استيراده واختيار المواقع التي تبقى. تفيد مع الفيديوهات المقيّدة بالعمر، أو حين يسأل يوتيوب «هل أنت روبوت؟». تُستعمل فقط حين يطلبها الموقع، والمحفوظة مشفّرة على Windows.
+- **صفحة الخصوصية والأمان**: حذف مكان التصوير (GPS) من الفيديوهات المحوّلة، ومدة بقاء السجلّ، وما يُحفظ على جهازك وبمن تتصل خامة، ومسح كل ذلك. وزر **خاص** بجانب زر التنزيل يُبقي التنزيل خارج السجلّ.
 - **تنزيل جزء فقط**: حدّد البداية والنهاية، ويُنزَّل هذا الجزء وحده. القص دقيق بالإطار: الثواني القليلة حول كل قطع يُعاد ترميزها، فيأخذ وقتًا أطول قليلًا.
 - **التنظيف بالذكاء الاصطناعي (إزالة الموسيقى أو الصوت البشري)**: أبقِ الكلام وحده (أو الموسيقى وحدها) لأي تنزيل أو ملف على جهازك. النموذج (حوالي 140MB) يُنزَّل مرة واحدة عند أول استخدام، ويعمل بدون إنترنت بعدها. و**إزالة الضجيج من الكلام** (RNNoise، نموذج 300KB) تزيل ضجيج الغرفة والطنين والهسهسة، بنحو دقيقة صوت في الثانية. و**الصوت الأساسي وحده** (KARA_2، نموذج 53MB) يُبقي المنشد الأساسي ويُسقط المرددين والأصوات الخلفية مع الموسيقى.
 - **تحديث yt-dlp بنقرة واحدة**: المواقع تتغيّر كثيرًا، وهذا غالبًا هو الحل حين يبدأ التنزيل بالفشل.

@@ -14,8 +14,8 @@ export type Language = "en" | "ar";
 export type WatchHit = { id: number; path: string; preset: string; outDir?: string };
 export type { LayoutDir } from "./layoutDir";
 import type { LayoutDir } from "./layoutDir";
-import type { TimelineMarker, TimelineRequest } from "./bindings";
-export type { TimelineMarker, TimelineRequest };
+import type { CookieSite, SavedCookies, StoredData, TimelineMarker, TimelineRequest } from "./bindings";
+export type { CookieSite, SavedCookies, StoredData, TimelineMarker, TimelineRequest };
 export type CookiesMode = "none" | "browser" | "file";
 
 export interface Settings {
@@ -31,6 +31,12 @@ export interface Settings {
   editorReady: boolean;
   cookiesMode: CookiesMode;
   cookiesBrowser: string;
+  /** بدون الحساب أولًا، والكوكيز فقط إن رفض الموقع */
+  cookiesOnDemand: boolean;
+  /** حذف موقع التصوير من الملفات المحوَّلة */
+  stripLocation: boolean;
+  /** كم يومًا يبقى التنزيل في السجلّ: 0 (دائمًا) | 7 | 30 | 90 */
+  historyDays: number;
   acceptedNotice: boolean;
   /** هل رأى المستخدم الترحيب وعرض الجولة */
   seenTour: boolean;
@@ -290,6 +296,8 @@ export interface DownloadRequest {
   timeline?: boolean;
   /** الملف الأصلي بلا تحويل (Google Drive) */
   original?: boolean;
+  /** تنزيل خاص: لا يُكتب في السجلّ ولا في ملف الأخطاء */
+  private?: boolean;
   /** ما يُكتب في السجلّ عند الانتهاء (يكتبه Rust) */
   history?: { title: string; meta: string; thumbnail?: string | null };
 }
@@ -398,7 +406,7 @@ export interface Retry {
   max: number;
   /** متى تبدأ (ms) أثناء الانتظار؛ فارغ = تبدأ الآن */
   at?: number;
-  /** network | timeout | rateLimited | incomplete: انتظار؛ update: تحديث yt-dlp؛ impersonate: تقمّص متصفح */
+  /** network | timeout | rateLimited | incomplete: انتظار؛ update: تحديث yt-dlp؛ impersonate: تقمّص متصفح؛ account: بالحساب المضاف */
   reason: string;
   /** خطأ المحاولة السابقة */
   error: AppError;
@@ -423,9 +431,16 @@ export const api = {
   exportSettings: (path: string) => invoke<void>("export_settings", { path }),
   readSettingsFile: (path: string) => invoke<Settings>("read_settings_file", { path }),
   defaultOutputDir: () => invoke<string | null>("default_output_dir"),
-  hasSavedCookies: () => invoke<boolean>("has_saved_cookies"),
-  saveCookies: (content: string) => invoke<void>("save_cookies", { content }),
+  /** المواقع في نص كوكيز لم يُحفظ بعد */
+  cookieSites: (content: string) => invoke<CookieSite[]>("cookie_sites", { content }),
+  /** المحفوظ على الجهاز: مواقعه لا قيمه */
+  savedCookies: () => invoke<SavedCookies | null>("saved_cookies"),
+  saveCookies: (content: string, sites: string[]) => invoke<void>("save_cookies", { content, sites }),
+  removeCookieSite: (site: string) => invoke<SavedCookies | null>("remove_cookie_site", { site }),
   deleteCookies: () => invoke<void>("delete_cookies"),
+  /** أحجام ما يُحفظ على الجهاز، ومسحه كله */
+  storedData: () => invoke<StoredData>("stored_data"),
+  eraseAllData: () => invoke<void>("erase_all_data"),
   /** رقم {n} القادم في المشروع النشط، وتصفيره (T-66) */
   counterNext: () => invoke<number>("counter_next"),
   resetCounter: () => invoke<number>("reset_counter"),

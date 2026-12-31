@@ -719,13 +719,17 @@ export const GUIDE: GuideEntry[] = [
         title: "Videos that need you signed in",
         what: "Age-restricted videos, or YouTube asking “are you a bot?”, need your own signed-in session. Cookies give Khama that session; they never leave your device.",
         when: "Only when a download fails with a sign-in or bot message. Khama's error links you here.",
-        steps: ["Open Settings → Cookies.", "Read them from your browser, or paste a cookies.txt file.", "Try the download again."],
+        steps: [
+          "Open Settings → Cookies.",
+          "Read them from your browser, or paste a cookies.txt file and tick the sites to keep.",
+          "Try the download again.",
+        ],
       },
       ar: {
         title: "فيديوهات تحتاج تسجيل الدخول",
         what: "الفيديوهات المقيّدة بالعمر، أو حين يسألك يوتيوب «هل أنت روبوت؟»، تحتاج جلستك أنت. الكوكيز تعطي خامة هذه الجلسة، ولا تغادر جهازك.",
         when: "فقط عندما يفشل التنزيل برسالة تسجيل دخول أو روبوت. رسالة الخطأ في خامة توصلك إلى هنا.",
-        steps: ["افتح الإعدادات ← الكوكيز.", "اقرأها من متصفحك، أو الصق ملف cookies.txt.", "أعد محاولة التنزيل."],
+        steps: ["افتح الإعدادات ← الكوكيز.", "اقرأها من متصفحك، أو الصق ملف cookies.txt واختر المواقع التي تبقى.", "أعد محاولة التنزيل."],
       },
     },
     mobile: {

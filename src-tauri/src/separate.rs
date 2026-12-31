@@ -1298,6 +1298,8 @@ pub async fn process_file(
     start: Option<f64>,
     end: Option<f64>,
     duration: Option<f64>,
+    // وسائط بيانات للناتج المرئي (حذف موقع التصوير)
+    metadata: &[String],
     work: &Path,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<bool, AppError> {
@@ -1330,7 +1332,17 @@ pub async fn process_file(
         None
     };
     let venc = hw.as_deref().map(|e| crate::convert::edit_video_args(e, None));
-    let args = final_args_with(input, &wav, output, start, end, keep, venc.as_deref(), rate);
+    // الصورة من المصدر فوسومه تأتي معها؛ الصوت وحده يأتي من WAV بلا وسوم
+    let with_metadata = |mut args: Vec<std::ffi::OsString>| {
+        if !audio_ext(output)
+            && let Some(out) = args.pop()
+        {
+            args.extend(metadata.iter().map(Into::into));
+            args.push(out);
+        }
+        args
+    };
+    let args = with_metadata(final_args_with(input, &wav, output, start, end, keep, venc.as_deref(), rate));
     let mut out = run_final(app, id, tools, args, span, output, cancel).await;
     // جلسات NVENC محدودة، ودقة فوق حد العتاد، وتعريف تغيّر، وMediaCodec يُنهي بلا فيديو: نعيد بالمعالج
     // (كالمحوّل و«جاهز للمونتاج»)، والصوت المفصول ما زال في wav فلا يُعاد الفصل
@@ -1343,7 +1355,7 @@ pub async fn process_file(
         if failed {
             log::warn!("stems: {enc} failed, retrying on the CPU: {:?}", out.as_ref().err());
             let _ = std::fs::remove_file(output);
-            let args = final_args_with(input, &wav, output, start, end, keep, None, rate);
+            let args = with_metadata(final_args_with(input, &wav, output, start, end, keep, None, rate));
             out = run_final(app, id, tools, args, span, output, cancel).await;
         }
     }

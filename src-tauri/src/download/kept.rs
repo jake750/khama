@@ -82,7 +82,7 @@ impl InfoFile {
     /// معاينة حديثة للرابط بحساب الإعدادات الحالية (تحليل رابط بلا تنزيل)
     pub(crate) fn recent(app: &AppHandle, url: &str, dir: &Path) -> Option<InfoFile> {
         let s = app.state::<SettingsState>().0.lock_ok().clone();
-        Self::of(url, &s, dir)
+        Self::of(url, &first_attempt(url, &s), dir)
     }
 
     /// ما طبعه `-J` للتو، إن كان فيديو واحدًا

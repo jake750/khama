@@ -142,6 +142,29 @@ fn sibling(path: &Path, ext: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// يحذف الملفات التي بجانب `path` باسمه وبعده لاحقة (‎.tmp‎، ‎.corrupt‎، ‎.unread‎…) ويقبلها `which`. الملف نفسه يبقى
+pub fn remove_leftovers(path: &Path, which: impl Fn(&str) -> bool) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
+    let prefix = format!("{name}.");
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with(&prefix) && which(&n) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+/// يحذف الملف وكل نسخه الجانبية. ملف غير موجود ليس خطأً
+pub fn remove_with_leftovers(path: &Path) -> io::Result<()> {
+    remove_leftovers(path, |_| true);
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

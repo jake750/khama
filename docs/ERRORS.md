@@ -95,6 +95,8 @@ Failed job cards show the same fix button (cookies, update yt-dlp) as the main e
 | `saveFailed` | The download finished but couldn't be saved to Download/Khama. Check free storage and try again. | — |
 | `cookiesInvalid` | That isn't a valid cookies file. Khama needs the Netscape cookies.txt format (e.g. from “Get cookies.txt LOCALLY”). | — |
 | `cookiesExpired` | All the cookies in this file have expired. Sign in to the site again in your browser, then export fresh cookies. | — |
+| `cookiesEncrypt` | Windows couldn't encrypt the cookies, so they weren't saved. Restart the computer and try again. | — |
+| `eraseBusy` | A download or conversion is still running. Wait for it or cancel it, then erase. | — |
 | `clipboard` | Couldn't access the clipboard. Paste with Ctrl+V inside the field. | — |
 | `noMediaInFolder` | No video or audio files in this folder (or its subfolders). | — |
 | `interrupted` | Stopped when Khama was closed. Try again to finish it (a download carries on from where it stopped). | — |

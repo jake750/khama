@@ -1,6 +1,17 @@
 /* معاينة التصميم في المتصفح فقط (npm run dev خارج Tauri): بيانات تجريبية بدل Rust.
    لا تدخل في نسخة التطبيق لأن main.tsx يستوردها فقط في وضع التطوير. */
-import type { HistoryEntry } from "./api";
+import type { CookieSite, HistoryEntry } from "./api";
+
+/** مواقع نص الكوكيز في المعاينة: آخر جزأين من النطاق (القواعد الكاملة في cookies.rs) */
+const mockSites = (text: string): CookieSite[] => {
+  const names = text.split("\n").flatMap((l) => (l.split("\t").length === 7 ? [l.split("\t")[0].split(".").slice(-2).join(".")] : []));
+  return [...new Set(names)].map((site) => ({
+    site,
+    count: names.filter((n) => n === site).length,
+    media: /youtube|vimeo|instagram/.test(site),
+  }));
+};
+let mockCookies: CookieSite[] = [];
 
 type Handler = (e: { event: string; payload: unknown }) => void;
 
@@ -23,6 +34,9 @@ const settings = {
   editorReady: true,
   cookiesMode: "none",
   cookiesBrowser: "chrome",
+  cookiesOnDemand: true,
+  stripLocation: true,
+  historyDays: 0,
   acceptedNotice: true,
   seenTour: false,
   convertDest: "output",
@@ -306,8 +320,33 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       return { ytdlp: "2026.10.22", ffmpeg: "7.1", deno: "2.4" };
     case "hw_encoders":
       return ["h264_nvenc"];
-    case "has_saved_cookies":
-      return false;
+    case "cookie_sites":
+      return mockSites(String(args.content));
+    case "saved_cookies":
+      return mockCookies.length ? { sites: mockCookies, readable: true, encrypted: true } : null;
+    case "save_cookies": {
+      const keep = args.sites as string[];
+      mockCookies = mockSites(String(args.content)).filter((s) => keep.includes(s.site));
+      return null;
+    }
+    case "remove_cookie_site":
+      mockCookies = mockCookies.filter((s) => s.site !== args.site);
+      return mockCookies.length ? { sites: mockCookies, readable: true, encrypted: true } : null;
+    case "delete_cookies":
+      mockCookies = [];
+      return null;
+    case "erase_all_data":
+      history.length = 0;
+      mockCookies = [];
+      return null;
+    case "stored_data":
+      return { history: history.length, logBytes: 4842, tempBytes: 182_300_000 };
+    case "take_deep_link": {
+      // لتجربة رابط khama://‎: localStorage["khama.mockLink"] = "https://..."
+      const link = localStorage.getItem("khama.mockLink");
+      localStorage.removeItem("khama.mockLink");
+      return link;
+    }
     case "quick_info":
       return String(args.url).match(/bad|offline|list=|slow/)
         ? null
@@ -418,9 +457,10 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       const req = (args.request ?? {}) as {
         url?: string;
         kind?: string;
+        private?: boolean;
         history?: { title: string; meta: string; thumbnail?: string | null };
       };
-      if (req.history)
+      if (req.history && !req.private)
         pending.set(id, { ...req.history, url: req.url ?? "", kind: cmd === "start_convert" ? "convert" : (req.kind ?? "video") });
       // طلبات التحويل الأخيرة لفحصها من المتصفح (ملف SRT المرافق مثلًا)
       if (cmd === "start_convert") ((globalThis as { __mockConverts?: unknown[] }).__mockConverts ??= []).push(args.request);

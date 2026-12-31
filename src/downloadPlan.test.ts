@@ -51,6 +51,15 @@ describe("scheduledAt", () => {
   it("نهاية الشهر", () => expect(scheduledAt("later", "08:00", new Date(2026, 10, 30, 9), 1)).toBe(new Date(2026, 11, 1, 8).getTime()));
 });
 
+describe("تنزيل خاص", () => {
+  it("يصل إلى كل طلب، ومعه الروابط الكثيرة", () => {
+    const many = { urls: ["https://youtu.be/a", "https://youtu.be/b"], info: null };
+    expect(planDownloads(input({ private: true })).map((r) => r.request.private)).toEqual([true]);
+    expect(planDownloads(input({ ...many, private: true })).every((r) => r.request.private)).toBe(true);
+    expect(planDownloads(input()).map((r) => r.request.private)).toEqual([false]);
+  });
+});
+
 describe("subtitleLangs", () => {
   const subs = [
     { code: "fr", name: "French", auto: false },

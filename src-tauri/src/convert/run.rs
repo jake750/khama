@@ -280,7 +280,9 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         temp.clone()
     };
 
-    let plan = build_plan_tracks(&p, o, &infos, &hw, &target, &loudnorm)?;
+    let mut plan = build_plan_tracks(&p, o, &infos, &hw, &target, &loudnorm)?;
+    let no_location = app.state::<SettingsState>().0.lock_ok().strip_location;
+    set_tags(&mut plan.args, &infos, no_location);
     emit(
         app,
         JobUpdate {
@@ -317,7 +319,8 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         } else {
             let _ = std::fs::remove_file(&temp);
         }
-        let plan = build_plan_tracks(&p, o, &infos, &[], &target, &loudnorm)?;
+        let mut plan = build_plan_tracks(&p, o, &infos, &[], &target, &loudnorm)?;
+        set_tags(&mut plan.args, &infos, no_location);
         emit(
             app,
             JobUpdate {
@@ -643,6 +646,7 @@ pub fn queue_convert(app: &AppHandle, request: ConvertRequest, id: Option<u64>) 
     let sem = queue.lane(light);
     let app2 = app.clone();
     // للسجلّ: التحويلات (ومنها المجلدات المراقَبة) تُسجَّل كالتنزيلات (U-62، U-75)
+    let private = request.inputs.iter().any(|f| download::is_private(f));
     let (source, preset_id) = (request.inputs.first().cloned().unwrap_or_default(), request.preset.clone());
     tauri::async_runtime::spawn(async move {
         emit(
@@ -712,7 +716,11 @@ pub fn queue_convert(app: &AppHandle, request: ConvertRequest, id: Option<u64>) 
             let _ = tokio::fs::remove_dir_all(root.join(format!("c{id}"))).await;
         }
         app2.state::<Jobs>().cancels.lock_ok().remove(&id);
-        if let Some(file) = update.file.as_deref().filter(|_| update.state == "done") {
+        // من ملف نُزّل «خاصًّا»: ناتجه خاص مثله
+        if let Some(file) = update.file.as_deref().filter(|_| private) {
+            download::remember_private(file);
+        }
+        if let Some(file) = update.file.as_deref().filter(|_| update.state == "done" && !private) {
             let entry = convert_history_entry(
                 &source,
                 &preset_id,
@@ -940,6 +948,8 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
     let suffix = if two_files { "no music" } else { p.suffix };
     let stem = short_stem(&stem, &format!(" [{}].{ext}", if two_files { "music only" } else { suffix }));
     let start = o.start.filter(|v| *v > 0.0);
+    let no_location = c.app.state::<SettingsState>().0.lock_ok().strip_location;
+    let metadata = tag_args(std::slice::from_ref(info), no_location, &temp);
     let ok = separate::process_file(
         c.app,
         c.id,
@@ -951,6 +961,7 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
         start,
         o.end,
         info.duration,
+        &metadata,
         c.work,
         cancel,
     )
@@ -1096,6 +1107,8 @@ mod run_tests {
             subtitles: 0,
             thumbnail: None,
             issues: vec![],
+            location: vec![],
+            created: None,
         };
         let o = ConvertOptions::default();
         // 4 ث من clip1 = 100 إطار، 189 MB مقيسة: التقدير دونها (لا خطأ إلا يقينًا) وأكثر من نصفها بقليل
@@ -1135,6 +1148,8 @@ mod run_tests {
             subtitles: 0,
             thumbnail: None,
             issues: vec![],
+            location: vec![],
+            created: None,
         };
         let o = |s: Option<f64>, e: Option<f64>| ConvertOptions {
             start: s,

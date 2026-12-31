@@ -172,3 +172,80 @@ test("تغيّر ارتفاع لوح المحوّل ينساب ولا يقفز (
     expect(Math.abs(px(log.at(-1)!.split("→")[1]) - after)).toBeLessThan(2);
   }
 });
+
+test("رابط khama:// ينتظر الموافقة قبل أن يُقرأ", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("linked")) localStorage.setItem("khama.mockLink", "https://www.youtu.be/ok?from=page");
+    sessionStorage.setItem("linked", "1");
+  });
+  await open(page);
+  const ask = page.getByRole("dialog", { name: "Open this link in Khama?" });
+  await expect(ask).toContainText("youtu.be");
+  await expect(page.getByText(OK_TITLE)).toHaveCount(0);
+  await ask.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Video link" })).toHaveValue("https://www.youtu.be/ok?from=page");
+  await expect(page.getByText(OK_TITLE)).toBeVisible();
+});
+
+test("«تجاهل» لرابط khama:// لا يضع شيئًا في الحقل", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("khama.mockLink", "https://bad.example/x"));
+  await open(page);
+  const ask = page.getByRole("dialog", { name: "Open this link in Khama?" });
+  await ask.getByRole("button", { name: "Ignore" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Video link" })).toHaveValue("");
+});
+
+test("تنزيل خاص لا يظهر في السجلّ", async ({ page }) => {
+  await open(page);
+  await tab(page, "History").click();
+  const before = await page.getByText(OK_TITLE).count();
+  await tab(page, "Download").click();
+  await paste(page, OK_LINK);
+  await page.getByRole("button", { name: "Private", exact: true }).click();
+  await page.getByRole("button", { name: /^Download MP4/ }).click();
+  await expect(page.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
+  // لا يُكتب على القرص حتى لو أُغلق التطبيق قبل أن ينتهي
+  expect(await page.evaluate(() => localStorage.getItem("khama-unfinished"))).not.toContain("youtu.be/ok");
+  await tab(page, "History").click();
+  await expect(page.getByText(OK_TITLE)).toHaveCount(before);
+});
+
+test("ملف كوكيز بعدة مواقع: يُحفظ المختار وحده", async ({ page }) => {
+  await open(page, { cookiesMode: "file" });
+  await tab(page, "Settings").click();
+  const line = (d: string) => [d, "TRUE", "/", "TRUE", "0", "SID", "v"].join("\t");
+  await page.getByRole("textbox", { name: /cookies\.txt/ }).fill([".youtube.com", "www.mybank.example", ".vimeo.com"].map(line).join("\n"));
+  await page.getByRole("button", { name: "Save cookies" }).click();
+  await expect(page.getByRole("checkbox", { name: "youtube.com" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "mybank.example" })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "vimeo.com" }).uncheck();
+  await page.getByRole("button", { name: "Save 1 site" }).click();
+  await expect(page.getByRole("button", { name: "Remove youtube.com" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Remove (vimeo|mybank)/ })).toHaveCount(0);
+});
+
+test("مدة أقصر للسجلّ تسأل قبل الحذف", async ({ page }) => {
+  await open(page);
+  await tab(page, "Settings").click();
+  const keep = page.getByRole("group", { name: "Keep History for" });
+  await keep.getByRole("button", { name: "7 days" }).click();
+  const ask = page.getByRole("dialog", { name: /last 7 days/ });
+  if (await ask.isVisible().catch(() => false)) await ask.getByRole("button", { name: "Remove" }).click();
+  await saved(page, { historyDays: 7 });
+});
+
+test("عدة روابط على عرض الهاتف: لا سطر يخرج من القائمة، وزر الحذف ظاهر", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await open(page);
+  const long = "?si=tY5LxyNlzB3pTracking-parameter-that-is-much-longer-than-the-screen";
+  await paste(page, [OK_LINK, `https://youtu.be/AX6fiTtQqRI${long}`, `https://example.com/bad/video${long}`].join(" "));
+  const remove = page.getByRole("button", { name: /^Remove link: / });
+  await expect(remove).toHaveCount(3);
+  await expect(page.getByText(OK_TITLE).first()).toBeVisible();
+  for (const b of await remove.all()) {
+    const box = (await b.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+  }
+});

@@ -18,7 +18,7 @@ max: number,
  */
 at: bigint | null, 
 /**
- * لماذا: network | timeout | rateLimited | incomplete (انتظار)، update (تحديث yt-dlp)، impersonate (تقمّص متصفح)
+ * لماذا: network | timeout | rateLimited | incomplete (انتظار)، update (تحديث yt-dlp)، impersonate (تقمّص متصفح)، account (بالحساب المضاف)
  */
 reason: string, 
 /**

@@ -3,6 +3,7 @@
 #[cfg(desktop)]
 mod background;
 mod convert;
+mod cookies;
 mod download;
 mod errors;
 mod guard;
@@ -11,6 +12,7 @@ mod history;
 mod mobile;
 mod persist;
 mod playlist;
+mod privacy;
 pub mod scenes;
 pub mod separate;
 /// لأداة khama-bench: تحليل المواضيع بالكود نفسه على ملفات تجربة
@@ -22,7 +24,7 @@ pub mod topics_bench {
 }
 /// لأمر khama-bench clip: تصدير مقطع بخطة المحوّل نفسها
 pub mod clip_bench {
-    pub use crate::convert::{ConvertOptions, MediaInfo, build_plan, parse_probe, preset, wants_voice_only};
+    pub use crate::convert::{ConvertOptions, MediaInfo, build_plan, parse_probe, preset, set_tags, wants_voice_only};
 }
 /// لأمرَي khama-bench info وentries: قراءة الملفات ومخرجات yt-dlp بالكود نفسه
 pub mod read_bench {
@@ -35,6 +37,7 @@ mod standby;
 #[cfg(desktop)]
 mod timeline;
 mod tools;
+mod vault;
 
 use std::sync::Mutex;
 
@@ -93,6 +96,7 @@ pub fn run() {
             background::set_clipboard_watch(loaded.watch_clipboard);
             app.manage(settings::SettingsState(Mutex::new(loaded)));
             download::clean_stale_jobs(&handle);
+            cookies::protect_existing(&handle);
             #[cfg(desktop)]
             {
                 convert::spawn_watcher(handle.clone());
@@ -116,6 +120,9 @@ pub fn run() {
                     }
                 });
             }
+            // ما تجاوز مدة بقاء السجلّ يُحذف عند الفتح، حتى لو لم يُفتح قسم السجلّ
+            let pruning = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || history::prune(&pruning));
             // في الخلفية: جهّز yt-dlp (نسخة قابلة للتحديث على الكمبيوتر، أو فكّ الأدوات على الهاتف)
             tauri::async_runtime::spawn(async move {
                 // بقفل التحديث: الفحص الأسبوعي يبدأ مع الإعدادات وينسخ إلى الملف المؤقت نفسه، فكان أحدهما يفشل
@@ -141,9 +148,11 @@ macro_rules! handlers_with {
             settings::export_settings,
             settings::read_settings_file,
             settings::default_output_dir,
-            settings::has_saved_cookies,
-            settings::save_cookies,
-            settings::delete_cookies,
+            cookies::cookie_sites,
+            cookies::saved_cookies,
+            cookies::save_cookies,
+            cookies::remove_cookie_site,
+            cookies::delete_cookies,
             settings::counter_next,
             settings::reset_counter,
             tools::tools_info,
@@ -170,6 +179,8 @@ macro_rules! handlers_with {
             history::clear_history,
             history::get_scheduled,
             history::save_scheduled,
+            privacy::stored_data,
+            privacy::erase_all_data,
             convert::analyze_file,
             convert::sample_estimate,
             convert::preview_frame,

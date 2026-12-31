@@ -7,6 +7,31 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.78",
+    en: [
+      "Converted videos no longer carry the place they were filmed (the GPS position phones write inside the file). The filming date is now kept, and you can turn this off.",
+      "New «Private» button next to Download: the download stays out of History, notifications and the error log.",
+      "Pasting a cookies file shows the sites in it, and only the ones you pick are saved. On Windows they are encrypted with your account.",
+      "Your account is used only when a site asks for it. If signed-in downloads gave you higher quality on some site, turn this off in Settings → Cookies.",
+      "A link sent by a web page or another app waits for your approval, with the site's name, before Khama contacts it.",
+      "Phone: a list of links stays inside the screen with its remove buttons, and all the titles appear in seconds instead of one by one after a long wait (YouTube, Vimeo, Dailymotion, TikTok and SoundCloud).",
+      "Phone: YouTube links are read about eight times faster (4 seconds instead of 32 in our test), so they rarely run out of time before the download starts.",
+      "Phone: Khama now comes with a current yt-dlp, checked by its fingerprint. The old one inside the app was over a year old and missed some of a video's formats. Weekly updates can be turned on in Settings → Tools.",
+      "New page in Settings: Privacy & security. How long History is kept, what is stored on your device, who Khama connects to, and a button that erases all your data.",
+    ],
+    ar: [
+      "الفيديوهات المحوّلة لم تعد تحمل مكان تصويرها (موقع GPS الذي يكتبه الهاتف داخل الملف). وتاريخ التصوير صار يبقى بعد التحويل، ويمكنك إطفاء ذلك.",
+      "زر «خاص» جديد بجانب زر التنزيل: التنزيل لا يظهر في السجلّ ولا في الإشعارات ولا في ملف الأخطاء.",
+      "لصق ملف كوكيز يعرض المواقع التي فيه، ولا يُحفظ إلا ما تختاره منها. وعلى Windows تُحفظ مشفّرة بحسابك.",
+      "حسابك يُستعمل فقط حين يطلبه الموقع. إن كان موقع يعطيك جودة أعلى وأنت مسجّل الدخول، فأطفئ ذلك من الإعدادات ← الكوكيز.",
+      "رابط ترسله صفحة ويب أو تطبيق آخر ينتظر موافقتك، ومعه اسم الموقع، قبل أن تتصل به خامة.",
+      "الهاتف: قائمة الروابط تبقى داخل الشاشة ومعها أزرار الحذف، وعناوينها كلها تظهر خلال ثوانٍ بدل انتظار طويل لكل رابط (يوتيوب وVimeo وDailymotion وتيك توك وSoundCloud).",
+      "الهاتف: قراءة روابط يوتيوب أسرع نحو ثماني مرات (4 ثوانٍ بدل 32 في تجربتنا)، فيقلّ أن تنتهي المهلة قبل أن يبدأ التنزيل.",
+      "الهاتف: خامة تأتي الآن بنسخة yt-dlp حديثة تُفحص بصمتها. القديمة داخل التطبيق كان عمرها أكثر من سنة، وكانت تفوّت بعض صيغ الفيديو. ويمكنك تفعيل التحديث الأسبوعي من الإعدادات ← الأدوات.",
+      "صفحة جديدة في الإعدادات: الخصوصية والأمان. مدة بقاء السجلّ، وما يُحفظ على جهازك، وبمن تتصل خامة، وزر يمسح كل بياناتك.",
+    ],
+  },
+  {
     version: "0.3.77",
     en: [
       "New audio format in Download: «Fast M4A». It takes the site's own M4A audio without converting, so long recordings are ready much sooner. The usual AAC (M4A) stays the default.",

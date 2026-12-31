@@ -4895,3 +4895,44 @@ body.studio-open {
     animation: none;
   }
 }
+
+/* الخصوصية: ما هو محفوظ على الجهاز، واختيار مواقع الكوكيز */
+.stored-list {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  width: 100%;
+}
+
+.stored-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s-4);
+}
+
+.stored-list dt {
+  color: var(--text-dim);
+}
+
+.stored-list dd {
+  margin: 0;
+}
+
+.cookie-pick {
+  display: grid;
+  gap: var(--s-2);
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.cookie-pick label {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 32px;
+}

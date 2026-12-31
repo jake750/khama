@@ -62,11 +62,63 @@ fn with_list<T>(app: &AppHandle, state: &HistoryState, f: impl FnOnce(&mut Vec<H
     Ok(out)
 }
 
+/// يحذف ما تجاوز مدة البقاء التي اختارها المستخدم (`history_days`، ‏0 = دائمًا). true إن حُذف شيء
+fn drop_old(list: &mut Vec<HistoryEntry>, days: u32, now_ms: u64) -> bool {
+    if days == 0 {
+        return false;
+    }
+    let oldest = now_ms.saturating_sub(u64::from(days) * 24 * 60 * 60 * 1000);
+    let before = list.len();
+    list.retain(|e| e.date >= oldest);
+    list.len() != before
+}
+
+fn keep_days(app: &AppHandle) -> u32 {
+    app.state::<crate::settings::SettingsState>().0.lock_ok().history_days
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// عند فتح التطبيق وبعد حفظ الإعدادات. بلا مدة محددة لا يُقرأ الملف أصلًا
+pub fn prune(app: &AppHandle) {
+    let days = keep_days(app);
+    if days == 0 {
+        return;
+    }
+    if let Err(e) = with_list(app, &app.state::<HistoryState>(), |list| ((), drop_old(list, days, now_ms()))) {
+        log::warn!("history: prune: {}", e.code);
+    }
+}
+
+pub fn count(app: &AppHandle) -> usize {
+    with_list(app, &app.state::<HistoryState>(), |list| (list.len(), false)).unwrap_or(0)
+}
+
+/// «امسح كل بياناتي»: السجلّ والمجدول ونسخهما الجانبية
+pub fn erase(app: &AppHandle) -> Result<(), AppError> {
+    let state = app.state::<HistoryState>();
+    let mut guard = state.0.lock_ok();
+    crate::persist::remove_with_leftovers(&path(app)?)?;
+    *guard = Some(Vec::new());
+    crate::persist::remove_with_leftovers(&scheduled_path(app)?)?;
+    HAS_SCHEDULED.store(false, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
 /// async + خيط منفصل (T-22): فحص وجود حتى 1000 ملف لا يجمّد النافذة
 /// (الأوامر المتزامنة في Tauri تعمل على الخيط الرئيسي).
 #[tauri::command]
 pub async fn get_history(app: AppHandle, state: State<'_, HistoryState>) -> Result<Vec<HistoryEntry>, AppError> {
-    let mut out = with_list(&app, &state, |list| (list.clone(), false))?;
+    let days = keep_days(&app);
+    let mut out = with_list(&app, &state, |list| {
+        let changed = drop_old(list, days, now_ms());
+        (list.clone(), changed)
+    })?;
     tauri::async_runtime::spawn_blocking(move || {
         for e in &mut out {
             e.exists = std::path::Path::new(&e.file).exists();
@@ -95,11 +147,9 @@ fn next_id(list: &[HistoryEntry], now_ms: u64) -> u64 {
 /// وكان «اكتمل» ينتظرها. حتى تجهز يبقى رابط الصورة الأصلي.
 pub async fn add_entry(app: &AppHandle, mut entry: HistoryEntry) -> Result<(), AppError> {
     let state = app.state::<HistoryState>();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+    let (now, days) = (now_ms(), keep_days(app));
     let id = with_list(app, &state, |list| {
+        drop_old(list, days, now);
         entry.id = next_id(list, now);
         let id = entry.id;
         list.insert(0, entry.clone());
@@ -228,6 +278,23 @@ mod tests {
             list.insert(0, entry(id));
         }
         assert_eq!(list[0].id, 1_000_005);
+    }
+
+    #[test]
+    fn old_entries_go_only_when_a_limit_is_chosen() {
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+        let now = 1000 * DAY;
+        let aged = |days: u64| HistoryEntry {
+            date: now - days * DAY,
+            ..entry(days)
+        };
+        let ids = |l: &[HistoryEntry]| l.iter().map(|e| e.id).collect::<Vec<_>>();
+        let mut list = vec![aged(1), aged(29), aged(31), aged(400)];
+        assert!(!drop_old(&mut list, 0, now), "دائمًا");
+        assert_eq!(list.len(), 4);
+        assert!(drop_old(&mut list, 30, now));
+        assert_eq!(ids(&list), [1, 29]);
+        assert!(!drop_old(&mut list, 30, now), "لا تغيير = لا كتابة على القرص");
     }
 
     #[test]

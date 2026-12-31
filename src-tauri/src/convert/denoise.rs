@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use tokio::sync::watch;
 
 use super::*;
-use crate::separate;
+use crate::{errors::LockExt, separate};
 
 const MODEL_URL: &str = "https://raw.githubusercontent.com/richardpl/arnndn-models/0fda24c46d78f0207d820bb970fbe85c1971b39c/std.rnnn";
 const MODEL_SHA: &str = "6b8943dc4a9b6b24425873992a44f29c0577503276456af46a8854774faeb294";
@@ -103,6 +103,8 @@ pub(super) async fn run_denoise(
     }
     a.extend(["-progress", "pipe:1", "-nostats"].iter().map(|s| s.to_string()));
     a.push(temp.to_string_lossy().into_owned());
+    let no_location = c.app.state::<SettingsState>().0.lock_ok().strip_location;
+    set_tags(&mut a, std::slice::from_ref(info), no_location);
     let dur = o.end.or(info.duration).unwrap_or(0.0) - start.unwrap_or(0.0);
     // فشل أو إلغاء: لا يبقى الملف المؤقت (قد يبلغ غيغابايتات) في مجلد المستخدم حتى التنظيف اليومي
     match run_ffmpeg(c.app, c.id, c.tools, &a, c.work, dur, "converting", cancel).await {

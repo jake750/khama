@@ -38,6 +38,45 @@ impl Cookies {
         }
         self
     }
+
+    /// قراءة يوتيوب السريعة على الهاتف (انظر `light`)
+    pub(super) fn lightly(mut self, on: bool) -> Self {
+        if on {
+            self.args
+                .extend(["--extractor-args".into(), "youtube:player_client=visionos".into()]);
+        }
+        self
+    }
+}
+
+// ======================= يوتيوب على الهاتف بلا JavaScript =======================
+
+// yt-dlp يحلّ حماية روابط يوتيوب بمحرّك JavaScript، وعلى الهاتف هو QuickJS: قيس على محاكي أندرويد 32 ثانية لقراءة
+// رابط واحد (76 والجهاز مشغول، والمهلة 90)، منها 15 في QuickJS وحده. عميل visionos روابطه بلا هذه الحماية: 4 ثوانٍ،
+// وبالدقات نفسها حتى 4K. نبدأ به، وأي رفض يعيد القراءة بالطريقة الكاملة. نسخة yt-dlp لا تعرفه تتخطّاه وحدها
+
+/// روابط رفضها العميل السريع في هذه الجلسة: تُقرأ بالطريقة الكاملة
+static NEEDS_FULL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn light_site(url: &str) -> bool {
+    host_port(url).is_some_and(|(h, _)| {
+        let h = h.to_ascii_lowercase();
+        h == "youtu.be" || h == "youtube.com" || h == "www.youtube.com" || h == "m.youtube.com"
+    })
+}
+
+/// هل يُقرأ هذا الرابط بالعميل السريع؟ الهاتف وحده (Deno على الكمبيوتر سريع)، وبلا حساب: العميل لا يقبل الكوكيز
+pub(super) fn light(url: &str, s: &Settings) -> bool {
+    cfg!(mobile) && s.cookies_mode == "none" && light_site(url) && !NEEDS_FULL.lock_ok().iter().any(|u| u == url)
+}
+
+/// رفضه العميل السريع: من الآن بالطريقة الكاملة
+pub(super) fn needs_full(url: &str) {
+    let mut list = NEEDS_FULL.lock_ok();
+    if list.len() >= 200 {
+        list.remove(0);
+    }
+    list.push(url.to_string());
 }
 
 impl Drop for Cookies {
@@ -59,8 +98,8 @@ pub(super) fn cookie_args(app: &AppHandle, s: &Settings) -> Cookies {
             copy: None,
         },
         "file" => {
-            let Ok(src) = settings::cookies_path(app) else { return none };
-            let Ok(data) = std::fs::read(&src) else { return none };
+            // المحفوظ مشفّر؛ yt-dlp يقرأ نصًّا فقط، فالنسخة المفتوحة تعيش مدة هذا التشغيل وحده
+            let Some(data) = crate::cookies::read(app) else { return none };
             let Ok(root) = jobs_root(app) else { return none };
             let _ = std::fs::create_dir_all(&root);
             let mine = format!("cookies-{}-", std::process::id());
@@ -207,4 +246,31 @@ pub(super) fn download_args(
         req.url.clone(),
     ]);
     a
+}
+
+#[cfg(test)]
+mod light_tests {
+    use super::*;
+
+    #[test]
+    fn quick_client_is_for_youtube_links_only() {
+        for u in [
+            "https://youtu.be/a",
+            "https://www.youtube.com/watch?v=a",
+            "https://m.youtube.com/shorts/a",
+            "https://YouTube.com/live/a",
+        ] {
+            assert!(light_site(u), "{u}");
+        }
+        for u in [
+            "https://music.youtube.com/watch?v=a",
+            "https://youtube.com.evil.example/a",
+            "https://vimeo.com/1",
+            "ytsearch1:x",
+        ] {
+            assert!(!light_site(u), "{u}");
+        }
+        // الكمبيوتر يبقى على الطريقة الكاملة
+        assert!(!light("https://youtu.be/a", &Settings::default()));
+    }
 }

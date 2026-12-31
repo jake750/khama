@@ -70,6 +70,12 @@ static ACTIVE_DIRS: Mutex<Option<std::collections::HashSet<String>>> = Mutex::ne
 /// يحجز مجلد العمل. للاستكمال نُبقي ما نزّله yt-dlp (work للأجزاء، out لما اكتمل)
 /// ونحذف ما بعده من مراحل (تحويل، فصل) لتُعاد من أولها
 pub(super) fn claim_job_dir(root: &Path, id: u64, req: &DownloadRequest) -> (PathBuf, Option<String>) {
+    // تنزيل خاص: مجلد باسم رقمه لا يُستكمل بعد إغلاق التطبيق، فيُحذف بما فيه عند الفتح التالي
+    if req.private {
+        let dir = root.join(id.to_string());
+        prune_for_resume(&dir, true);
+        return (dir, None);
+    }
     let key = resume_key(req);
     let mut active = ACTIVE_DIRS.lock_ok();
     if !active.get_or_insert_with(Default::default).insert(key.clone()) {
@@ -273,7 +279,9 @@ pub(super) async fn run_job(
         }
     };
     std::fs::create_dir_all(&final_dir).map_err(|e| AppError::with_detail("outputDirCreate", e.to_string()))?;
-    let cookies = cookie_args(app, &settings).impersonating(impersonate);
+    let cookies = cookie_args(app, &settings)
+        .impersonating(impersonate)
+        .lightly(light(&req.url, &settings));
     let user_tpl = &settings.filename_template;
     let n = if user_tpl.contains("{n}") {
         settings::reserve_counter(app, id, &settings)
@@ -394,7 +402,7 @@ pub(super) async fn run_job(
         && req.kind == "video"
         && let Err(e) = write_timeline(&tools, &delivered).await
     {
-        log::warn!("timeline: {e:?}");
+        log::warn!("timeline: {}", req.loggable(&format!("{e:?}")));
     }
     Ok(first)
 }

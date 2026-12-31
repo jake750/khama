@@ -97,6 +97,7 @@ function statusText(t: Dict, j: Job, lang: string, queuePos?: [number, number], 
     return t.stRetryIn(formatDuration(Math.ceil((rt.at - now) / 1000)), rt.attempt, rt.max);
   if (rt && j.state === "queued" && rt.at == null && rt.reason === "update") return t.stUpdatingYtdlp;
   if (rt && j.state === "starting" && rt.reason === "impersonate") return t.stRetryBrowser;
+  if (rt && j.state === "starting" && rt.reason === "account") return t.stRetryAccount;
   switch (j.state) {
     case "scheduled":
       // بعد اليوم يظهر اليوم أيضًا لا الساعة وحدها (U-46)

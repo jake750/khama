@@ -47,6 +47,8 @@ fn video(w: u32, h: u32) -> MediaInfo {
         subtitles: 0,
         thumbnail: None,
         issues: vec![],
+        location: vec![],
+        created: None,
     }
 }
 
@@ -1278,4 +1280,52 @@ fn convert_requests_take_local_files_only() {
         assert!(request_files(&topics(bad)).is_err(), "{bad:?}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// فيديو من الهاتف: إحداثياته لا تصل الناتج، وتاريخه وبقية وسومه تبقى
+#[test]
+fn location_tags_are_found_and_cleared() {
+    let j = serde_json::json!({
+        "format": {"duration": "4", "tags": {
+            "creation_time": "2026-12-01T10:00:00Z;2026-12-01T10:00:00Z",
+            "com.apple.quicktime.make": "Apple",
+            "com.apple.quicktime.location.ISO6709": "+15.5007+032.5599+380/",
+            "com.apple.quicktime.location.accuracy.horizontal": "5.1",
+            "location": "+15.5007+032.5599/",
+            "location-eng": "+15.5007+032.5599/",
+        }},
+        "streams": [{"codec_type": "video", "codec_name": "h264", "tags": {"handler_name": "Core Media Video", "GPSLatitude": "15.5"}}],
+    });
+    let info = parse_probe(Path::new("in.mov"), 1, &j);
+    assert_eq!(
+        info.location,
+        [
+            "GPSLatitude",
+            "com.apple.quicktime.location.ISO6709",
+            "com.apple.quicktime.location.accuracy.horizontal",
+            "location",
+            "location-eng"
+        ]
+    );
+    let mut args: Vec<String> = ["-i", "in.mov", "out.mp4"].map(String::from).to_vec();
+    set_tags(&mut args, std::slice::from_ref(&info), true);
+    assert_eq!(args.last().unwrap(), "out.mp4", "ملف الناتج يبقى آخر وسيط");
+    let s = args.join(" ");
+    assert!(s.contains("-metadata location= -metadata:s location="), "{s}");
+    assert!(
+        s.contains("-metadata creation_time=2026-12-01T10:00:00Z"),
+        "تاريخ التصوير يبقى: {s}"
+    );
+    assert!(!s.contains("make"));
+    // أُطفئ الخيار: الموقع لا يُمس والتاريخ يبقى. والصوت بلا وسم تاريخ
+    let one = std::slice::from_ref(&info);
+    assert_eq!(
+        tag_args(one, false, Path::new("o.mov")),
+        ["-metadata", "creation_time=2026-12-01T10:00:00Z"]
+    );
+    assert!(tag_args(one, false, Path::new("o.mp3")).is_empty());
+    // بلا موقع: الأمر كما كان
+    let mut plain: Vec<String> = ["-i", "in.mov", "out.mp4"].map(String::from).to_vec();
+    set_tags(&mut plain, &[video(640, 360)], true);
+    assert_eq!(plain, ["-i", "in.mov", "out.mp4"]);
 }

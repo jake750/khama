@@ -198,6 +198,7 @@ function useTheme(theme: Settings["theme"] | undefined, loaded: boolean): "dark"
 }
 
 function downloadMeta(t: Dict, r: DownloadRequest): string {
+  if (r.private) return `${t.privateLabel} · ${downloadMeta(t, { ...r, private: false })}`;
   if (r.original) return t.driveFile;
   if (r.kind === "audio") return audioName(t, r.audioFormat);
   return `${r.videoFormat.toUpperCase()} · ${r.quality === "best" ? t.best : r.quality === "2160" ? "4K" : r.quality + "p"}`;
@@ -240,6 +241,15 @@ function getDragIcon(thumb?: string | null): Promise<string> {
     dragIcons.set(src, icon);
   }
   return icon;
+}
+
+/** اسم الموقع كما يراه المتصفح: punycode لنطاق بحروف تشبه اللاتينية، فلا يُخدع به أحد */
+function linkSite(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
 }
 
 /** إشعار من النظام (يطلب الإذن مرة واحدة) */
@@ -329,6 +339,9 @@ export default function App() {
   const { t } = i18n;
   const tRef = useRef(t);
   const [confirmNode, confirm] = useConfirm();
+  // رابط khama:// ينتظر الموافقة. الأحدث يحلّ محل الأقدم، والرابط يبقى أثناء حركة الإغلاق
+  const [linkAsk, setLinkAsk] = useState({ url: "", show: false });
+  const closeLinkAsk = () => setLinkAsk((l) => ({ ...l, show: false }));
 
   const resolvedTheme = useTheme(settings?.theme, settings != null);
   const [toastShown, toastLeaving] = usePresence(toastMsg, 260);
@@ -395,7 +408,8 @@ export default function App() {
   const onFinished = useCallback((job: Job, u: JobUpdate) => {
     const tt = tRef.current;
     const s = settingsRef.current;
-    const name = u.file ? baseName(u.file) : job.title;
+    // الإشعار يبقى في مركز إشعارات النظام: تنزيل خاص بلا عنوانه
+    const name = job.request?.private ? tt.privateDownload : u.file ? baseName(u.file) : job.title;
     // لا يراها إن كانت النافذة في الخلفية، أو كان في تبويب آخر لا تظهر فيه بطاقتها (U-86)
     const cardShown = tabNowRef.current === KIND_TAB[kindOf(job)];
     const p = pendingNote.current;
@@ -526,11 +540,9 @@ export default function App() {
   useEffect(() => {
     if (isMobile) return;
     const un = api.onCloseRequested(() => setCloseAsk(true));
-    // رابط khama:// فتح التطبيق، أو وصل والتطبيق مفتوح: يوضع في حقل الرابط فقط (T-101)
-    const toDownload = (url: string) => {
-      setInject({ url, n: Date.now() });
-      setTab("download");
-    };
+    // رابط khama:// فتح التطبيق، أو وصل والتطبيق مفتوح: يُعرض موقعه ثم يوضع في حقل الرابط (T-101)
+    // ولا يُقرأ قبل موافقة المستخدم: أي صفحة ويب تستطيع فتح khama:// وحدها، والمعاينة تتصل بالموقع
+    const toDownload = (url: string) => setLinkAsk({ url, show: true });
     api
       .takeDeepLink()
       .then((u) => u && toDownload(u))
@@ -769,7 +781,7 @@ export default function App() {
   const ytdlpChecked = useRef(false);
   useEffect(() => {
     const s = settings;
-    if (!s || ytdlpChecked.current || !s.ytdlpWeekly || isMobile) return;
+    if (!s || ytdlpChecked.current || !s.ytdlpWeekly) return;
     if (Date.now() - (s.ytdlpCheckedAt ?? 0) < 7 * 86_400_000) return;
     if (jobs.some(isActive)) return;
     ytdlpChecked.current = true;
@@ -919,8 +931,11 @@ export default function App() {
       })
       .finally(() => setUnfinishedLoaded(true));
   }, [addFiles]);
+  // تنزيل خاص، وما بدأ من ملفه، لا يُكتب على القرص
+  const privateFiles = new Set(jobs.filter((j) => j.request?.private && j.file).map((j) => j.file!));
+  const keptJobs = jobs.filter((j) => !j.request?.private && !j.convert?.inputs.some((f) => privateFiles.has(f)));
   const unfinishedJson = JSON.stringify({
-    jobs: jobs
+    jobs: keptJobs
       .filter((j) => (j.state === "error" || isActive(j)) && (j.request || j.convert))
       .map((j) => ({
         id: j.id,
@@ -934,7 +949,7 @@ export default function App() {
         section: j.section,
         error: j.state === "error" ? j.error : undefined,
       })),
-    files: files.map((f) => f.path),
+    files: files.map((f) => f.path).filter((f) => !privateFiles.has(f)),
   });
   useEffect(() => {
     if (!unfinishedLoaded) return;
@@ -2069,6 +2084,36 @@ ${navigator.userAgent}`).catch(() => {})
             }
           >
             <p className="muted">{t.notice}</p>
+          </Dialog>
+        </Presence>
+
+        <Presence show={linkAsk.show && settings.acceptedNotice && !touring}>
+          <Dialog
+            title={t.linkAskTitle}
+            onClose={closeLinkAsk}
+            actions={
+              <>
+                <button className="btn btn-ghost" data-autofocus onClick={closeLinkAsk}>
+                  {t.linkAskIgnore}
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    closeLinkAsk();
+                    setInject({ url: linkAsk.url, n: Date.now() });
+                    setTab("download");
+                  }}
+                >
+                  {t.linkAskOpen}
+                </button>
+              </>
+            }
+          >
+            <p>
+              <b className="ltr">{linkSite(linkAsk.url)}</b>
+              <span className="faint ltr block break-all">{linkAsk.url}</span>
+            </p>
+            <p className="muted">{t.linkAskBody}</p>
           </Dialog>
         </Presence>
 

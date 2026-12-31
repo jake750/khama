@@ -53,6 +53,8 @@ mod extras;
 use extras::*;
 mod kept;
 pub(crate) use kept::*;
+mod account;
+pub(crate) use account::*;
 mod quick;
 pub use quick::*;
 mod commands;
@@ -298,6 +300,20 @@ pub struct DownloadRequest {
     /// الملف الأصلي كما هو بلا تحويل صيغة (ملفات Google Drive مثلًا)
     #[serde(default)]
     pub original: bool,
+    /// تنزيل خاص: لا يُكتب في السجلّ، ولا اسمه ولا رابطه في ملف الأخطاء، ولا يبقى له مجلد عمل بعد الفشل
+    #[serde(default)]
+    pub private: bool,
+}
+
+impl DownloadRequest {
+    /// نص خطأ لملف السجلّ: بلا معاملات الروابط ولا كلمات السر فيها (SEC-15)، ولا شيء منه لتنزيل خاص
+    pub(super) fn loggable(&self, detail: &str) -> String {
+        if self.private {
+            "(private download)".into()
+        } else {
+            crate::guard::redact(detail)
+        }
+    }
 }
 
 /// ما يحتاجه التنزيل من الإعدادات (يُقرأ مرة عند بدء العملية)
@@ -449,7 +465,7 @@ pub struct Retry {
     /// متى تبدأ (ms منذ 1970) أثناء الانتظار؛ فارغ = تبدأ الآن
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<u64>,
-    /// لماذا: network | timeout | rateLimited | incomplete (انتظار)، update (تحديث yt-dlp)، impersonate (تقمّص متصفح)
+    /// لماذا: network | timeout | rateLimited | incomplete (انتظار)، update (تحديث yt-dlp)، impersonate (تقمّص متصفح)، account (بالحساب المضاف)
     pub reason: &'static str,
     /// خطأ المحاولة السابقة
     pub error: AppError,
@@ -664,6 +680,17 @@ pub(crate) fn remember_output(path: &str) {
 
 pub(crate) fn was_produced(path: &str) -> bool {
     PRODUCED.lock_ok().as_ref().is_some_and(|s| s.contains(path))
+}
+
+/// ملفات التنزيلات الخاصة في هذه الجلسة: تحويلها من بطاقتها لا يُكتب في السجلّ أيضًا
+static PRIVATE: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+
+pub(crate) fn remember_private(path: &str) {
+    PRIVATE.lock_ok().get_or_insert_with(Default::default).insert(path.to_string());
+}
+
+pub(crate) fn is_private(path: &str) -> bool {
+    PRIVATE.lock_ok().as_ref().is_some_and(|s| s.contains(path))
 }
 
 /// أقل فاصل بين تحديثين للتقدّم في نفس المرحلة (T-85): yt-dlp وFFmpeg يكتبان عدة أسطر

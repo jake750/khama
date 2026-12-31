@@ -77,4 +77,8 @@ timeline: boolean,
 /**
  * الملف الأصلي كما هو بلا تحويل صيغة (ملفات Google Drive مثلًا)
  */
-original: boolean, };
+original: boolean, 
+/**
+ * تنزيل خاص: لا يُكتب في السجلّ، ولا اسمه ولا رابطه في ملف الأخطاء، ولا يبقى له مجلد عمل بعد الفشل
+ */
+private: boolean, };

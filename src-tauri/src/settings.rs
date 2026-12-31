@@ -43,6 +43,12 @@ pub struct Settings {
     pub cookies_mode: String,
     /// firefox | chrome | edge | brave | ...
     pub cookies_browser: String,
+    /// التجربة بدون الحساب أولًا، والكوكيز فقط إن رفض الموقع. false = الكوكيز مع كل رابط
+    pub cookies_on_demand: bool,
+    /// حذف موقع التصوير (GPS) من الملفات المحوَّلة. التاريخ وبقية البيانات تبقى
+    pub strip_location: bool,
+    /// كم يومًا يبقى التنزيل في السجلّ: 0 (دائمًا) أو 7 أو 30 أو 90
+    pub history_days: u32,
     /// هل قرأ المستخدم تنبيه حقوق المحتوى
     pub accepted_notice: bool,
     /// هل رأى المستخدم ترحيب أول فتح (وعرض جولة الخصائص)
@@ -143,6 +149,9 @@ impl Default for Settings {
             editor_ready: true,
             cookies_mode: "none".into(),
             cookies_browser: "firefox".into(),
+            cookies_on_demand: true,
+            strip_location: true,
+            history_days: 0,
             accepted_notice: false,
             seen_tour: false,
             // في مجلد الحفظ افتراضيًا: «بجانب الأصل» قد يكتب ProRes ضخمًا على بطاقة الكاميرا نفسها (U-23)
@@ -304,10 +313,6 @@ pub fn reset_counter(app: AppHandle, state: tauri::State<SettingsState>) -> u64 
     })
 }
 
-pub fn cookies_path(app: &AppHandle) -> Result<PathBuf, AppError> {
-    Ok(config_dir(app)?.join("cookies.txt"))
-}
-
 pub fn load(app: &AppHandle) -> Settings {
     settings_path(app).map(|p| load_from(&p)).unwrap_or_default()
 }
@@ -377,6 +382,9 @@ fn sanitize(s: &mut Settings) {
     // اسم متصفح من قائمة الواجهة فقط (SEC-10): القيمة تصل yt-dlp كما هي في ‎--cookies-from-browser‎، وهي تقبل
     // «متصفح:مسار ملف تعريف» أو «+keyring»، فإعدادات محفوظة من خارج الواجهة كانت تقرأ كوكيز أي ملف تعريف
     pick(&mut s.cookies_browser, COOKIE_BROWSERS, &d.cookies_browser);
+    if !HISTORY_DAYS.contains(&s.history_days) {
+        s.history_days = 0;
+    }
     pick(&mut s.convert_dest, &["source", "output"], &d.convert_dest);
     for p in &mut s.projects {
         pick(&mut p.kind, KINDS, &d.kind);
@@ -388,6 +396,9 @@ fn sanitize(s: &mut Settings) {
     pick(&mut s.mobile_base, MOBILE_BASES, &d.mobile_base);
     s.mobile_folder = clean_folder_name(&s.mobile_folder);
 }
+
+/// مدد بقاء السجلّ في صفحة الخصوصية. قيمة أخرى = دائمًا: ملف إعدادات معدَّل بيوم واحد لا يمسح السجلّ
+const HISTORY_DAYS: &[u32] = &[0, 7, 30, 90];
 
 /// المتصفحات في قائمة الإعدادات (BROWSERS في SettingsView.tsx)
 const COOKIE_BROWSERS: &[&str] = &["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium", "safari"];
@@ -430,16 +441,48 @@ pub fn save_settings(
     app: AppHandle,
     state: tauri::State<SettingsState>,
     queue: tauri::State<crate::download::DownloadQueue>,
-    mut settings: Settings,
+    settings: Settings,
 ) -> Result<(), AppError> {
+    apply(&app, &state, &queue, settings)?;
+    // مدة أقصر للسجلّ تسري الآن لا عند الفتح التالي
+    crate::history::prune(&app);
+    Ok(())
+}
+
+fn apply(app: &AppHandle, state: &SettingsState, queue: &crate::download::DownloadQueue, mut settings: Settings) -> Result<(), AppError> {
     sanitize(&mut settings);
     #[cfg(desktop)]
     crate::background::set_clipboard_watch(settings.watch_clipboard);
     queue.set_limit(settings.parallel_downloads.into());
-    write_to(&settings_path(&app)?, settings.clone())?;
+    write_to(&settings_path(app)?, settings.clone())?;
     *state.0.lock_ok() = settings;
     #[cfg(desktop)]
     crate::convert::wake_watcher();
+    Ok(())
+}
+
+/// «امسح كل بياناتي»: الإعدادات والمشاريع ومجلدات المراقبة إلى الافتراضي، وعدّادات {n} من الصفر.
+/// تبقى اللغة والمظهر والاتجاه وما وافق عليه المستخدم: ليست بيانات عنه، وتغيّرها يربكه
+pub fn erase(app: &AppHandle) -> Result<(), AppError> {
+    let state = app.state::<SettingsState>();
+    let old = state.0.lock_ok().clone();
+    let fresh = Settings {
+        language: old.language,
+        theme: old.theme,
+        layout_dir: old.layout_dir,
+        accepted_notice: old.accepted_notice,
+        seen_tour: old.seen_tour,
+        ..Default::default()
+    };
+    apply(app, &state, &app.state::<crate::download::DownloadQueue>(), fresh)?;
+    with_counters(app, |c, jobs| {
+        *c = Counters::default();
+        jobs.clear();
+    });
+    let dir = config_dir(app)?;
+    crate::persist::remove_with_leftovers(&dir.join("counters.json"))?;
+    // نسخ الإعدادات التالفة أو المنقطعة بجانب الملف، لا الملف نفسه
+    crate::persist::remove_leftovers(&dir.join("settings.json"), |_| true);
     Ok(())
 }
 
@@ -516,92 +559,6 @@ pub fn default_output_dir(app: AppHandle) -> Option<String> {
     app.path().download_dir().ok().map(|p| p.to_string_lossy().into_owned())
 }
 
-#[tauri::command]
-pub fn has_saved_cookies(app: AppHandle) -> bool {
-    cookies_path(&app).map(|p| p.exists()).unwrap_or(false)
-}
-
-/// يحفظ كوكيز ملصوقة يدويًا (صيغة Netscape التي تصدّرها إضافات المتصفح)
-#[tauri::command]
-pub fn save_cookies(app: AppHandle, content: String) -> Result<(), AppError> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let out = clean_cookies(&content, now).map_err(AppError::new)?;
-    let path = cookies_path(&app)?;
-    crate::persist::write_atomic_private(&path, out.as_bytes())?;
-    crate::download::forget_all_info();
-    remove_cookie_leftovers(&path, false);
-    Ok(())
-}
-
-/// سطر كوكيز بصيغة Netscape: نطاق، TRUE/FALSE، مسار، TRUE/FALSE، انتهاء (ثوانٍ، 0 = للجلسة)، اسم، قيمة.
-/// يُرجع وقت الانتهاء إن كان السطر صالحًا.
-fn cookie_expiry(line: &str) -> Option<u64> {
-    let f: Vec<&str> = line.split('\t').collect();
-    let flag = |s: &str| s == "TRUE" || s == "FALSE";
-    let domain = f.first()?.trim_start_matches("#HttpOnly_");
-    let ok = f.len() == 7 && domain.contains('.') && flag(f[1]) && f[2].starts_with('/') && flag(f[3]) && !f[5].is_empty();
-    if !ok {
-        return None;
-    }
-    f[4].parse::<f64>().ok().filter(|e| *e >= 0.0).map(|e| e as u64)
-}
-
-/// يتحقق من ملف الكوكيز الملصوق ويُبقي الأسطر الصالحة فقط (T-59).
-/// "cookiesInvalid" = لا سطر صالح، "cookiesExpired" = كل الكوكيز منتهية.
-fn clean_cookies(content: &str, now: u64) -> Result<String, &'static str> {
-    let mut out = String::from("# Netscape HTTP Cookie File\n");
-    let (mut valid, mut alive) = (0, 0);
-    for line in content.lines().map(|l| l.trim_end_matches('\r')) {
-        // تعليق عادي (لا #HttpOnly_ الذي هو كوكيز حقيقية)
-        if line.is_empty() || (line.starts_with('#') && !line.starts_with("#HttpOnly_")) {
-            continue;
-        }
-        if let Some(exp) = cookie_expiry(line) {
-            valid += 1;
-            if exp == 0 || exp > now {
-                alive += 1;
-            }
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    match (valid, alive) {
-        (0, _) => Err("cookiesInvalid"),
-        (_, 0) => Err("cookiesExpired"),
-        _ => Ok(out),
-    }
-}
-
-#[tauri::command]
-pub fn delete_cookies(app: AppHandle) -> Result<(), AppError> {
-    let p = cookies_path(&app)?;
-    if p.exists() {
-        fs::remove_file(&p)?;
-    }
-    crate::download::forget_all_info();
-    remove_cookie_leftovers(&p, true);
-    Ok(())
-}
-
-/// نسخ الكوكيز بجانب الملف: حفظ انقطع (‎cookies.txt.<pid>-<n>.tmp‎) أو ملف تالف نُقل جانبًا (‎.corrupt‎، ‎.unread‎).
-/// فيها جلسات الحسابات نفسها، وكانت تبقى بعد «احذف الكوكيز»، ولا تستثنيها قواعد نسخ أندرويد الاحتياطي (SEC-17).
-/// `all` = كلها (الحذف)، وإلا ملفات الحفظ المنقطع وحدها (بعد حفظ ناجح)
-fn remove_cookie_leftovers(cookies: &Path, all: bool) {
-    let (Some(dir), Some(name)) = (cookies.parent(), cookies.file_name().and_then(|n| n.to_str())) else {
-        return;
-    };
-    let prefix = format!("{name}.");
-    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let n = e.file_name().to_string_lossy().into_owned();
-        if n.starts_with(&prefix) && (all || n.ends_with(".tmp")) {
-            let _ = fs::remove_file(e.path());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,35 +592,6 @@ mod tests {
             sanitize(&mut s);
             assert_eq!(s.cookies_browser, Settings::default().cookies_browser, "{bad}");
         }
-    }
-
-    /// SEC-17: بقايا حفظ منقطع ونسخ تالفة تُحذف مع الكوكيز، وملفات المجلد الأخرى تبقى
-    #[test]
-    fn cookie_leftovers_go_with_the_cookies() {
-        let dir = std::env::temp_dir().join(format!("khama-sec17-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let names = [
-            "cookies.txt",
-            "cookies.txt.4242-0.tmp",
-            "cookies.txt.corrupt",
-            "settings.json",
-            "cookies-old.txt",
-        ];
-        for n in names {
-            fs::write(dir.join(n), b"x").unwrap();
-        }
-        let cookies = dir.join("cookies.txt");
-        remove_cookie_leftovers(&cookies, false);
-        assert!(!dir.join("cookies.txt.4242-0.tmp").exists(), "حفظ منقطع");
-        assert!(
-            cookies.exists() && dir.join("cookies.txt.corrupt").exists(),
-            "بعد الحفظ تبقى الكوكيز نفسها"
-        );
-        remove_cookie_leftovers(&cookies, true);
-        assert!(!dir.join("cookies.txt.corrupt").exists());
-        assert!(dir.join("settings.json").exists() && dir.join("cookies-old.txt").exists());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// SEC-18: النسخة الاحتياطية تُكتب فوق نسخة سابقة من خامة فقط
@@ -727,20 +655,6 @@ mod tests {
         let json = format!(r#"{{"schemaVersion":{SETTINGS_VERSION},"rateLimit":5,"rateLimitKb":0}}"#);
         let s = migrate(serde_json::from_str(&json).unwrap());
         assert_eq!(s.rate_limit_kb, 0);
-    }
-
-    #[test]
-    fn cookies_are_validated_line_by_line() {
-        let good = ".youtube.com\tTRUE\t/\tTRUE\t1900000000\tSID\tabc";
-        let http_only = "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tHSID\txyz";
-        let old = ".youtube.com\tTRUE\t/\tTRUE\t1000\tOLD\tv";
-        let text = format!("# Netscape HTTP Cookie File\r\n# comment\r\n{good}\r\nnot a cookie\r\n{http_only}\r\n{old}\r\n");
-        let out = clean_cookies(&text, 1_800_000_000).unwrap();
-        assert_eq!(out, format!("# Netscape HTTP Cookie File\n{good}\n{http_only}\n{old}\n"));
-
-        assert_eq!(clean_cookies("hello\tworld", 0), Err("cookiesInvalid"));
-        assert_eq!(clean_cookies("a\tb\tc\td\te\tf\tg", 0), Err("cookiesInvalid"), "7 حقول لا تكفي");
-        assert_eq!(clean_cookies(old, 1_800_000_000), Err("cookiesExpired"));
     }
 
     #[test]

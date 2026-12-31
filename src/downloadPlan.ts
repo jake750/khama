@@ -91,6 +91,8 @@ export interface PlanInput {
   /** قائمة تشغيل: مقاطع عنصر قُصّ (رقمه ← مدته ومقاطعه، وهل تُدمج) */
   entryClips?: Map<number, EntryClips>;
   timeline: boolean;
+  /** تنزيل خاص: لا يُكتب في السجلّ */
+  private?: boolean;
   /** ملف تايم لاين ممكن على هذه المنصة */
   canTimeline: boolean;
 }
@@ -131,6 +133,7 @@ export function planDownloads(p: PlanInput): PlannedDownload[] {
     videoFormat: s.videoFormat,
     audioFormat: s.audioFormat,
     quality: s.quality,
+    private: !!p.private,
     editorReady: s.editorReady && !isOriginal,
     start: null,
     end: null,

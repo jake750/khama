@@ -8,8 +8,10 @@ import {
   asAppError,
   type AppError,
   type CookiesMode,
+  type CookieSite,
   type Language,
   type LayoutDir,
+  type SavedCookies,
   type Settings,
   type Theme,
   type ToolsInfo,
@@ -22,6 +24,7 @@ import { useConfirm } from "./Dialog";
 import { reducedMotion } from "../motion";
 import { Icon, type IconName } from "./Icon";
 import { Hint } from "./Hint";
+import { PrivacySection } from "./PrivacySection";
 import { Select } from "./Select";
 import { Segmented, Toggle } from "./Segmented";
 import { isMobile, isWindows, MOBILE_BASES, mobileSaveDir, type MobileBase } from "../platform";
@@ -123,7 +126,8 @@ export const SettingsView = memoView(function SettingsView(props: {
     { id: "downloads", label: t.secDownloads, icon: "download", show: true },
     { id: "background", label: t.secBackground, icon: "bell", show: true },
     { id: "projects", label: t.secProjects, icon: "layers", show: true },
-    { id: "cookies", label: t.secCookies, icon: "shield", show: true },
+    { id: "cookies", label: t.secCookies, icon: "link", show: true },
+    { id: "privacy", label: t.secPrivacy, icon: "shield", show: true },
     { id: "watch", label: t.secWatch, icon: "eye", show: !isMobile },
     { id: "tools", label: t.secTools, icon: "chip", show: true },
     { id: "about", label: t.secAbout, icon: "info", show: true },
@@ -158,8 +162,16 @@ export const SettingsView = memoView(function SettingsView(props: {
     api
       .readSettingsFile(path)
       .then((imported) => {
-        // الكوكيز تبقى كما هي: ملف إعدادات من غيرك كان يشغّل قراءة كوكيز المتصفح دون أن تنتبه
-        update({ ...imported, cookiesMode: before.cookiesMode, cookiesBrowser: before.cookiesBrowser });
+        // الكوكيز والخصوصية تبقى كما هي: ملف إعدادات من غيرك كان يشغّل قراءة كوكيز المتصفح دون أن تنتبه،
+        // ومدة سجلّ أقصر فيه كانت ستحذف سجلّك
+        update({
+          ...imported,
+          cookiesMode: before.cookiesMode,
+          cookiesBrowser: before.cookiesBrowser,
+          cookiesOnDemand: before.cookiesOnDemand,
+          stripLocation: before.stripLocation,
+          historyDays: before.historyDays,
+        });
         props.toast(t.settingsImported, { label: t.undo, ms: 8000, run: () => update(before) });
       })
       .catch((e) => props.toast(errorText(t, asAppError(e))));
@@ -288,6 +300,7 @@ export const SettingsView = memoView(function SettingsView(props: {
         <BackgroundSection settings={s} update={update} toast={props.toast} />
         {<ProjectsSection settings={s} live={props.live} update={update} outputDir={props.outputDir} toast={props.toast} />}
         <CookiesSection settings={s} update={update} toast={props.toast} />
+        <PrivacySection settings={s} update={update} toast={props.toast} onCookies={() => go("cookies")} />
         {!isMobile && <WatchSection settings={s} live={props.live} update={update} toast={props.toast} />}
         <ToolsSection toast={props.toast} settings={s} update={update} />
 
@@ -790,25 +803,48 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
   const { t } = useI18n();
   const { settings: s, update } = props;
   const [text, setText] = useState("");
-  const [hasSaved, setHasSaved] = useState(false);
+  const [saved, setSaved] = useState<SavedCookies | null>(null);
+  // نص فيه أكثر من موقع: يختار المستخدم ما يبقى منه قبل الحفظ (الإضافة تصدّر المتصفح كله، وفيه البنك والبريد)
+  const [pick, setPick] = useState<{ sites: CookieSite[]; on: Set<string> } | null>(null);
   const [error, setError] = useState<AppError | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // UXP-12: كوكيز تسجيل الدخول تُحذف من القرص بلا رجعة: تأكيد قبلها، لا نقرة واحدة
   const [confirmNode, confirm] = useConfirm();
 
   useEffect(() => {
-    api.hasSavedCookies().then(setHasSaved).catch(logError("hasSavedCookies"));
+    api.savedCookies().then(setSaved).catch(logError("savedCookies"));
   }, []);
 
-  async function save() {
+  const edit = (v: string) => {
+    setText(v);
+    setPick(null);
+    setError(null);
+  };
+
+  async function save(sites?: string[]) {
     setError(null);
     try {
-      await api.saveCookies(text);
-      setText("");
-      setHasSaved(true);
+      if (!sites) {
+        const found = await api.cookieSites(text);
+        if (found.length > 1) return setPick({ sites: found, on: new Set(found.filter((x) => x.media).map((x) => x.site)) });
+        sites = found.map((x) => x.site);
+      }
+      await api.saveCookies(text, sites);
+      edit("");
+      setSaved(await api.savedCookies());
       props.toast(t.toastCookiesSaved);
     } catch (e) {
       setError(asAppError(e));
+    }
+  }
+
+  async function removeSite(site: string) {
+    if (!(await confirm(t.cookieSiteRemove(site), t.cookiesDeleteBody, t.remove))) return;
+    try {
+      setSaved(await api.removeCookieSite(site));
+      props.toast(t.toastCookiesDeleted);
+    } catch (e) {
+      props.toast(errorText(t, asAppError(e)));
     }
   }
 
@@ -817,7 +853,7 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
     // «حُذفت» بعد نجاح الحذف فقط: كوكيز تسجيل الدخول على القرص شأن خصوصية
     try {
       await api.deleteCookies();
-      setHasSaved(false);
+      setSaved(null);
       props.toast(t.toastCookiesDeleted);
     } catch (e) {
       props.toast(errorText(t, asAppError(e)));
@@ -847,6 +883,15 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
           ))}
         </div>
 
+        {s.cookiesMode !== "none" && (
+          <Toggle
+            checked={s.cookiesOnDemand}
+            onChange={(cookiesOnDemand) => update({ cookiesOnDemand })}
+            title={t.cookiesOnDemand}
+            hint={t.cookiesOnDemandHint}
+          />
+        )}
+
         {s.cookiesMode === "browser" && (
           <div>
             <span className="field-label">{t.browser}</span>
@@ -875,15 +920,24 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
         {s.cookiesMode === "file" && (
           <div className="stack-3">
             <div className="faint row-2 items-center">
-              <Icon name={hasSaved ? "check" : "x"} size={16} />
-              {hasSaved ? t.cookiesSaved : t.cookiesNotSaved}
+              <Icon name={saved?.readable ? "check" : "x"} size={16} />
+              {!saved ? t.cookiesNotSaved : !saved.readable ? t.cookiesUnreadable : saved.encrypted ? t.cookiesSavedLocked : t.cookiesSaved}
             </div>
+            {!!saved?.sites.length && (
+              <div className="chips mt-0">
+                {saved.sites.map((x) => (
+                  <button key={x.site} className="chip-btn" aria-label={t.cookieSiteRemove(x.site)} onClick={() => removeSite(x.site)}>
+                    <span className="ltr">{x.site}</span> <Icon name="x" size={14} />
+                  </button>
+                ))}
+              </div>
+            )}
             <textarea
               className="textarea"
               aria-label={t.cookiesFile}
               placeholder={t.cookiesPlaceholder}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => edit(e.target.value)}
               spellCheck={false}
             />
             <input
@@ -893,19 +947,43 @@ function CookiesSection(props: { settings: Settings; update: (p: Partial<Setting
               hidden
               onChange={async (e) => {
                 const f = e.target.files?.[0];
-                if (f) setText(await f.text());
+                if (f) edit(await f.text());
                 e.target.value = "";
               }}
             />
+            {pick && (
+              <fieldset className="cookie-pick">
+                <legend>{t.cookiesPickSites}</legend>
+                <Hint className="hint-plain" text={t.cookiesPickSitesHint} />
+                {pick.sites.map((x) => (
+                  <label key={x.site}>
+                    <input
+                      type="checkbox"
+                      checked={pick.on.has(x.site)}
+                      onChange={() => {
+                        const on = new Set(pick.on);
+                        if (!on.delete(x.site)) on.add(x.site);
+                        setPick({ ...pick, on });
+                      }}
+                    />
+                    <span className="ltr">{x.site}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <div className="row-2 wrap">
-              <button className="btn btn-primary" disabled={!text.trim()} onClick={save}>
-                {t.saveCookies}
+              <button
+                className="btn btn-primary"
+                disabled={!text.trim() || pick?.on.size === 0}
+                onClick={() => save(pick ? [...pick.on] : undefined)}
+              >
+                {pick ? t.cookiesSaveSites(pick.on.size) : t.saveCookies}
               </button>
               <button className="btn" onClick={() => fileInput.current?.click()}>
                 {t.importFile}
               </button>
               <span className="spacer" />
-              <button className="btn btn-danger" disabled={!hasSaved} onClick={remove}>
+              <button className="btn btn-danger" disabled={!saved} onClick={remove}>
                 <Icon name="trash" size={16} /> {t.deleteSaved}
               </button>
             </div>
@@ -986,14 +1064,12 @@ function ToolsSection(props: { toast: Toast; settings: Settings; update: (p: Par
           </button>
         </div>
         {updateError && <ErrorBox error={updateError} />}
-        {!isMobile && (
-          <Toggle
-            checked={props.settings.ytdlpWeekly}
-            onChange={(ytdlpWeekly) => props.update({ ytdlpWeekly })}
-            title={t.ytdlpWeekly}
-            hint={t.ytdlpWeeklyHint}
-          />
-        )}
+        <Toggle
+          checked={props.settings.ytdlpWeekly}
+          onChange={(ytdlpWeekly) => props.update({ ytdlpWeekly })}
+          title={t.ytdlpWeekly}
+          hint={t.ytdlpWeeklyHint}
+        />
       </div>
     </Section>
   );

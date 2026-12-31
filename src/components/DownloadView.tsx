@@ -21,6 +21,7 @@ import { cachedProbe, probeShared, quickInfo } from "../probeCache";
 import { audioName, planDownloads, type EntryClips, RATES, scheduledAt, type Stems, type Stills } from "../downloadPlan";
 import { numLocale, useI18n } from "../i18n";
 import { ErrorBox, type ErrorFix } from "./ErrorBox";
+import { Hint } from "./Hint";
 import { Icon } from "./Icon";
 import { Segmented, Toggle } from "./Segmented";
 import { SlideSwitch } from "../motion";
@@ -70,7 +71,9 @@ export interface DownloadSession {
   /** آخر رابط من السجلّ عولج (لا يعود بعد الانتقال بين التبويبات) */
   lastInject: number;
   /** معاينة كل رابط في دفعة عدة روابط (U-65، U-94) */
-  links: Map<string, ProbeInfo | "loading" | "error">;
+  links: Map<string, LinkInfo | "loading" | "error">;
+  /** «خاص»: يبقى مفعّلًا حتى يُطفأ أو يُغلق التطبيق، ولا يُحفظ في الإعدادات */
+  private: boolean;
 }
 
 export const newDownloadSession = (): DownloadSession => ({
@@ -78,10 +81,17 @@ export const newDownloadSession = (): DownloadSession => ({
   lastProbe: null,
   lastInject: 0,
   links: new Map(),
+  private: false,
 });
+
+/** ما يُعرض عن رابط في قائمة الروابط: من المعاينة الكاملة، أو من العنوان السريع وحده */
+type LinkInfo = Pick<ProbeInfo, "title" | "thumbnail" | "site" | "duration" | "entries">;
 
 /** معاينات الدفعة: اثنتان في كل مرة، فعشرة روابط لا تشغّل عشر عمليات Python معًا */
 const linkTurn = limiter(2);
+/** العناوين السريعة: طلب صغير لكل رابط بلا yt-dlp */
+const titleTurn = limiter(5);
+const BATCH_TITLES = 50;
 const BATCH_PREVIEW = 10;
 
 export interface StartMeta {
@@ -128,6 +138,11 @@ export const DownloadView = memoView(function DownloadView(props: {
   const [reprobe, setReprobe] = useState(0);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<AppError | null>(null);
+  const [priv, setPriv] = useState(session.private);
+  const togglePrivate = () => {
+    session.private = !priv;
+    setPriv(!priv);
+  };
   const probeToken = useRef(0);
   /** الرابط التالي وصل كاملًا (لصق أو اختيار): لا انتظار للكتابة قبل قراءته */
   const wholeUrl = useRef(false);
@@ -234,14 +249,23 @@ export const DownloadView = memoView(function DownloadView(props: {
   const [, bumpLinks] = useState(0);
   useEffect(() => {
     if (!multiLinks) return;
-    for (const u of urls.slice(0, BATCH_PREVIEW)) {
-      if (session.links.has(u)) continue;
+    urls.slice(0, BATCH_TITLES).forEach((u, i) => {
+      if (session.links.has(u)) return;
       session.links.set(u, "loading");
-      linkTurn(() => probeShared(u))
-        .then((info) => session.links.set(u, info))
-        .catch(() => session.links.set(u, "error"))
-        .finally(() => bumpLinks((n) => n + 1));
-    }
+      const show = (info: LinkInfo | "error" | null) => {
+        if (info) session.links.set(u, info);
+        else session.links.delete(u);
+        bumpLinks((n) => n + 1);
+      };
+      // العنوان والصورة أولًا بطلب صغير. وعلى الهاتف يكفيان: كان yt-dlp كاملًا لكل رابط (ثوانٍ طويلة هناك)
+      // ليُعرض عنوانه، ويزاحم التنزيلات نفسها
+      void titleTurn(() => quickInfo(u)).then((q) => {
+        if (q) show(q);
+        if (q && isMobile) return;
+        if (i >= BATCH_PREVIEW) return q ? undefined : show(null);
+        linkTurn(() => probeShared(u)).then(show, () => q ?? show("error"));
+      });
+    });
   }, [multiLinks, urls, session]);
 
   // ثوانٍ منذ بدء قراءة الرابط (U-77)
@@ -405,6 +429,7 @@ export const DownloadView = memoView(function DownloadView(props: {
       entryClips,
       timeline,
       canTimeline: !isMobile,
+      private: priv,
     });
     // كل طلب يُرسل حتى لو فشل غيره؛ نعرض أول خطأ
     let firstError: AppError | null = null;
@@ -1054,6 +1079,9 @@ export const DownloadView = memoView(function DownloadView(props: {
             <Icon name="scissors" /> {t.analyzeVideo}
           </button>
         )}
+        <button type="button" className="chip-btn" aria-pressed={priv} title={t.privateHint} onClick={togglePrivate}>
+          <Icon name={priv ? "eyeOff" : "eye"} size={16} /> {t.privateLabel}
+        </button>
         <button className="btn btn-primary btn-lg download-btn" data-primary disabled={!canStart} onClick={start}>
           <Icon name={when === "later" ? "clock" : "download"} />
           <span className="download-btn-text">
@@ -1062,6 +1090,7 @@ export const DownloadView = memoView(function DownloadView(props: {
           </span>
         </button>
       </div>
+      {priv && <Hint className="mt-2" icon="eyeOff" text={when === "later" ? `${t.privateHint} ${t.privateLater}` : t.privateHint} />}
     </div>
   );
 });

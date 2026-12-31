@@ -49,6 +49,18 @@ cookiesMode: string,
  */
 cookiesBrowser: string, 
 /**
+ * التجربة بدون الحساب أولًا، والكوكيز فقط إن رفض الموقع. false = الكوكيز مع كل رابط
+ */
+cookiesOnDemand: boolean, 
+/**
+ * حذف موقع التصوير (GPS) من الملفات المحوَّلة. التاريخ وبقية البيانات تبقى
+ */
+stripLocation: boolean, 
+/**
+ * كم يومًا يبقى التنزيل في السجلّ: 0 (دائمًا) أو 7 أو 30 أو 90
+ */
+historyDays: number, 
+/**
  * هل قرأ المستخدم تنبيه حقوق المحتوى
  */
 acceptedNotice: boolean, 

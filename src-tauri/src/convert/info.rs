@@ -51,6 +51,69 @@ pub struct MediaInfo {
     pub thumbnail: Option<String>,
     /// ملاحظات للمونتير: vfr | hdr | interlaced | tenBit | heavyCodec | noAudio | resolveFreeAudio
     pub issues: Vec<&'static str>,
+    /// أسماء وسوم موقع التصوير في الملف (location_keys)، لحذفها من الناتج
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub location: Vec<String>,
+    /// تاريخ التصوير كما في الملف (creation_time)، لينتقل إلى الناتج
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub created: Option<String>,
+}
+
+/// وسوم مكان التصوير كما يسمّيها ffprobe: ‎`location`‎ و‎`location-eng`‎ (أندرويد)،
+/// ‎`com.apple.quicktime.location.ISO6709`‎ وأخواتها (آيفون)، وأي وسم فيه GPS. للملف ولمساراته
+fn location_keys(j: &Value) -> Vec<String> {
+    let of = |v: &Value| {
+        v["tags"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, _)| k.clone())
+            .collect::<Vec<_>>()
+    };
+    let mut keys = of(&j["format"]);
+    keys.extend(j["streams"].as_array().into_iter().flatten().flat_map(of));
+    keys.retain(|k| {
+        let l = k.to_lowercase();
+        // «=» يفصل الاسم عن القيمة في ‎-metadata‎
+        !l.contains('=') && (l.contains("location") || l.contains("gps") || l.contains("xyz") || l.contains("geotag"))
+    });
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// يضيف قبل ملف الناتج (آخر وسيط) ما يمحو وسوم الموقع. ffmpeg ينسخ وسوم المدخل الأول كلها إلى الناتج،
+/// فكان فيديو مصوَّر في البيت يحمل إحداثياته بعد التحويل إلى MP4 وMOV
+pub fn set_tags(args: &mut Vec<String>, infos: &[MediaInfo], no_location: bool) {
+    let Some(out) = args.pop() else { return };
+    args.extend(tag_args(infos, no_location, Path::new(&out)));
+    args.push(out);
+}
+
+/// وسوم الناتج: بلا موقع (إن طُلب)، وبتاريخ تصوير المدخل الأول. ffmpeg ينسخ كل الوسوم إلا التاريخ،
+/// والمونتير يرتّب المقاطع به. لملفات الفيديو وحدها: في MP3 مثلًا يصير وسمًا غريبًا
+pub fn tag_args(infos: &[MediaInfo], no_location: bool, out: &Path) -> Vec<String> {
+    let mut a = if no_location { location_args(infos) } else { Vec::new() };
+    let video = out
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e, "mp4" | "mov" | "mkv"));
+    if let Some(date) = infos.first().and_then(|i| i.created.as_ref()).filter(|_| video) {
+        a.extend(["-metadata".into(), format!("creation_time={date}")]);
+    }
+    a
+}
+
+/// ‎`-metadata <key>=`‎ (للملف ولمساراته) لكل وسم موقع في المدخلات. قيمة فارغة = احذف الوسم
+fn location_args(infos: &[MediaInfo]) -> Vec<String> {
+    let mut keys: Vec<&String> = infos.iter().flat_map(|i| &i.location).collect();
+    keys.sort();
+    keys.dedup();
+    keys.into_iter()
+        .flat_map(|k| ["-metadata".into(), format!("{k}="), "-metadata:s".into(), format!("{k}=")])
+        .collect()
 }
 
 pub(super) fn rotation_of(s: &Value) -> i64 {
@@ -165,6 +228,14 @@ pub fn parse_probe(path: &Path, size: u64, j: &Value) -> MediaInfo {
         subtitles,
         thumbnail: None,
         issues,
+        location: location_keys(j),
+        // 1904 و1970 = لم يُكتب تاريخ أصلًا
+        created: j["format"]["tags"]["creation_time"]
+            .as_str()
+            // وسم مكرر في الملف يصل «أ;ب»، وffmpeg لا يفهم إلا تاريخًا واحدًا
+            .and_then(|d| d.split(';').next())
+            .filter(|d| !d.is_empty() && !d.starts_with("1904") && !d.starts_with("1970"))
+            .map(String::from),
     }
 }
 

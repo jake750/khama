@@ -64,7 +64,7 @@ pub(super) async fn fetch_sidecars(
     match outcome {
         RunOutcome::Canceled => return Ok(None),
         // الإضافات ليست أساسية: إن فشلت نكمل تنزيل الفيديو نفسه
-        RunOutcome::Exited { success: false, stderr } => log::warn!("sidecars: {}", crate::guard::redact(&tail(&stderr, 6))),
+        RunOutcome::Exited { success: false, stderr } => log::warn!("sidecars: {}", req.loggable(&tail(&stderr, 6))),
         RunOutcome::Exited { success: true, .. } => {}
     }
     let mut files = Vec::new();
@@ -139,7 +139,7 @@ pub(super) async fn deliver_with_extras(
             Ok(Some(d)) => Some(d),
             Ok(None) => return Ok(None),
             Err(e) => {
-                log::warn!("stills: {e:?}");
+                log::warn!("stills: {}", req.loggable(&format!("{e:?}")));
                 None
             }
         },
@@ -150,7 +150,7 @@ pub(super) async fn deliver_with_extras(
     // الملف الأساسي سُلّم: ما بعده (ترجمة، صورة، مصدر، لقطات) تحذير لا خطأ، وإلا ظهرت المهمة فاشلة
     // بلا سجلّ و«أعد المحاولة» تنزّل الملف كله باسم «(1)» (قرص امتلأ، مجلد بلا إذن)
     if let Err(e) = deliver_side_files(app, req, &done, final_dir, side, sections, work, stills_dir).await {
-        log::warn!("deliver extras: {e:?}");
+        log::warn!("deliver extras: {}", req.loggable(&format!("{e:?}")));
     }
     Ok(Some(done))
 }
@@ -172,7 +172,7 @@ async fn deliver_side_files(
     if let Ok(entries) = std::fs::read_dir(work.join(COMPANIONS)) {
         for e in entries.flatten() {
             if let Err(e) = deliver(app, &e.path(), final_dir).await {
-                log::warn!("deliver companion: {e:?}");
+                log::warn!("deliver companion: {}", req.loggable(&format!("{e:?}")));
             }
         }
     }
@@ -186,14 +186,14 @@ async fn deliver_side_files(
             tokio::fs::copy(src, &target).await?;
         }
         if let Err(e) = deliver(app, &target, final_dir).await {
-            log::warn!("deliver extra: {e:?}");
+            log::warn!("deliver extra: {}", req.loggable(&format!("{e:?}")));
         }
     }
     if let Some(info) = &side.info {
         let target = extra_dir.join(format!("{stem} - source.txt"));
         tokio::fs::write(&target, info_text(info, sections, &today(req.tz_offset_min))).await?;
         if let Err(e) = deliver(app, &target, final_dir).await {
-            log::warn!("deliver info: {e:?}");
+            log::warn!("deliver info: {}", req.loggable(&format!("{e:?}")));
         }
     }
     if let Some(dir) = stills_dir {
@@ -213,7 +213,7 @@ async fn deliver_side_files(
         // الهاتف: المجلد كله إلى مجلد الحفظ/<الاسم> stills
         #[cfg(mobile)]
         if let Err(e) = crate::mobile::publish_any(app, dest).await {
-            log::warn!("deliver stills: {e:?}");
+            log::warn!("deliver stills: {}", req.loggable(&format!("{e:?}")));
         }
     }
     Ok(())
@@ -449,7 +449,7 @@ pub(super) async fn fetch(
         {
             log::warn!(
                 "download {id}: preview info failed, reading the link: {}",
-                crate::guard::redact(&tail(stderr, 2))
+                req.loggable(&tail(stderr, 2))
             );
             forget_info(&req.url);
             continue;
@@ -555,7 +555,7 @@ pub(super) async fn finish(
             let Some(_heavy) = heavy_turn(cancel).await else {
                 return Ok(None);
             };
-            match convert_for_editing(app, id, tools, &file, &dir.join("conv"), &check, cancel).await? {
+            match convert_for_editing(app, id, tools, req, &file, &dir.join("conv"), &check, cancel).await? {
                 Some(converted) => file = converted,
                 None => return Ok(None),
             }
@@ -615,6 +615,7 @@ pub(super) async fn finish(
             None,
             None,
             duration,
+            &[],
             &dir.join("sepwork"),
             cancel,
         )

@@ -34,6 +34,9 @@ pub async fn start_download(
         let mut keep_slot = false;
         // 403 أو Cloudflare: إعادة واحدة بتقمّص Chrome (R3-F6)
         let mut impersonate = wants_browser(&req.url);
+        // الحساب عند الحاجة: خطأ المحاولة التي سبقته، ليُتذكَّر الموقع إن نجح
+        let mut signed_in = !starts_without(&req.url, &settings);
+        let mut before_account: Option<AppError> = None;
         let result = loop {
             // ننتظر دورنا إن كانت كل الخانات مشغولة (والإلغاء ممكن أثناء الانتظار)
             let slot = if keep_slot {
@@ -92,7 +95,7 @@ pub async fn start_download(
                 // وتُحرَّر الخانة والمجلد تحته، بدل بطاقة عالقة وخانة محجوزة إلى الأبد (RD7)
                 Ok(dir) => {
                     let (app3, dir, mut rx2) = (app2.clone(), dir.clone(), rx.clone());
-                    let (req, mut settings) = (req.clone(), settings.clone());
+                    let (req, mut settings) = (req.clone(), attempt(&settings, signed_in));
                     // نصيب هذا التنزيل من الحد حين يبدأ (R3-F31)
                     let slots = app3.state::<DownloadQueue>().slots();
                     settings.rate_limit_kb = rate_share(settings.rate_limit_kb, Live::count(), slots);
@@ -105,8 +108,26 @@ pub async fn start_download(
                 }
                 Err(e) => Err(e.clone()),
             };
+            let result = match (result, &before_account) {
+                (Err(e), Some(first)) if first_error_is_clearer(first.code, e.code) => {
+                    signed_in = false;
+                    Err(first.clone())
+                }
+                (r, _) => r,
+            };
             // قبل تحديث yt-dlp: الرفض غالبًا من حماية الموقع (Cloudflare) لا من نسخة قديمة. ونسأل yt-dlp مرة لكل نسخة
             // هل يستطيع التقمّص هنا، فلا نعيد بخيار يفشل فورًا («Impersonate target "chrome" is not available»)
+            // العميل السريع على الهاتف رفض: مرة بالطريقة الكاملة قبل أي حل آخر
+            if let Err(e) = &result
+                && !*rx.borrow()
+                && account_may_help(e.code)
+                && light(&req.url, &attempt(&settings, signed_in))
+            {
+                log::info!("download {id}: {} from the quick client, reading in full", e.code);
+                needs_full(&req.url);
+                keep_slot = true;
+                continue;
+            }
             let as_browser = !impersonate
                 && !*rx.borrow()
                 && matches!(&result, Err(e) if e.code == "forbidden")
@@ -118,10 +139,9 @@ pub async fn start_download(
                 Err(e) if !*rx.borrow() && transient(e.code) && retries < RETRY_AFTER.len() => e,
                 Err(e) if as_browser => {
                     impersonate = true;
-                    // السجلّ ملف يبقى ويُرفق بالتقارير: بلا معاملات الروابط ولا كلمات السر فيها (SEC-15)
                     log::warn!(
                         "download {id}: forbidden, retrying once as Chrome: {:?}",
-                        e.detail.as_deref().map(crate::guard::redact)
+                        e.detail.as_deref().map(|d| req.loggable(d))
                     );
                     emit(
                         &app2,
@@ -133,6 +153,29 @@ pub async fn start_download(
                                 max: 1,
                                 at: None,
                                 reason: "impersonate",
+                                error: e,
+                            }),
+                            ..Default::default()
+                        },
+                    );
+                    keep_slot = true;
+                    continue;
+                }
+                // الموقع رفض بدون الحساب، والمستخدم أضاف واحدًا: مرة به
+                Err(e) if !signed_in && before_account.is_none() && !*rx.borrow() && account_may_help(e.code) => {
+                    signed_in = true;
+                    log::info!("download {id}: {}, retrying once with the account", e.code);
+                    before_account = Some(e.clone());
+                    emit(
+                        &app2,
+                        JobUpdate {
+                            id,
+                            state: "starting",
+                            retry: Some(Retry {
+                                attempt: 1,
+                                max: 1,
+                                at: None,
+                                reason: "account",
                                 error: e,
                             }),
                             ..Default::default()
@@ -189,7 +232,7 @@ pub async fn start_download(
             log::warn!(
                 "download {id}: {reason}, retry {retries}/{} in {wait}s: {:?}",
                 RETRY_AFTER.len(),
-                error.detail.as_deref().map(crate::guard::redact)
+                error.detail.as_deref().map(|d| req.loggable(d))
             );
             emit(
                 &app2,
@@ -224,6 +267,9 @@ pub async fn start_download(
         if impersonate && matches!(result, Ok(Some(_))) {
             remember_browser(&history_url);
         }
+        if let (true, Ok(Some(_)), Some(e)) = (signed_in, &result, &before_account) {
+            remember_account(&history_url, e.code);
+        }
         if throttled {
             app2.state::<DownloadQueue>().throttle(false, user_parallel(&app2));
         }
@@ -257,15 +303,18 @@ pub async fn start_download(
         crate::settings::finish_counter(&app2, id, update.state == "done");
         // بعد خطأ (انقطاع الشبكة مثلًا) يبقى المجلد، فتكمل «أعد المحاولة» من حيث توقّف (T-56)
         if let Ok(dir) = job_dir
-            && update.state != "error"
+            && (update.state != "error" || req.private)
         {
             let _ = tokio::fs::remove_dir_all(dir).await;
         }
         release_job_dir(dir_key);
         app2.state::<Jobs>().cancels.lock_ok().remove(&id);
         let printed = take_meta(id);
+        if let Some(file) = update.file.as_deref().filter(|_| req.private) {
+            remember_private(file);
+        }
         // السجلّ يُكتب هنا في Rust قبل إعلان الانتهاء (T-19): حين تستقبل الواجهة "done" يكون موجودًا
-        if let Some(file) = update.file.as_deref().filter(|_| update.state == "done") {
+        if let Some(file) = update.file.as_deref().filter(|_| update.state == "done" && !req.private) {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
@@ -302,6 +351,13 @@ pub(super) fn remember_browser(url: &str) {
 
 pub(super) fn wants_browser(url: &str) -> bool {
     host_port(url).is_some_and(|(h, _)| AS_BROWSER.lock_ok().as_ref().is_some_and(|s| s.contains(&h.to_ascii_lowercase())))
+}
+
+/// «امسح كل بياناتي»: ما تذكّرته هذه الجلسة عن الروابط
+pub(crate) fn forget_session() {
+    forget_all_info();
+    forget_accounts();
+    *AS_BROWSER.lock_ok() = None;
 }
 
 /// أخطاء يصلحها تحديث yt-dlp غالبًا (R3-F5): الموقع تغيّر، أو صار يرفض النسخة القديمة (403)
@@ -627,6 +683,54 @@ pub(super) async fn probe_spotify(tools: &Tools, embed: String) -> Result<ProbeI
     })
 }
 
+/// قراءة رابط واحدة بـ yt-dlp بحساب `s` (أو بدونه)، مع إعادة بتقمّص Chrome إن رفض الموقع
+async fn read_link(app: &AppHandle, tools: &Tools, url: &str, s: &Settings, replace: bool) -> Result<(bool, String, String), AppError> {
+    // نسخة الكوكيز الخاصة تُحذف حين يُسقط Cookies: يُعاد مع الوسائط ويبقى حيًّا حتى ينتهي yt-dlp،
+    // وإلا حُذفت قبل أن يبدأ فعاينّا منشورًا خاصًا بلا كوكيز («يلزم تسجيل الدخول») والتنزيل نفسه يعمل
+    let quick = light(url, s);
+    let probe_args = |browser: bool, quick: bool| {
+        let mut args = tools::ytdlp_base_args(tools);
+        let cookies = cookie_args(app, s).impersonating(browser).lightly(quick);
+        args.extend(cookies.iter().cloned());
+        // --flat-playlist: عناصر القائمة دون فتح كل واحد منها (لا يؤثّر على رابط فيديو واحد)
+        args.extend(["-J".to_string(), "--flat-playlist".to_string(), "--".to_string(), url.to_string()]);
+        (args, cookies)
+    };
+    let browser = wants_browser(url);
+    let (args, _cookies) = probe_args(browser, quick);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut first = run_probe(tools, &args, replace).await?;
+    if quick && let Some(code) = probe_failure(first.0, &first.1, &first.2).filter(|c| account_may_help(c)) {
+        log::info!("probe: {code} from the quick client, reading in full");
+        needs_full(url);
+        let (args, _cookies) = probe_args(browser, false);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        first = run_probe(tools, &args, replace).await?;
+    }
+    // 403 أو Cloudflare: مرة بتقمّص Chrome، ويتذكّر الموقع لتنزيله (R3-F6)
+    if first.0 || browser || friendly_ytdlp_error(&first.2).code != "forbidden" || !tools::can_impersonate(tools).await {
+        return Ok(first);
+    }
+    let (again, _cookies_again) = probe_args(true, false);
+    let again: Vec<&str> = again.iter().map(String::as_str).collect();
+    let second = run_probe(tools, &again, replace).await?;
+    if second.0 {
+        remember_browser(url);
+    }
+    Ok(second)
+}
+
+/// رمز فشل القراءة. قائمة خاصة تُقرأ بدون حساب «ناجحة» وفارغة: فشل أيضًا
+fn probe_failure(ok: bool, out: &str, err: &str) -> Option<&'static str> {
+    if !ok {
+        Some(friendly_ytdlp_error(err).code)
+    } else if out.contains("\"entries\": []") {
+        Some("playlistEmpty")
+    } else {
+        None
+    }
+}
+
 /// يقرأ معلومات الرابط (العنوان، الصورة، الدقات المتاحة) دون تنزيل.
 /// رابط قائمة تشغيل: يعيد عناصرها في entries.
 #[tauri::command]
@@ -638,28 +742,23 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
         return probe_spotify(&tools, embed).await;
     }
     let site = url.clone();
-    // نسخة الكوكيز الخاصة تُحذف حين يُسقط Cookies: يُعاد مع الوسائط ويبقى حيًّا حتى ينتهي yt-dlp،
-    // وإلا حُذفت قبل أن يبدأ فعاينّا منشورًا خاصًا بلا كوكيز («يلزم تسجيل الدخول») والتنزيل نفسه يعمل
-    let probe_args = |browser: bool| {
-        let mut args = tools::ytdlp_base_args(&tools);
-        let cookies = cookie_args(&app, &s).impersonating(browser);
-        args.extend(cookies.iter().cloned());
-        // --flat-playlist: عناصر القائمة دون فتح كل واحد منها (لا يؤثّر على رابط فيديو واحد)
-        args.extend(["-J".to_string(), "--flat-playlist".to_string(), "--".to_string(), url.clone()]);
-        (args, cookies)
-    };
-    let browser = wants_browser(&site);
-    let (args, _cookies) = probe_args(browser);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-
-    let (mut ok, mut out, mut err) = run_probe(&tools, &args, replace.unwrap_or(false)).await?;
-    // 403 أو Cloudflare: مرة بتقمّص Chrome، ويتذكّر الموقع لتنزيله (R3-F6)
-    if !ok && !browser && friendly_ytdlp_error(&err).code == "forbidden" && tools::can_impersonate(&tools).await {
-        let (again, _cookies_again) = probe_args(true);
-        let again: Vec<&str> = again.iter().map(String::as_str).collect();
-        (ok, out, err) = run_probe(&tools, &again, replace.unwrap_or(false)).await?;
-        if ok {
-            remember_browser(&site);
+    // الحساب المضاف عند الحاجة وحدها: القراءة بدونه أولًا
+    let mut used = first_attempt(&site, &s);
+    let (mut ok, mut out, mut err) = read_link(&app, &tools, &url, &used, replace.unwrap_or(false)).await?;
+    if starts_without(&site, &s)
+        && let Some(code) = probe_failure(ok, &out, &err).filter(|c| account_may_help(c))
+        && playlist::redirected_to(&err).and_then(playlist::spotify_embed_url).is_none()
+    {
+        log::info!("probe: {code}, reading once with the account");
+        let again = read_link(&app, &tools, &url, &s, replace.unwrap_or(false)).await?;
+        match probe_failure(again.0, &again.1, &again.2) {
+            None => {
+                remember_account(&site, code);
+                used = s;
+                (ok, out, err) = again;
+            }
+            Some(c) if first_error_is_clearer(code, c) => {}
+            Some(_) => (ok, out, err) = again,
         }
     }
     if !ok {
@@ -671,7 +770,7 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
     let j: Value = serde_json::from_str(&out).map_err(|e| AppError::with_detail("probeParse", e.to_string()))?;
     // التنزيل بعدها يبدأ من هنا بدل قراءة الموقع مرة ثانية (المتقمّص لا: تقمّصه من سطر الأوامر لا من المعلومات)
     if !wants_browser(&site) {
-        keep_info(&site, &s, &j, &out);
+        keep_info(&site, &used, &j, &out);
     }
     if j["_type"].as_str() == Some("playlist") {
         let entries = playlist::entries_from_ytdlp(&j);
@@ -747,13 +846,28 @@ pub async fn save_thumbnail(app: AppHandle, settings: State<'_, SettingsState>, 
     let url = validate_url(&url)?;
     let s = settings.0.lock_ok().clone();
     let tools = tools::resolve(&app)?;
-    let link = url.clone();
+    let first = first_attempt(&url, &s);
+    let done = thumbnail_once(&app, &first, &tools, &url).await;
+    match done {
+        Err(e) if starts_without(&url, &s) && account_may_help(e.code) => match thumbnail_once(&app, &s, &tools, &url).await {
+            Ok(file) => {
+                remember_account(&url, e.code);
+                Ok(file)
+            }
+            Err(again) if first_error_is_clearer(e.code, again.code) => Err(e),
+            Err(again) => Err(again),
+        },
+        done => done,
+    }
+}
+
+async fn thumbnail_once(app: &AppHandle, s: &Settings, tools: &Tools, url: &str) -> Result<String, AppError> {
     static N: AtomicU64 = AtomicU64::new(0);
-    let work = jobs_root(&app)?.join(format!("thumb-{}", N.fetch_add(1, Ordering::Relaxed)));
+    let work = jobs_root(app)?.join(format!("thumb-{}", N.fetch_add(1, Ordering::Relaxed)));
     let _ = tokio::fs::remove_dir_all(&work).await;
     tokio::fs::create_dir_all(&work).await?;
-    let mut a = tools::ytdlp_base_args(&tools);
-    let cookies = cookie_args(&app, &s);
+    let mut a = tools::ytdlp_base_args(tools);
+    let cookies = cookie_args(app, s);
     a.extend(cookies.iter().cloned());
     a.extend(single_item());
     a.extend(["--skip-download", "--write-thumbnail", "--convert-thumbnails", "jpg", "-P"].map(String::from));
@@ -763,19 +877,19 @@ pub async fn save_thumbnail(app: AppHandle, settings: State<'_, SettingsState>, 
         "%(title).150B.%(ext)s".into(),
         "--windows-filenames".into(),
         "--".into(),
-        url,
+        url.to_string(),
     ]);
     // من المعاينة الحديثة إن وُجدت، وإن لم تنجح فمن الرابط
-    let info = InfoFile::of(&link, &s, &work);
+    let info = InfoFile::of(url, s, &work);
     let mut done = Err(AppError::new("noThumbnail"));
     if let Some(info) = &info {
         let mut quick = a.clone();
         info.replace_url(&mut quick);
-        done = thumbnail_into(&app, &s, &tools, &quick, &work).await;
+        done = thumbnail_into(app, s, tools, &quick, &work).await;
     }
     // مخرج واحد لكل الحالات: مجلد العمل لا يبقى بعد مهلة أو خطأ
     if done.is_err() {
-        done = thumbnail_into(&app, &s, &tools, &a, &work).await;
+        done = thumbnail_into(app, s, tools, &a, &work).await;
     }
     let _ = tokio::fs::remove_dir_all(&work).await;
     done

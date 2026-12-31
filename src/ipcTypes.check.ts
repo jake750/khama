@@ -33,4 +33,7 @@ export const checks: true[] = [
   true as Keys<api.Cue, rs.Cue>,
   true as Keys<api.Word, rs.Word>,
   true as Keys<api.SampleEstimate, rs.SampleEstimate>,
+  true as Keys<api.CookieSite, rs.CookieSite>,
+  true as Keys<api.SavedCookies, rs.SavedCookies>,
+  true as Keys<api.StoredData, rs.StoredData>,
 ];

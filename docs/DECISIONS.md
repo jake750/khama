@@ -144,3 +144,21 @@ Format: **Decision** · Why · Instead of · Revisit when
 - **Start**: no style recalculation when the saved theme is already on, and the four font weights are requested before the first paint.
 - **Tool versions are kept while the file's size and date don't change**, so opening Settings runs nothing.
 - **Revisit when**: FFmpeg changes either ProRes encoder, or sites start to offer better AAC.
+
+### D25. Privacy and security, six features (0.3.78)
+- **The user chose the first six of nine suggestions.** Not chosen: build provenance, Windows code signing, a narrower Android FileProvider.
+- **Location is removed from converted videos by default**; date and the rest stay. **Instead of** dropping all metadata, which editors use to sort clips.
+- **Cookies only when a site asks, on by default**: signed out first, then one retry with the account. Sites that needed it are remembered until Khama closes. **Cost**: a site that gives signed-in users more (quality, playlist items) without failing needs the option off; the hint says so.
+- **DPAPI on Windows only.** macOS and Linux keychains need another dependency and prompt the user; there the file is readable by the user's account alone, and the interface says it is not encrypted.
+- **`khama://` links wait for a click**, with the site name, before any connection.
+- **Private is a button on the download, not a setting**: on until it is turned off or Khama closes.
+- **History is kept forever by default**; a shorter period says how many entries it removes first.
+- **Revisit when**: a keychain crate covers macOS and Linux without a prompt, or users report missing quality with cookies on demand.
+
+### D26. A current yt-dlp inside the APK (0.3.78)
+- **The phone ran the yt-dlp that ships in youtubedl-android 0.18.1 (published 16 November 2025)**, with no newer library release, and automatic updates were off on the phone. Sites change every few weeks: on two links that failed for the user it listed about half the formats the current release lists (18 of 34, 15 of 27), with a warning that YouTube withheld some.
+- **The APK carries the yt-dlp release pinned in `scripts/binaries.lock.json`** (3 MB, SHA-256 checked at build time by `node scripts/fetch-binaries.mjs android`). `ToolsPlugin.kt` puts it in place when it is newer than the one on the phone, and keeps a newer one the user updated to.
+- **The weekly update is offered on the phone too**, still off until the user turns it on.
+- **On the phone the link list shows the title and picture from the site's public oEmbed address**, not from a full yt-dlp run per link. Sites without one still go through yt-dlp. **Cost**: no duration in that list on the phone.
+- **YouTube links on the phone are read with yt-dlp's `visionos` client first**, which needs no JavaScript. Measured on an Android emulator: 4 s instead of 32 s per link (76 s while the device was busy, against a 90 s limit), with the same qualities up to 2160p. QuickJS alone took 15 s of that. A refusal reads the link again in full, once. **Not on the computer**: Deno is fast there and the full way lists a few more audio formats. **Not with an account**: that client takes no cookies.
+- **Revisit when**: youtubedl-android publishes a release with a current yt-dlp and a newer QuickJS, or YouTube closes that client.

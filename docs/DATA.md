@@ -19,10 +19,10 @@ On Android all of it lives inside the app and goes away with it.
 | File | Folder | What it holds | Written by |
 |---|---|---|---|
 | `settings.json` | Config | All settings. `schemaVersion` says which migrations already ran. | `settings.rs` |
-| `history.json` | Config | Finished downloads and conversions (newest first, up to 1000). | `history.rs` |
-| `scheduled.json` | Config | Downloads waiting for their scheduled time. | `history.rs` |
+| `history.json` | Config | Finished downloads and conversions (newest first, up to 1000; older than the "Keep History for" setting are removed). Private downloads are never written here. | `history.rs` |
+| `scheduled.json` | Config | Downloads waiting for their scheduled time. A private one is here, with its link, until it starts. | `history.rs` |
 | `counters.json` | Config | The last number used by `{n}` in file names, per folder. Replaced the old `counter.txt`, which is migrated once and deleted. | `settings.rs` |
-| `cookies.txt` | Config | Cookies you saved for sign-in sites (Netscape format). Delete it from Settings → Cookies. | `settings.rs` |
+| `cookies.txt` | Config | Cookies of the sites you chose to keep. On Windows it is encrypted with your Windows account (DPAPI), so it can't be read on another computer or account. On macOS, Linux and Android it is plain text that only your user account (or the app) can read. Remove one site or all of them from Settings → Cookies. | `cookies.rs`, `vault.rs` |
 | `watch-scans.json` | Config | Which files a watch folder already converted, so they aren't redone. | `convert/watcher.rs` |
 | `bin/` | Data | yt-dlp downloaded by "Update yt-dlp". Used instead of the bundled one when present. | `tools.rs` |
 | `ai/` | Data | The AI clean-up model (`UVR-MDX-NET-Voc_FT.onnx`, ~140 MB) and its runtime. | `separate.rs` |
@@ -31,6 +31,10 @@ On Android all of it lives inside the app and goes away with it.
 Every JSON file is written atomically (`persist.rs`: write to `.tmp`, then rename), so a crash never leaves half a file. A file that can't be read falls back to defaults and the problem is logged.
 
 كل ملف JSON يُكتب دفعة واحدة (إلى `.tmp` ثم إعادة تسمية)، فلا يبقى ملف نصف مكتوب بعد انهيار. والملف الذي لا يُقرأ يُستبدل بالقيم الافتراضية ويُسجَّل الخطأ.
+
+**Erase all my data** (Settings → Privacy & security) deletes the history, scheduled downloads, cookies, settings, projects, counters, watch scans, unfinished downloads, saved analyses, the error log and the web view's storage. It keeps downloaded and converted files, `bin/`, `ai/`, the language, the theme and the layout direction. It refuses while a job is running (`eraseBusy`).
+
+**امسح كل شيء** يحذف كل ما سبق ويُبقي ملفاتك والأدوات ونماذج الذكاء الاصطناعي واللغة والمظهر.
 
 ## Settings schema · مخطط الإعدادات
 

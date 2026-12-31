@@ -15,7 +15,7 @@
 //!   khama-bench silence <audio|video> [--opts '<ConvertOptions json>']
 //!       Finds the silences as the "Find silences" preset does. Prints JSON {threshold_db, count, silences}.
 //!
-//!   khama-bench clip <video> <out.mp4> [--opts '<ConvertOptions json>'] [--auto-cuts] [--preset id] [--ai <dir>]
+//!   khama-bench clip <video> <out.mp4> [--opts '<ConvertOptions json>'] [--auto-cuts] [--keep-location] [--preset id] [--ai <dir>]
 //!       Exports one clip the way the app does: the voice is separated first when removeMusic is set,
 //!       then the converter plan runs (edit_h264 by default). --auto-cuts finds the silences in
 //!       [start, end] and removes them with 0.15 s kept on each side. Prints JSON timings and lengths.
@@ -71,7 +71,7 @@ fn main() {
             eprintln!("       khama-bench topics <video> <subs> [--opts json]");
             eprintln!("       khama-bench silence <audio|video> [--opts json]");
             eprintln!("       khama-bench separate <audio> [--voice v.wav] [--music m.wav] [--opts json] [--ai dir]");
-            eprintln!("       khama-bench clip <video> <out> [--opts json] [--auto-cuts] [--preset id] [--ai dir]");
+            eprintln!("       khama-bench clip <video> <out> [--opts json] [--auto-cuts] [--keep-location] [--preset id] [--ai dir]");
             eprintln!("       khama-bench info <file>...");
             eprintln!("       khama-bench entries <yt-dlp.json>");
             std::process::exit(2);
@@ -279,6 +279,7 @@ fn clip_cmd(ff: PathBuf, mut args: Vec<String>) {
     let preset_id = take(&mut args, "--preset").unwrap_or_else(|| "edit_h264".into());
     let ai = ai_dir(&mut args);
     let auto_cuts = args.iter().position(|a| a == "--auto-cuts").map(|i| args.remove(i)).is_some();
+    let keep_location = args.iter().position(|a| a == "--keep-location").map(|i| args.remove(i)).is_some();
     let input = PathBuf::from(args.first().expect("video path"));
     let output = PathBuf::from(args.get(1).expect("output path"));
     let info = probe(&ff, &input);
@@ -327,7 +328,9 @@ fn clip_cmd(ff: PathBuf, mut args: Vec<String>) {
         sep_s = t.elapsed().as_secs_f64();
         o.replace_audio = Some(wav.to_string_lossy().into_owned());
     }
-    let plan = build_plan(&p, &o, std::slice::from_ref(&info), &[], &output, None).expect("plan");
+    let mut plan = build_plan(&p, &o, std::slice::from_ref(&info), &[], &output, None).expect("plan");
+    // as the app does by default (Settings.strip_location)
+    set_tags(&mut plan.args, std::slice::from_ref(&info), !keep_location);
     let t = Instant::now();
     let st = Command::new(&ff)
         .args(&plan.args)

@@ -1469,6 +1469,8 @@ mod frame_tests {
             subtitles: 0,
             thumbnail: None,
             issues: vec![],
+            location: vec![],
+            created: None,
         }
     }
 

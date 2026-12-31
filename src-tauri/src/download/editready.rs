@@ -132,10 +132,12 @@ pub(super) fn check_from_probe(j: &Value) -> MediaCheck {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn convert_for_editing(
     app: &AppHandle,
     id: u64,
     tools: &Tools,
+    req: &DownloadRequest,
     input: &Path,
     out_dir: &Path,
     check: &MediaCheck,
@@ -161,7 +163,10 @@ pub(super) async fn convert_for_editing(
         Ok(None) => false,
     };
     if let Some(enc) = hw.as_deref().filter(|_| hw_failed) {
-        log::warn!("edit-ready: {enc} failed, retrying on the CPU: {:?}", first.as_ref().err());
+        log::warn!(
+            "edit-ready: {enc} failed, retrying on the CPU: {:?}",
+            first.as_ref().err().map(|e| req.loggable(&format!("{e:?}")))
+        );
         let _ = std::fs::remove_file(&output);
         return encode_for_editing(app, id, tools, &editready_args(input, &output, check, None), check, cancel).await;
     }
