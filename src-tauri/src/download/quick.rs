@@ -15,7 +15,6 @@ pub struct QuickInfo {
 
 /// (اسم الموقع، رابط oEmbed) لرابط فيديو واحد من موقع يقدّمه علنًا. None = ننتظر yt-dlp.
 /// قوائم وقنوات لا: عنوانها هنا لا يقول شيئًا عن عناصرها. والطلب للموقع الذي سيقرؤه yt-dlp بعده، لا لطرف آخر
-#[cfg_attr(mobile, allow(dead_code))]
 pub(super) fn oembed(link: &str) -> Option<(&'static str, String)> {
     let u = tauri::Url::parse(link).ok()?;
     let host = u.host_str()?.to_ascii_lowercase();
@@ -62,7 +61,6 @@ pub(super) fn oembed(link: &str) -> Option<(&'static str, String)> {
     Some((site, q.into()))
 }
 
-#[cfg_attr(mobile, allow(dead_code))]
 pub(super) fn parse_oembed(site: &str, body: &[u8]) -> Option<QuickInfo> {
     let j: Value = serde_json::from_slice(body).ok()?;
     let text = |k: &str| j[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
@@ -76,10 +74,12 @@ pub(super) fn parse_oembed(site: &str, body: &[u8]) -> Option<QuickInfo> {
 
 /// None في كل حال غير الناجحة (موقع آخر، فيديو خاص، لا شبكة): المعاينة الكاملة تأتي بعدها على أي حال
 #[tauri::command]
-pub async fn quick_info(url: String) -> Option<QuickInfo> {
+pub async fn quick_info(app: AppHandle, url: String) -> Option<QuickInfo> {
     let url = validate_url(&url).ok()?;
+    let (site, ask) = oembed(&url)?;
     #[cfg(desktop)]
     {
+        let _ = app;
         const MAX: usize = 256 * 1024;
         static HTTP: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
         let http = HTTP
@@ -93,7 +93,6 @@ pub async fn quick_info(url: String) -> Option<QuickInfo> {
                     .ok()
             })
             .as_ref()?;
-        let (site, ask) = oembed(&url)?;
         let mut r = http.get(ask).send().await.ok().filter(|r| r.status().is_success())?;
         let mut body = Vec::new();
         while let Some(part) = r.chunk().await.ok()? {
@@ -104,10 +103,14 @@ pub async fn quick_info(url: String) -> Option<QuickInfo> {
         }
         parse_oembed(site, &body)
     }
+    // بشبكة أندرويد نفسها: لا مكتبة شبكة في Rust على الهاتف
     #[cfg(mobile)]
     {
-        let _ = url;
-        None
+        let body = tauri::async_runtime::spawn_blocking(move || crate::mobile::fetch_text(&app, &ask))
+            .await
+            .ok()?
+            .ok()?;
+        parse_oembed(site, body.as_bytes())
     }
 }
 

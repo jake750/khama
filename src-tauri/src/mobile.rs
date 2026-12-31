@@ -212,6 +212,25 @@ pub fn fetch_file(app: &AppHandle, url: &str, dest: &Path) -> Result<(), AppErro
         .map_err(|e| AppError::with_detail("aiDownload", e.to_string()))
 }
 
+#[derive(Serialize)]
+struct FetchTextArgs<'a> {
+    url: &'a str,
+}
+
+#[derive(Debug, Deserialize)]
+struct FetchedText {
+    text: String,
+}
+
+/// رد نصي صغير (عنوان الفيديو من oEmbed): ‏https فقط، وبحد للحجم والوقت في ToolsPlugin.kt
+pub fn fetch_text(app: &AppHandle, url: &str) -> Result<String, AppError> {
+    bridge(app)?
+        .0
+        .run_mobile_plugin::<FetchedText>("fetchText", FetchTextArgs { url })
+        .map(|r| r.text)
+        .map_err(|e| AppError::with_detail("network", e.to_string()))
+}
+
 pub fn cancel_fetch(app: &AppHandle) {
     if let Ok(b) = bridge(app) {
         let _ = b.0.run_mobile_plugin::<serde_json::Value>("cancelFetch", ());

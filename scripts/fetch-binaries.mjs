@@ -11,6 +11,8 @@
 // الاستخدام:
 //   node scripts/fetch-binaries.mjs                       ← لنظام جهازك
 //   node scripts/fetch-binaries.mjs aarch64-apple-darwin  ← لنظام آخر (يُستخدم في CI)
+//   node scripts/fetch-binaries.mjs android               ← yt-dlp وحده داخل APK (الباقي من youtubedl-android)
+//   node scripts/fetch-binaries.mjs --update-lock --ytdlp-only ← yt-dlp وحده إلى أحدث إصدار
 //   node scripts/fetch-binaries.mjs --force               ← أعد التنزيل
 //   node scripts/fetch-binaries.mjs --update-lock         ← ابحث عن أحدث الإصدارات واكتب ملف القفل
 //                                                           (راجع الفرق ثم اعمل commit)
@@ -172,6 +174,23 @@ async function latestAutobuild(repo) {
   return rel;
 }
 
+/** yt-dlp لأندرويد: نسخة Python المضغوطة، تشغّلها Python التي في المكتبة */
+const androidYtdlp = async (ytBase) => ({
+  ytdlp: { url: `${ytBase}/yt-dlp`, sha256: await expectedHash(`${ytBase}/SHA2-256SUMS`, "yt-dlp") },
+});
+
+async function updateYtdlpOnly() {
+  const lock = JSON.parse(fs.readFileSync(LOCK, "utf8"));
+  const yt = (await github("yt-dlp/yt-dlp/releases/latest")).tag_name;
+  const ytBase = `https://github.com/yt-dlp/yt-dlp/releases/download/${yt}`;
+  for (const [t, src] of Object.entries(SOURCES))
+    lock.targets[t].ytdlp = { url: `${ytBase}/${src.ytdlp}`, sha256: await expectedHash(`${ytBase}/SHA2-256SUMS`, src.ytdlp) };
+  lock.targets.android = await androidYtdlp(ytBase);
+  lock.versions["yt-dlp"] = yt;
+  fs.writeFileSync(LOCK, JSON.stringify(lock, null, 2) + "\n");
+  console.log(`✔ yt-dlp ${yt}`);
+}
+
 async function updateLock() {
   const yt = (await github("yt-dlp/yt-dlp/releases/latest")).tag_name;
   const ytBase = `https://github.com/yt-dlp/yt-dlp/releases/download/${yt}`;
@@ -203,6 +222,7 @@ async function updateLock() {
       ffmpeg,
     };
   }
+  targets.android = await androidYtdlp(ytBase);
   const lock = {
     comment: "يُكتب بـ node scripts/fetch-binaries.mjs --update-lock — لا تعدّله يدويًا",
     versions: { "yt-dlp": yt, deno, ffmpeg: Object.fromEntries(Object.entries(builds).map(([r, b]) => [r, b.tag_name])) },
@@ -214,13 +234,30 @@ async function updateLock() {
 
 if (args.includes("--update-lock")) {
   try {
-    await updateLock();
+    await (args.includes("--ytdlp-only") ? updateYtdlpOnly() : updateLock());
   } catch (e) {
     console.error(`✖ ${e.message}`);
     process.exitCode = 1;
   }
+} else if (args.includes("android")) {
+  await fetchAndroid();
 } else {
   await fetchAll();
+}
+
+async function fetchAndroid() {
+  const lock = JSON.parse(fs.readFileSync(LOCK, "utf8"));
+  const dir = path.join(ROOT, "src-tauri", "gen", "android", "app", "src", "main", "assets", "ytdlp");
+  try {
+    const buf = await fetchLocked(lock.targets.android.ytdlp);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "yt-dlp"), buf);
+    fs.writeFileSync(path.join(dir, "version.txt"), lock.versions["yt-dlp"]);
+    console.log(`✔ yt-dlp ${lock.versions["yt-dlp"]} داخل APK`);
+  } catch (e) {
+    console.error(`✖ ${e.message}`);
+    process.exitCode = 1;
+  }
 }
 
 // ---------- التنزيل ----------

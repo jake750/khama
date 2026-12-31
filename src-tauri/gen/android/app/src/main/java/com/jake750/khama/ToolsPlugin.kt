@@ -44,6 +44,11 @@ class FetchArgs {
 }
 
 @InvokeArg
+class FetchTextArgs {
+    lateinit var url: String
+}
+
+@InvokeArg
 class InstallArgs {
     lateinit var path: String
 }
@@ -75,6 +80,7 @@ class ToolsPlugin(private val activity: Activity) : Plugin(activity) {
                 FFmpeg.init(ctx)
                 // نفس المسارات التي تستعملها المكتبة داخليًا
                 val base = File(ctx.noBackupFilesDir, "youtubedl-android")
+                refreshYtdlp(ctx, File(File(base, "yt-dlp"), "yt-dlp"))
                 val packages = File(base, "packages")
                 val bin = ctx.applicationInfo.nativeLibraryDir
                 val python = File(packages, "python").absolutePath
@@ -99,6 +105,64 @@ class ToolsPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(ret)
             } catch (e: Throwable) {
                 invoke.reject(e.message ?: e.toString())
+            }
+        }
+    }
+
+    /**
+     * نسخة yt-dlp التي في المكتبة عمرها عمر إصدار المكتبة (نوفمبر 2025)، والمواقع تتغيّر كل أسابيع فيفشل التنزيل.
+     * نضع مكانها النسخة المثبّتة ببصمتها في scripts/binaries.lock.json إن كانت أحدث مما على الجهاز
+     * (وما حدّثه المستخدم بنفسه إلى أحدث منها يبقى). فشل النسخ لا يمنع التشغيل: تبقى القديمة.
+     */
+    private fun refreshYtdlp(ctx: android.content.Context, target: File) {
+        try {
+            val date = Regex("\\d{4}\\.\\d{2}\\.\\d{2}")
+            fun ver(s: String?) = s?.let { date.find(it)?.value } ?: ""
+            val mark = File(target.parentFile, "khama-bundled.txt")
+            val ours = ver(ctx.assets.open("ytdlp/version.txt").use { it.readBytes().decodeToString() })
+            val here = maxOf(ver(YoutubeDL.versionName(ctx)), if (mark.exists()) ver(mark.readText()) else "")
+            if (ours <= here && target.exists()) return
+            val tmp = File(target.parentFile, "yt-dlp.new")
+            ctx.assets.open("ytdlp/yt-dlp").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            if (!tmp.renameTo(target)) throw IllegalStateException("rename failed")
+            mark.writeText(ours)
+        } catch (e: Throwable) {
+            android.util.Log.w("Khama", "bundled yt-dlp not applied", e)
+        }
+    }
+
+    /** رد نصي صغير من https (عنوان الفيديو): أربع ثوانٍ و256 KB على الأكثر، والتحويلات داخل https وحدها */
+    @Command
+    fun fetchText(invoke: Invoke) {
+        val args = invoke.parseArgs(FetchTextArgs::class.java)
+        thread {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL(args.url)
+                if (url.protocol != "https") throw IllegalArgumentException("https only")
+                conn = url.openConnection() as HttpURLConnection
+                conn.connectTimeout = 4000
+                conn.readTimeout = 4000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                if (conn.responseCode != 200) throw IllegalStateException("HTTP ${conn.responseCode}")
+                val max = 256 * 1024
+                val out = java.io.ByteArrayOutputStream()
+                conn.inputStream.use { input ->
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > max) throw IllegalStateException("too big")
+                    }
+                }
+                val ret = JSObject()
+                ret.put("text", out.toString("UTF-8"))
+                invoke.resolve(ret)
+            } catch (e: Throwable) {
+                invoke.reject(e.message ?: e.toString())
+            } finally {
+                conn?.disconnect()
             }
         }
     }

@@ -21,7 +21,7 @@
 | JavaScript داخل WebView التطبيق | 0 | لا واجهة في yt-dlp لاستدعائه، ويحتاج تعديل yt-dlp نفسه. |
 | بلا محرّك | 0 | يوتيوب أهم مصدر للمستخدمين، وفشله يُسقط فكرة التطبيق. |
 
-Deno هو المحرّك الذي يوصي به yt-dlp ويختبره أولًا، لذلك اخترناه رغم حجمه. على الهاتف لا يوجد Deno: yt-dlp يعمل عبر Python المضمّن مع QuickJS.
+Deno هو المحرّك الذي يوصي به yt-dlp ويختبره أولًا، لذلك اخترناه رغم حجمه. على الهاتف لا يوجد Deno: yt-dlp يعمل عبر Python المضمّن مع QuickJS. ونسخة yt-dlp نفسها تأتي من `scripts/binaries.lock.json` لا من المكتبة (`node scripts/fetch-binaries.mjs android` قبل بناء APK، D26).
 
 ## ort (ONNX Runtime) نسخة مرشّحة (T-38)
 

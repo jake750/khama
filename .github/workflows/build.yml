@@ -239,7 +239,8 @@ jobs:
       - name: Build APK
         env:
           KHAMA_KEY_PASSWORD: ${{ secrets.KHAMA_KEY_PASSWORD }}
-        run: npx tauri android build --apk --split-per-abi --target aarch64 --ci
+        # yt-dlp الحديث داخل APK: نسخة مكتبة أندرويد قديمة فتفشل بها المواقع
+        run: node scripts/fetch-binaries.mjs android && npx tauri android build --apk --split-per-abi --target aarch64 --ci
 
       - name: Name and verify APK
         run: |

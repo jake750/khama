@@ -33,6 +33,7 @@ Run `npm run release` (see `CLAUDE.md`). It raises `version` in `tauri.conf.json
 From the repo root (it is on `main`):
 ```powershell
 npm install
+node scripts/fetch-binaries.mjs android   # current yt-dlp inside the APK (D26)
 npx tauri android build --apk --split-per-abi
 ```
 Output (signed, per architecture):
