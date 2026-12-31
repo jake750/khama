@@ -33,6 +33,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      # بناء خامة يطلب وجود الأدوات، ولا يشغّلها شيء هنا
+      - name: Placeholder bundled tools
+        working-directory: src-tauri
+        run: |
+          t=x86_64-unknown-linux-gnu
+          mkdir -p binaries/ffmpeg/bin
+          touch binaries/khama-yt-dlp-$t binaries/khama-deno-$t binaries/ffmpeg/bin/ffmpeg
+          chmod +x binaries/khama-*
       - name: Rust nightly
         run: rustup toolchain install nightly --profile minimal --component llvm-tools
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
