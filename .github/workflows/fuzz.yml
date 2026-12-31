@@ -1,0 +1,83 @@
+# الاختبار الموجّه بالتغطية (cargo-fuzz) لكل ما يقرأ نصًّا من خارج خامة: src-tauri/src/fuzz.rs.
+# الفحص العشوائي القصير يعمل مع كل push (check.yml)؛ هذا أطول، ويقيس كم من كود القارئات وصل إليه.
+# النتيجة جدول في صفحة التشغيل. مدخل يُسقط خامة يُفشل الفحص ويُرفع ملفه. يدويًا: Actions ← Fuzz ← Run workflow.
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "41 4 * * 3" # كل أربعاء
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: ثوانٍ لكل قارئ
+        default: "600"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SECS: ${{ inputs.seconds || '600' }}
+      READERS: links secrets cookies subtitles tool_output web_pages signature backup
+    defaults:
+      run:
+        working-directory: src-tauri/fuzz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Rust nightly
+        run: rustup toolchain install nightly --profile minimal --component llvm-tools
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri/fuzz -> target
+      - name: cargo-fuzz 0.13.2
+        env:
+          SHA256: b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c
+        run: |
+          curl -fsSL -o /tmp/cf.tar.gz https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz
+          echo "$SHA256  /tmp/cf.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/cf && tar -xzf /tmp/cf.tar.gz -C /tmp/cf && sudo install "$(find /tmp/cf -name cargo-fuzz -type f)" /usr/local/bin/
+      - name: Build with AddressSanitizer
+        run: cargo +nightly fuzz build readers
+      # أربعة معًا على أربعة معالجات
+      - name: Fuzz every reader
+        run: |
+          one() {
+            mkdir -p "corpus/$1" "seeds/$1" "artifacts/$1"
+            KHAMA_FUZZ=$1 KHAMA_SEEDS="seeds/$1" "$BIN" -runs=0 "seeds/$1" 2>/dev/null
+            KHAMA_FUZZ=$1 "$BIN" -max_total_time="$SECS" -timeout=2 -rss_limit_mb=2048 -print_final_stats=1 \
+              -artifact_prefix="artifacts/$1/" "corpus/$1" "seeds/$1" > "$1.log" 2>&1
+            code=$?
+            echo "$1 exit $code"; tail -n 25 "$1.log"
+            return $code
+          }
+          export -f one
+          BIN=$(find target -path '*release/readers' -type f | head -1); export BIN
+          printf '%s\n' $READERS | xargs -P 4 -I{} bash -c 'one {}'
+      - name: Random inputs, for comparison
+        working-directory: src-tauri
+        run: |
+          KHAMA_FUZZ_DUMP="$PWD/fuzz/random" cargo +nightly test -q --lib fuzz::
+      - name: Coverage of the readers
+        if: "!cancelled()"
+        run: |
+          cargo +nightly fuzz coverage readers seeds/links || true
+          python3 coverage.py | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          KHAMA_FUZZ: links
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: fuzz
+          path: |
+            src-tauri/fuzz/artifacts
+            src-tauri/fuzz/*.log
+            src-tauri/fuzz/coverage.json

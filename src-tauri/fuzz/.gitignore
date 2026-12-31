@@ -1,0 +1,8 @@
+target
+corpus
+seeds
+random
+artifacts
+coverage
+coverage.json
+*.log

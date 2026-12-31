@@ -1,0 +1,23 @@
+# الاختبار الموجّه بالتغطية: cargo +nightly fuzz run readers (على Linux، ويحتاج cargo-fuzz)
+[package]
+name = "khama-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.10"
+khama = { path = "..", features = ["fuzzing"] }
+
+[[bin]]
+name = "readers"
+path = "fuzz_targets/readers.rs"
+test = false
+doc = false
+bench = false
+
+# مستقل عن مشروع التطبيق: لا يدخل بناءه ولا ملف قفله
+[workspace]
