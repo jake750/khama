@@ -45,8 +45,9 @@ jobs:
           curl -fsSL -o /tmp/cf.tar.gz https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz
           echo "$SHA256  /tmp/cf.tar.gz" | sha256sum -c -
           mkdir -p /tmp/cf && tar -xzf /tmp/cf.tar.gz -C /tmp/cf && sudo install "$(find /tmp/cf -name cargo-fuzz -type f)" /usr/local/bin/
+      # نسخة cargo-fuzz الجاهزة مبنية على musl وتستهدفه إن لم يُحدَّد غيره
       - name: Build with AddressSanitizer
-        run: cargo +nightly fuzz build readers
+        run: cargo +nightly fuzz build --target x86_64-unknown-linux-gnu readers
       # أربعة معًا على أربعة معالجات
       - name: Fuzz every reader
         run: |
@@ -69,7 +70,7 @@ jobs:
       - name: Coverage of the readers
         if: "!cancelled()"
         run: |
-          cargo +nightly fuzz coverage readers seeds/links || true
+          cargo +nightly fuzz coverage --target x86_64-unknown-linux-gnu readers seeds/links || true
           python3 coverage.py | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           KHAMA_FUZZ: links
