@@ -120,6 +120,8 @@ fn is_bidi_mark(c: char) -> bool {
 pub fn parse(content: &str) -> Vec<Cue> {
     // «\r» وحده: نهاية الأسطر في ملفات ماك القديمة. كان الملف كله سطرًا واحدًا بلا جمل
     let content = content.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+    // من الملف كله لا من النص وحده: علامة خفية داخل سطر التوقيت كانت تجعله نصًّا في الجملة التي قبله
+    let content: String = content.chars().filter(|c| !is_bidi_mark(*c)).collect();
     let lines: Vec<&str> = content.lines().collect();
     // سطر بسطر لا بالفصل على «\n\n»: الفاصل بين الجمل قد يكون سطرًا فيه مسافات أو مفقودًا، فكانت
     // الجملة التالية تُدمج في نص سابقتها بتوقيتها، ويضيع وقتها
@@ -144,7 +146,7 @@ pub fn parse(content: &str) -> Vec<Cue> {
             text.push(lines[j]);
             j += 1;
         }
-        let text: String = text.join("\n").chars().filter(|c| !is_bidi_mark(*c)).collect();
+        let text = text.join("\n");
         // سطر نهايته قبل بدايته (ملف تالف): يُترك، وإلا كتبه القص والأقسام «10s --> 5s»
         if !text.trim().is_empty() && end >= start {
             cues.push(Cue { start, end, text });
@@ -196,12 +198,13 @@ fn rtl_line(line: &str) -> String {
     out
 }
 
-/// نص جملة كما يُكتب في الملف: سطر فارغ داخلها ينهيها عند كل مشغل (فيضيع ما بعده أو يصير جملة بلا توقيت)
+/// نص جملة كما يُكتب في الملف: سطر فارغ داخلها ينهيها عند كل مشغل (فيضيع ما بعده أو يصير جملة بلا توقيت)،
+/// و«-->» داخلها قد تصير توقيت جملة لم يكتبها أحد
 fn cue_text(text: &str) -> String {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
-        .map(rtl_line)
+        .map(|l| rtl_line(&l.replace("-->", "→")))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -260,6 +263,19 @@ mod tests {
     use super::*;
 
     /// فاصل فيه مسافات، أو بلا فاصل: جملتان لا جملة واحدة فيها توقيت الثانية
+    /// كشفه الاختبار العشوائي (fuzz.rs)
+    #[test]
+    fn hidden_marks_in_a_time_line_do_not_merge_cues() {
+        let cues = parse("1\n00:00:01,000 --> 00:00:03,000\nأول\n2\n00:00:04,000 --> \u{202e}00:00:06,000\nثانٍ\n");
+        assert_eq!(cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["أول", "ثانٍ"]);
+        let odd = [Cue {
+            start: 0.0,
+            end: 1.0,
+            text: "a\n00:00:05,000 --> 00:00:06,000".into(),
+        }];
+        assert_eq!(parse(&write(&odd)).len(), 1);
+    }
+
     #[test]
     fn parse_survives_blank_lines_with_spaces_or_missing() {
         for sep in ["\r\n \r\n", "\r\n"] {
