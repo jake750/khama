@@ -40,6 +40,7 @@ pub fn close(path: &Path) {
 }
 
 /// هل تعمل هذه الوسائط ونسخة yt-dlp معزولة؟ (النسخة المنتظرة تُعزل قبل أن تُعرف وسائطها)
+#[cfg_attr(mobile, allow(dead_code))]
 pub fn fits(args: &[&str]) -> bool {
     #[cfg(any(windows, target_os = "linux"))]
     return limits::downloader_fits(args.iter().copied());

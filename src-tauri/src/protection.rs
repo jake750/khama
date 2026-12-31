@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::{
     errors::{AppError, LockExt},
-    integrity, sandbox, settings, tools, vault,
+    sandbox, settings, tools, vault,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -105,7 +105,12 @@ async fn isolation(app: &AppHandle) -> ProtectionState {
 pub async fn protections(app: AppHandle) -> Result<Vec<Protection>, AppError> {
     let handle = app.clone();
     let (tools_state, encryption, file_type) = tauri::async_runtime::spawn_blocking(move || {
-        let tools = if integrity::knows_tools() {
+        // على الهاتف الأدوات داخل APK موقّع يفحصه النظام، ولا بصمات لها عندنا
+        #[cfg(desktop)]
+        let known = crate::integrity::knows_tools();
+        #[cfg(mobile)]
+        let known = false;
+        let tools = if known {
             works(tools::check_files(&handle).is_ok())
         } else {
             Missing
