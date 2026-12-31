@@ -7,7 +7,7 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
-    version: "0.3.78",
+    version: "0.3.79",
     en: [
       "Converted videos no longer carry the place they were filmed (the GPS position phones write inside the file). The filming date is now kept, and you can turn this off.",
       "New «Private» button next to Download: the download stays out of History, notifications and the error log.",

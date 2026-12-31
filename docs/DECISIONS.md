@@ -145,7 +145,7 @@ Format: **Decision** · Why · Instead of · Revisit when
 - **Tool versions are kept while the file's size and date don't change**, so opening Settings runs nothing.
 - **Revisit when**: FFmpeg changes either ProRes encoder, or sites start to offer better AAC.
 
-### D25. Privacy and security, six features (0.3.78)
+### D25. Privacy and security, six features (0.3.79)
 - **The user chose the first six of nine suggestions.** Not chosen: build provenance, Windows code signing, a narrower Android FileProvider.
 - **Location is removed from converted videos by default**; date and the rest stay. **Instead of** dropping all metadata, which editors use to sort clips.
 - **Cookies only when a site asks, on by default**: signed out first, then one retry with the account. Sites that needed it are remembered until Khama closes. **Cost**: a site that gives signed-in users more (quality, playlist items) without failing needs the option off; the hint says so.
@@ -155,7 +155,7 @@ Format: **Decision** · Why · Instead of · Revisit when
 - **History is kept forever by default**; a shorter period says how many entries it removes first.
 - **Revisit when**: a keychain crate covers macOS and Linux without a prompt, or users report missing quality with cookies on demand.
 
-### D26. A current yt-dlp inside the APK (0.3.78)
+### D26. A current yt-dlp inside the APK (0.3.79)
 - **The phone ran the yt-dlp that ships in youtubedl-android 0.18.1 (published 16 November 2025)**, with no newer library release, and automatic updates were off on the phone. Sites change every few weeks: on two links that failed for the user it listed about half the formats the current release lists (18 of 34, 15 of 27), with a warning that YouTube withheld some.
 - **The APK carries the yt-dlp release pinned in `scripts/binaries.lock.json`** (3 MB, SHA-256 checked at build time by `node scripts/fetch-binaries.mjs android`). `ToolsPlugin.kt` puts it in place when it is newer than the one on the phone, and keeps a newer one the user updated to.
 - **The weekly update is offered on the phone too**, still off until the user turns it on.
