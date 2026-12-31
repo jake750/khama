@@ -401,7 +401,7 @@ async fn model_intact(m: &SepModel, model: &Path) -> bool {
 
 /// الثواني الباقية بنسبة ما مضى إلى ما أُنجز. قبل 2% أو أول 3 ثوانٍ التقدير قفزات، فلا نعرضه
 pub(crate) fn separation_eta(elapsed: f64, percent: f64) -> Option<f64> {
-    (percent >= 2.0 && elapsed >= 3.0 && percent < 100.0).then(|| elapsed * (100.0 - percent) / percent)
+    (percent >= 2.0 && elapsed >= 3.0 && percent < 100.0).then_some(elapsed * (100.0 - percent) / percent)
 }
 
 /// هل النموذج (والمكتبة على الكمبيوتر) موجودان؟ فحص سريع بالوجود والحجم لا بالبصمة،

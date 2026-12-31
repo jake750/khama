@@ -154,7 +154,7 @@ impl Media {
 fn fraction(s: &str) -> Option<f64> {
     let (a, b) = s.split_once('/')?;
     let (a, b): (f64, f64) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
-    (b > 0.0 && a > 0.0).then(|| a / b).filter(|v| v.is_finite())
+    (b > 0.0 && a > 0.0).then_some(a / b).filter(|v| v.is_finite())
 }
 
 /// من JSON الذي يكتبه `ffprobe -show_format -show_streams`

@@ -54,7 +54,7 @@ pub(super) fn editready_args(input: &Path, output: &Path, check: &MediaCheck, hw
 pub(crate) fn fraction(s: &str) -> Option<f64> {
     let (a, b) = s.split_once('/')?;
     let (a, b) = (num(a)?, num(b)?);
-    (b > 0.0).then(|| a / b)
+    (b > 0.0).then_some(a / b)
 }
 
 /// هل الملف صالح كما هو لبرامج المونتاج؟

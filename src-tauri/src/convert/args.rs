@@ -9,7 +9,7 @@ pub(super) fn even(v: f64) -> u32 {
 pub(super) fn parse_aspect(a: &str) -> Option<f64> {
     let (x, y) = a.split_once(':')?;
     let (x, y) = (num(x)?, num(y)?);
-    (x > 0.0 && y > 0.0).then(|| x / y)
+    (x > 0.0 && y > 0.0).then_some(x / y)
 }
 
 pub(super) fn fps_expr(f: &str) -> Option<&'static str> {
