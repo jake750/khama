@@ -57,3 +57,7 @@ jobs:
         env:
           YTDLP: ${{ github.workspace }}/src-tauri/binaries/khama-yt-dlp-x86_64-unknown-linux-gnu
         run: '"$YTDLP" --simulate --no-warnings "https://www.youtube.com/watch?v=jNQXAC9IVRw"'
+      # إصلاحات أمنية منشورة ليست في نسخة FFmpeg المثبّتة: تنبيه في صفحة التشغيل، لا فشل
+      - name: FFmpeg vulnerabilities
+        continue-on-error: true
+        run: node scripts/ffmpeg-cves.mjs | tee -a "$GITHUB_STEP_SUMMARY"

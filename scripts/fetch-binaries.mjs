@@ -34,16 +34,16 @@ const force = args.includes("--force");
 
 // مصادر الإصدارات (يقرؤها --update-lock فقط؛ التنزيل العادي يقرأ ملف القفل)
 // بناءات FFmpeg (GPL، نسخة "shared" لتقليل الحجم):
-// Windows من yt-dlp/FFmpeg-Builds (التي يوصي بها yt-dlp)، و Linux من BtbN/FFmpeg-Builds
-// (المصدر الأصلي لتلك البناءات، لأن yt-dlp لا ينشر نسخة shared لـ Linux).
+// Windows وLinux من BtbN/FFmpeg-Builds، المصدر الأصلي لبناءات yt-dlp/FFmpeg-Builds. كان Windows من الثانية،
+// وبناؤها الشهري تأخّر شهرًا عن إصلاحات فك الترميز في ديسمبر 2026 (scripts/ffmpeg-cves.mjs).
 // نثبّت وسم autobuild-… (محتواه لا يتغيّر) لا "latest".
-// macOS: لا توجد بناءات رسمية، نستخدم martin-riedl.de (FFmpeg 9.0.2، لكل معمارية)
+// macOS: لا توجد بناءات رسمية، نستخدم martin-riedl.de (FFmpeg 9.1، لكل معمارية)
 const MRIEDL = "https://ffmpeg.martin-riedl.de/download/macos";
 
 const SOURCES = {
   "x86_64-pc-windows-msvc": {
     ytdlp: "yt-dlp.exe",
-    ffmpeg: { repo: "yt-dlp/FFmpeg-Builds", asset: /^ffmpeg-N-.*-win64-gpl-shared\.zip$/ },
+    ffmpeg: { repo: "BtbN/FFmpeg-Builds", asset: /^ffmpeg-N-.*-win64-gpl-shared\.zip$/ },
     deno: "deno-x86_64-pc-windows-msvc.zip",
   },
   "x86_64-unknown-linux-gnu": {
@@ -58,12 +58,12 @@ const SOURCES = {
   },
   "aarch64-apple-darwin": {
     ytdlp: "yt-dlp_macos",
-    ffmpeg: { mac: `${MRIEDL}/arm64/1789931890_9.0.2` },
+    ffmpeg: { mac: `${MRIEDL}/arm64/1795207104_9.1` },
     deno: "deno-aarch64-apple-darwin.zip",
   },
   "x86_64-apple-darwin": {
     ytdlp: "yt-dlp_macos",
-    ffmpeg: { mac: `${MRIEDL}/amd64/1789931006_9.0.2` },
+    ffmpeg: { mac: `${MRIEDL}/amd64/1795212433_9.1` },
     deno: "deno-x86_64-apple-darwin.zip",
   },
 };
@@ -156,20 +156,23 @@ async function github(pathname) {
 }
 
 /**
- * أحدث بناء تلقائي بوسم ثابت (لا "latest" الذي يتغيّر محتواه)، من بناءات آخر الشهر فقط:
- * المستودعان يحذفان البناءات اليومية بعد أسبوعين تقريبًا ويُبقيان بناء آخر يوم من كل شهر لسنتين،
+ * أحدث بناء تلقائي بوسم ثابت (لا "latest" الذي يتغيّر محتواه)، من آخر بناء في كل شهر فقط:
+ * المستودعان يحذفان البناءات اليومية بعد أسبوعين تقريبًا ويُبقيان آخر بناء من كل شهر لسنتين،
  * فوسم يومي في ملف القفل يعطي 404 بعد أيام ويوقف بناء الإصدارات كله
  */
-function isMonthEnd(tag) {
+function isKept(tag, today = new Date()) {
   const m = /^autobuild-(\d{4})-(\d{2})-(\d{2})/.exec(tag);
   if (!m) return false;
   const [y, mo, d] = m.slice(1).map(Number);
-  return new Date(Date.UTC(y, mo, 0)).getUTCDate() === d;
+  // شهر مضى: بقي منه بناؤه الأخير وحده، وقد لا يكون في آخر يوم (بناء 30 نوفمبر 2026 فشل فبقي 29).
+  // والأحدث أولًا في الترتيب، فلا يهم أن تكون بناءات أيامه الأخيرة ما زالت معروضة معه
+  const past = y * 12 + mo < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1;
+  return past || new Date(Date.UTC(y, mo, 0)).getUTCDate() === d;
 }
 
 async function latestAutobuild(repo) {
   const releases = await github(`${repo}/releases?per_page=100`);
-  const rel = releases.filter((r) => isMonthEnd(r.tag_name)).sort((a, b) => b.tag_name.localeCompare(a.tag_name))[0];
+  const rel = releases.filter((r) => isKept(r.tag_name)).sort((a, b) => b.tag_name.localeCompare(a.tag_name))[0];
   if (!rel) throw new Error(`لا يوجد autobuild لآخر الشهر في ${repo}`);
   return rel;
 }
