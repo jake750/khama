@@ -61,6 +61,14 @@ stripLocation: boolean,
  */
 historyDays: number, 
 /**
+ * تُحذف الكوكيز المحفوظة بعد هذا العدد من الأيام (0 = حتى يحذفها المستخدم)
+ */
+cookiesDays: number, 
+/**
+ * روابط إلى أجهزة في الشبكة المحلية (خادم وسائط في البيت). مرفوضة افتراضيًا (guard::check_public)
+ */
+allowLocalNetwork: boolean, 
+/**
  * هل قرأ المستخدم تنبيه حقوق المحتوى
  */
 acceptedNotice: boolean, 

@@ -49,6 +49,10 @@ pub struct Settings {
     pub strip_location: bool,
     /// كم يومًا يبقى التنزيل في السجلّ: 0 (دائمًا) أو 7 أو 30 أو 90
     pub history_days: u32,
+    /// تُحذف الكوكيز المحفوظة بعد هذا العدد من الأيام (0 = حتى يحذفها المستخدم)
+    pub cookies_days: u32,
+    /// روابط إلى أجهزة في الشبكة المحلية (خادم وسائط في البيت). مرفوضة افتراضيًا (guard::check_public)
+    pub allow_local_network: bool,
     /// هل قرأ المستخدم تنبيه حقوق المحتوى
     pub accepted_notice: bool,
     /// هل رأى المستخدم ترحيب أول فتح (وعرض جولة الخصائص)
@@ -152,6 +156,8 @@ impl Default for Settings {
             cookies_on_demand: true,
             strip_location: true,
             history_days: 0,
+            cookies_days: 0,
+            allow_local_network: false,
             accepted_notice: false,
             seen_tour: false,
             // في مجلد الحفظ افتراضيًا: «بجانب الأصل» قد يكتب ProRes ضخمًا على بطاقة الكاميرا نفسها (U-23)
@@ -385,6 +391,9 @@ fn sanitize(s: &mut Settings) {
     if !HISTORY_DAYS.contains(&s.history_days) {
         s.history_days = 0;
     }
+    if !HISTORY_DAYS.contains(&s.cookies_days) {
+        s.cookies_days = 0;
+    }
     pick(&mut s.convert_dest, &["source", "output"], &d.convert_dest);
     for p in &mut s.projects {
         pick(&mut p.kind, KINDS, &d.kind);
@@ -397,7 +406,7 @@ fn sanitize(s: &mut Settings) {
     s.mobile_folder = clean_folder_name(&s.mobile_folder);
 }
 
-/// مدد بقاء السجلّ في صفحة الخصوصية. قيمة أخرى = دائمًا: ملف إعدادات معدَّل بيوم واحد لا يمسح السجلّ
+/// مدد بقاء السجلّ والكوكيز في صفحة الخصوصية. قيمة أخرى = دائمًا: ملف إعدادات معدَّل بيوم واحد لا يمسح السجلّ
 const HISTORY_DAYS: &[u32] = &[0, 7, 30, 90];
 
 /// المتصفحات في قائمة الإعدادات (BROWSERS في SettingsView.tsx)
@@ -446,6 +455,7 @@ pub fn save_settings(
     apply(&app, &state, &queue, settings)?;
     // مدة أقصر للسجلّ تسري الآن لا عند الفتح التالي
     crate::history::prune(&app);
+    crate::cookies::expire(&app);
     Ok(())
 }
 
@@ -486,9 +496,10 @@ pub fn erase(app: &AppHandle) -> Result<(), AppError> {
     Ok(())
 }
 
-/// نسخة احتياطية من الإعدادات والمشاريع في ملف يختاره المستخدم (M-99). الكوكيز لا تُصدَّر
+/// نسخة احتياطية من الإعدادات والمشاريع في ملف يختاره المستخدم (M-99)، مشفّرة إن أعطى كلمة سر. الكوكيز لا تُصدَّر.
+/// async: اشتقاق المفتاح من كلمة السر جزء من الثانية بحساب كامل
 #[tauri::command]
-pub fn export_settings(state: tauri::State<SettingsState>, path: String) -> Result<(), AppError> {
+pub async fn export_settings(state: tauri::State<'_, SettingsState>, path: String, password: Option<String>) -> Result<(), AppError> {
     // ملف JSON فقط، ولا يُستبدل ملف موجود ليس JSON: أمر IPC يكتب في أي مسار كان يكفي
     // لكتابة نص فوق ‎~/.bashrc مثلًا لو حُقن كود في الواجهة (نموذج التهديد T-33)
     let target = Path::new(&path);
@@ -502,17 +513,44 @@ pub fn export_settings(state: tauri::State<SettingsState>, path: String) -> Resu
         ));
     }
     let json = serde_json::to_string_pretty(&*state.0.lock_ok()).expect("settings serialize");
-    crate::persist::write_atomic(Path::new(&path), json.as_bytes())?;
+    let text = match password {
+        Some(p) => protect_backup(&json, &p)?,
+        None => json,
+    };
+    crate::persist::write_atomic(Path::new(&path), text.as_bytes())?;
     Ok(())
 }
 
-/// يقرأ ملف إعدادات مصدَّرًا ويرجعه بعد الترقية والتنقية؛ الواجهة تحفظه بـ save_settings
+#[cfg(desktop)]
+fn protect_backup(json: &str, password: &str) -> Result<String, AppError> {
+    crate::backup::seal(json, password)
+}
+
+/// النسخ الاحتياطي على الكمبيوتر وحده
+#[cfg(mobile)]
+fn protect_backup(_: &str, _: &str) -> Result<String, AppError> {
+    Err(AppError::with_detail("badInput", "not on this device"))
+}
+
+/// يقرأ ملف إعدادات مصدَّرًا ويرجعه بعد الترقية والتنقية؛ الواجهة تحفظه بـ save_settings.
+/// ملف بكلمة سر بدون `password` = الخطأ backupLocked، فتسأل الواجهة عنها
 #[tauri::command]
-pub fn read_settings_file(path: String) -> Result<Settings, AppError> {
-    if fs::metadata(&path)?.len() > BACKUP_MAX {
+pub async fn read_settings_file(path: String, password: Option<String>) -> Result<Settings, AppError> {
+    read_backup(&path, password.as_deref())
+}
+
+fn read_backup(path: &str, password: Option<&str>) -> Result<Settings, AppError> {
+    if fs::metadata(path)?.len() > BACKUP_MAX {
         return Err(AppError::with_detail("settingsFile", "too large for a Khama backup"));
     }
-    let text = fs::read_to_string(&path)?;
+    #[cfg_attr(mobile, allow(unused_mut))]
+    let mut text = fs::read_to_string(path)?;
+    #[cfg(desktop)]
+    if crate::backup::is_sealed(&text) {
+        text = crate::backup::open(&text, password.ok_or_else(|| AppError::new("backupLocked"))?)?;
+    }
+    #[cfg(mobile)]
+    let _ = password;
     let mut s = parse_backup(&text)?;
     sanitize(&mut s);
     // مجلد مراقبة على مجلد مشترك في الشبكة من ملف مستورَد يبقى معطّلًا حتى يشغّله المستخدم: الفحص كل 4 ثوانٍ
@@ -530,7 +568,7 @@ pub fn read_settings_file(path: String) -> Result<Settings, AppError> {
 fn may_replace_backup(target: &Path) -> bool {
     match fs::symlink_metadata(target) {
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-        Ok(m) => m.is_file() && m.len() <= BACKUP_MAX && fs::read_to_string(target).is_ok_and(|t| parse_backup(&t).is_ok()),
+        Ok(m) => m.is_file() && m.len() <= BACKUP_MAX && fs::read_to_string(target).is_ok_and(|t| is_backup(&t)),
     }
 }
 
@@ -543,7 +581,15 @@ fn is_share_path(dir: &str) -> bool {
     d.starts_with("\\\\") && !d.starts_with("\\\\?\\") && !d.starts_with("\\\\.\\")
 }
 
-fn parse_backup(text: &str) -> Result<Settings, AppError> {
+fn is_backup(text: &str) -> bool {
+    #[cfg(desktop)]
+    if crate::backup::is_sealed(text) {
+        return true;
+    }
+    parse_backup(text).is_ok()
+}
+
+pub(crate) fn parse_backup(text: &str) -> Result<Settings, AppError> {
     let v: serde_json::Value = serde_json::from_str(text).map_err(|e| AppError::with_detail("settingsFile", e.to_string()))?;
     // ملف JSON آخر (ليس إعدادات خامة) يُرفض بدل أن يمحو الإعدادات بالقيم الافتراضية
     if !v.as_object().is_some_and(|o| o.contains_key("language") && o.contains_key("theme")) {
@@ -623,7 +669,7 @@ mod tests {
         let f = std::fs::File::create(&big).unwrap();
         f.set_len(BACKUP_MAX + 1).unwrap();
         drop(f);
-        let e = read_settings_file(big.to_string_lossy().into_owned()).unwrap_err();
+        let e = read_backup(&big.to_string_lossy(), None).unwrap_err();
         assert_eq!(e.code, "settingsFile");
         let _ = std::fs::remove_dir_all(&dir);
     }

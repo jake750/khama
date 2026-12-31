@@ -45,7 +45,7 @@ log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # لتشغيل yt-dlp و ffmpeg كعمليات منفصلة وقراءة مخرجاتها سطرًا بسطر
-tokio = { version = "1", features = ["process", "io-util", "sync", "macros", "time", "fs"] }
+tokio = { version = "1", features = ["process", "io-util", "sync", "macros", "time", "fs", "net"] }
 # لفك صفحات سبوتيفاي التي يجلبها yt-dlp (قوائم التشغيل)، ولتحويل الصورة المصغّرة إلى data URL
 base64 = "0.23"
 
@@ -75,6 +75,8 @@ tauri-plugin-deep-link = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # التحقق من توقيع تحديث yt-dlp قبل تشغيله. المكتبة نفسها التي يستعملها rustls أعلاه
 aws-lc-rs = { version = "1", default-features = false }
+# مفتاح النسخة الاحتياطية من كلمة السر (backup.rs)
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 
 # المساحة الحرة على القرص قبل التنزيل (T-96)
 [target.'cfg(windows)'.dependencies]

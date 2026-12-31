@@ -7,9 +7,13 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
-use crate::{errors::AppError, settings::config_dir, vault};
+use crate::{
+    errors::{AppError, LockExt},
+    settings::config_dir,
+    vault,
+};
 
 fn cookies_path(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(config_dir(app)?.join("cookies.txt"))
@@ -126,7 +130,7 @@ fn sites_in(clean: &str) -> Vec<CookieSite> {
 }
 
 /// أسطر المواقع التي يقبلها keep وحدها. None = لم يبق شيء
-fn only_sites(clean: &str, keep: impl Fn(&str) -> bool) -> Option<String> {
+pub(crate) fn only_sites(clean: &str, keep: impl Fn(&str) -> bool) -> Option<String> {
     let mut out = String::from(HEADER);
     let mut any = false;
     for line in clean.lines().filter(|l| cookie_expiry(l).is_some() && keep(&line_site(l))) {
@@ -146,8 +150,40 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// هل مضى على حفظها أكثر من المدة التي اختارها المستخدم؟ (0 = تبقى حتى يحذفها). ساعة رجعت للخلف ليست انتهاء
+fn too_old(path: &Path, days: u32) -> bool {
+    days > 0
+        && fs::metadata(path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age.as_secs() >= u64::from(days) * 24 * 60 * 60))
+}
+
+/// يحذف الكوكيز التي انتهت مدتها. عند فتح التطبيق، وبعد حفظ الإعدادات، وقبل كل استعمال لها
+pub fn expire(app: &AppHandle) {
+    let days = app.state::<crate::settings::SettingsState>().0.lock_ok().cookies_days;
+    if cookies_path(app).is_ok_and(|p| too_old(&p, days)) {
+        match delete_cookies(app.clone()) {
+            Ok(()) => log::info!("cookies: deleted after {days} days"),
+            Err(e) => log::warn!("cookies: could not delete the old file: {}", e.code),
+        }
+    }
+}
+
+/// يعيد كتابة الملف بدون أن تبدأ مدته من جديد
+fn keep_age<T>(path: &Path, f: impl FnOnce() -> Result<T, AppError>) -> Result<T, AppError> {
+    let saved_at = fs::metadata(path).and_then(|m| m.modified()).ok();
+    let out = f()?;
+    if let Some(t) = saved_at
+        && let Ok(file) = fs::OpenOptions::new().write(true).open(path)
+    {
+        let _ = file.set_modified(t);
+    }
+    Ok(out)
+}
+
 /// نص الكوكيز المحفوظة لتشغيل yt-dlp. None = لا ملف، أو لا يُفتح على هذا الحساب
 pub fn read(app: &AppHandle) -> Option<Vec<u8>> {
+    expire(app);
     vault::open(&fs::read(cookies_path(app).ok()?).ok()?)
 }
 
@@ -182,8 +218,7 @@ fn protect(path: &Path) -> Result<(), AppError> {
     if vault::open(&sealed).as_deref() != Some(&raw) {
         return Err(AppError::new("cookiesEncrypt"));
     }
-    crate::persist::write_atomic_private(path, &sealed)?;
-    Ok(())
+    keep_age(path, || Ok(crate::persist::write_atomic_private(path, &sealed)?))
 }
 
 // ---------------- أوامر تستدعيها الواجهة ----------------
@@ -227,7 +262,7 @@ pub fn remove_cookie_site(app: AppHandle, site: String) -> Result<Option<SavedCo
         return Ok(saved(&path));
     };
     match only_sites(&String::from_utf8_lossy(&text), |s| s != site) {
-        Some(rest) => write(&path, &rest)?,
+        Some(rest) => keep_age(&path, || write(&path, &rest))?,
         None => delete_cookies(app)?,
     }
     Ok(saved(&path))
@@ -251,7 +286,13 @@ fn cookie_expiry(line: &str) -> Option<u64> {
     let f: Vec<&str> = line.split('\t').collect();
     let flag = |s: &str| s == "TRUE" || s == "FALSE";
     let domain = f.first()?.trim_start_matches("#HttpOnly_");
-    let ok = f.len() == 7 && domain.contains('.') && flag(f[1]) && f[2].starts_with('/') && flag(f[3]) && !f[5].is_empty();
+    // اسم نطاق سليم: «youtube..com» كان يُعرض باسم youtube.com وهو نطاق آخر (كشفه fuzz.rs)
+    let name = domain.trim_start_matches('.');
+    let named = name.contains('.')
+        && !name.contains("..")
+        && !name.ends_with('.')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
+    let ok = f.len() == 7 && named && flag(f[1]) && f[2].starts_with('/') && flag(f[3]) && !f[5].is_empty();
     if !ok {
         return None;
     }
@@ -260,7 +301,7 @@ fn cookie_expiry(line: &str) -> Option<u64> {
 
 /// يتحقق من ملف الكوكيز الملصوق ويُبقي الأسطر الصالحة فقط (T-59).
 /// "cookiesInvalid" = لا سطر صالح، "cookiesExpired" = كل الكوكيز منتهية.
-fn clean_cookies(content: &str, now: u64) -> Result<String, &'static str> {
+pub(crate) fn clean_cookies(content: &str, now: u64) -> Result<String, &'static str> {
     let mut out = String::from(HEADER);
     let (mut valid, mut alive) = (0, 0);
     for line in content.lines().map(|l| l.trim_end_matches('\r')) {
@@ -296,6 +337,22 @@ mod tests {
     use super::*;
 
     /// SEC-17: بقايا حفظ منقطع ونسخ تالفة تُحذف مع الكوكيز، وملفات المجلد الأخرى تبقى
+    #[test]
+    fn old_cookies_expire_and_edits_do_not_renew_them() {
+        let dir = std::env::temp_dir().join(format!("khama-cookie-age-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("cookies.txt");
+        fs::write(&p, "x").unwrap();
+        let week_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(8 * 24 * 60 * 60);
+        fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(week_ago).unwrap();
+        assert!(!too_old(&p, 0), "تبقى حتى يحذفها");
+        assert!(too_old(&p, 7) && !too_old(&p, 30));
+        keep_age(&p, || Ok(fs::write(&p, "fewer sites")?)).unwrap();
+        assert!(too_old(&p, 7), "حذف موقع منها لا يجدّد مدتها");
+        assert!(!too_old(&dir.join("none"), 7));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn cookie_leftovers_go_with_the_cookies() {
         let dir = std::env::temp_dir().join(format!("khama-sec17-{}", std::process::id()));

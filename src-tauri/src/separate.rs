@@ -296,6 +296,7 @@ pub(crate) async fn fetch(
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<bool, AppError> {
     let _ = std::fs::remove_file(dest);
+    crate::netlog::record(app, crate::netlog::Why::Model, url);
     // أندرويد: بشبكة النظام نفسه (لا curl هناك، وتشغيل عملية جديدة أثقل)
     #[cfg(target_os = "android")]
     {
@@ -321,7 +322,6 @@ pub(crate) async fn fetch(
         }
     }
     #[allow(unreachable_code)]
-    let _ = app;
     let mut cmd = tools::command(&curl());
     // مهلة اتصال، ونقل متوقف (أقل من 1 KB/s دقيقة كاملة) يُعدّ فشلًا: بلاهما كانت شبكة انقطعت وسط التنزيل
     // تُبقي «تجهيز» على 37% بلا نهاية، والمصدر البديل لا يُجرَّب أبدًا

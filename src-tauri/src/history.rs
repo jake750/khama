@@ -1,4 +1,4 @@
-//! سجلّ التنزيلات: يبقى بعد إغلاق التطبيق (ملف JSON بجانب الإعدادات، لا يغادر الجهاز).
+//! سجلّ التنزيلات: يبقى بعد إغلاق التطبيق (ملف JSON مشفّر بجانب الإعدادات، لا يغادر الجهاز).
 
 use crate::errors::LockExt;
 use std::{fs, path::PathBuf, sync::Mutex};
@@ -48,7 +48,7 @@ fn with_list<T>(app: &AppHandle, state: &HistoryState, f: impl FnOnce(&mut Vec<H
     let mut guard = state.0.lock_ok();
     if guard.is_none() {
         let list = match path(app) {
-            Ok(p) => crate::persist::read_json(&p).or_default_logged("history.json"),
+            Ok(p) => crate::persist::read_private_json(&p).or_default_logged("history.json"),
             Err(_) => Vec::new(),
         };
         *guard = Some(list);
@@ -56,8 +56,7 @@ fn with_list<T>(app: &AppHandle, state: &HistoryState, f: impl FnOnce(&mut Vec<H
     let list = guard.as_mut().expect("loaded above");
     let (out, changed) = f(list);
     if changed {
-        let json = serde_json::to_string(list).expect("history serialize");
-        crate::persist::write_atomic(&path(app)?, json.as_bytes())?;
+        crate::persist::write_private_json(&path(app)?, list)?;
     }
     Ok(out)
 }
@@ -77,11 +76,29 @@ fn keep_days(app: &AppHandle) -> u32 {
     app.state::<crate::settings::SettingsState>().0.lock_ok().history_days
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// عند فتح التطبيق: سجلّ ومجدول حفظهما إصدار سابق نصًّا يُشفّران في مكانهما
+pub fn protect_existing(app: &AppHandle) {
+    let state = app.state::<HistoryState>();
+    if path(app).is_ok_and(|p| crate::persist::is_unprotected(&p))
+        && let Err(e) = with_list(app, &state, |_| ((), true))
+    {
+        log::warn!("history: could not protect the saved file: {}", e.code);
+    }
+    let _one = state.0.lock_ok();
+    if let Ok(p) = scheduled_path(app)
+        && crate::persist::is_unprotected(&p)
+        && let crate::persist::Loaded::Ok(v) = crate::persist::read_private_json::<serde_json::Value>(&p)
+        && let Err(e) = crate::persist::write_private_json(&p, &v)
+    {
+        log::warn!("scheduled: could not protect the saved file: {e}");
+    }
 }
 
 /// عند فتح التطبيق وبعد حفظ الإعدادات. بلا مدة محددة لا يُقرأ الملف أصلًا
@@ -231,7 +248,7 @@ pub static HAS_SCHEDULED: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 
 #[tauri::command]
 pub fn get_scheduled(app: AppHandle) -> Result<serde_json::Value, AppError> {
-    let list: serde_json::Value = crate::persist::read_json(&scheduled_path(&app)?).or_default_logged("scheduled.json");
+    let list: serde_json::Value = crate::persist::read_private_json(&scheduled_path(&app)?).or_default_logged("scheduled.json");
     HAS_SCHEDULED.store(list.as_array().is_some_and(|a| !a.is_empty()), std::sync::atomic::Ordering::Relaxed);
     Ok(if list.is_array() {
         list
@@ -246,8 +263,7 @@ pub fn save_scheduled(app: AppHandle, items: serde_json::Value) -> Result<(), Ap
         items.as_array().is_some_and(|a| !a.is_empty()),
         std::sync::atomic::Ordering::Relaxed,
     );
-    let json = serde_json::to_string(&items).expect("scheduled serialize");
-    crate::persist::write_atomic(&scheduled_path(&app)?, json.as_bytes())?;
+    crate::persist::write_private_json(&scheduled_path(&app)?, &items)?;
     Ok(())
 }
 

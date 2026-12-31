@@ -24,6 +24,7 @@ import { useConfirm } from "./Dialog";
 import { reducedMotion } from "../motion";
 import { Icon, type IconName } from "./Icon";
 import { Hint } from "./Hint";
+import { BackupDialog } from "./BackupDialog";
 import { PrivacySection } from "./PrivacySection";
 import { Select } from "./Select";
 import { Segmented, Toggle } from "./Segmented";
@@ -134,47 +135,47 @@ export const SettingsView = memoView(function SettingsView(props: {
   ];
 
   // نسخة احتياطية من الإعدادات (M-99)
-  const exportBackup = async () => {
-    let path: string | null;
+  const [backup, setBackup] = useState<{ file?: string } | null>(null);
+  const exportBackup = async (password?: string) => {
+    setBackup(null);
     try {
-      path = await save({ defaultPath: "khama-settings.json", filters: [{ name: "JSON", extensions: ["json"] }] });
+      const path = await save({ defaultPath: "khama-settings.json", filters: [{ name: "JSON", extensions: ["json"] }] });
+      if (!path) return;
+      await api.exportSettings(path, password);
+      props.toast(t.settingsExported);
     } catch (e) {
       props.toast(errorText(t, asAppError(e)));
-      return;
     }
-    if (!path) return;
-    api
-      .exportSettings(path)
-      .then(() => props.toast(t.settingsExported))
-      .catch((e) => props.toast(errorText(t, asAppError(e))));
   };
   // الاستيراد يبدّل كل شيء (المشاريع، مجلدات المراقبة، مجلد الحفظ): «تراجع» يعيد ما كان، كحذف مشروع
+  const applyBackup = (imported: Settings) => {
+    const before = s;
+    setBackup(null);
+    // الكوكيز والخصوصية تبقى كما هي: ملف إعدادات من غيرك كان يشغّل قراءة كوكيز المتصفح دون أن تنتبه،
+    // ومدة سجلّ أقصر فيه كانت ستحذف سجلّك
+    update({
+      ...imported,
+      cookiesMode: before.cookiesMode,
+      cookiesBrowser: before.cookiesBrowser,
+      cookiesOnDemand: before.cookiesOnDemand,
+      cookiesDays: before.cookiesDays,
+      allowLocalNetwork: before.allowLocalNetwork,
+      stripLocation: before.stripLocation,
+      historyDays: before.historyDays,
+    });
+    props.toast(t.settingsImported, { label: t.undo, ms: 8000, run: () => update(before) });
+  };
   const importBackup = async () => {
-    let path: string | string[] | null;
     try {
-      path = await open({ multiple: false, filters: [{ name: "JSON", extensions: ["json"] }] });
+      const path = await open({ multiple: false, filters: [{ name: "JSON", extensions: ["json"] }] });
+      if (typeof path !== "string") return;
+      await api.readSettingsFile(path).then(applyBackup, (e) => {
+        if (asAppError(e).code !== "backupLocked") throw e;
+        setBackup({ file: path });
+      });
     } catch (e) {
       props.toast(errorText(t, asAppError(e)));
-      return;
     }
-    if (typeof path !== "string") return;
-    const before = s;
-    api
-      .readSettingsFile(path)
-      .then((imported) => {
-        // الكوكيز والخصوصية تبقى كما هي: ملف إعدادات من غيرك كان يشغّل قراءة كوكيز المتصفح دون أن تنتبه،
-        // ومدة سجلّ أقصر فيه كانت ستحذف سجلّك
-        update({
-          ...imported,
-          cookiesMode: before.cookiesMode,
-          cookiesBrowser: before.cookiesBrowser,
-          cookiesOnDemand: before.cookiesOnDemand,
-          stripLocation: before.stripLocation,
-          historyDays: before.historyDays,
-        });
-        props.toast(t.settingsImported, { label: t.undo, ms: 8000, run: () => update(before) });
-      })
-      .catch((e) => props.toast(errorText(t, asAppError(e))));
   };
 
   const go = (id: string, smooth = true) => {
@@ -285,13 +286,21 @@ export const SettingsView = memoView(function SettingsView(props: {
                 <Hint className="hint-plain" text={t.backupHint} />
               </div>
               <div className="row-2">
-                <button className="btn" onClick={exportBackup}>
+                <button className="btn" onClick={() => setBackup({})}>
                   {t.exportSettings}
                 </button>
                 <button className="btn" onClick={importBackup}>
                   {t.importSettings}
                 </button>
               </div>
+              {backup && (
+                <BackupDialog
+                  file={backup.file}
+                  onPassword={(p) => void exportBackup(p)}
+                  onOpened={applyBackup}
+                  onClose={() => setBackup(null)}
+                />
+              )}
             </div>
           )}
         </Section>

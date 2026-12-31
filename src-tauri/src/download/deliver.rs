@@ -50,6 +50,11 @@ fn reserve(dir: &Path, name: &str, create: impl Fn(&Path) -> std::io::Result<()>
 
 pub(super) async fn move_into(src: &Path, dir: &Path) -> Result<PathBuf, AppError> {
     let name = src.file_name().and_then(|s| s.to_str()).unwrap_or("download");
+    // كل ما يصل مجلد المستخدم من موقع يمرّ من هنا
+    if crate::guard::is_program(src) {
+        let _ = tokio::fs::remove_file(src).await;
+        return Err(AppError::with_detail("unsafeFile", name));
+    }
     let dest = unique_path(dir, name);
     // rename يفشل إن كان المجلدان على قرصين مختلفين، فننسخ ثم نحذف
     if tokio::fs::rename(src, &dest).await.is_err() {

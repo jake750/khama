@@ -2,16 +2,21 @@
 
 #[cfg(desktop)]
 mod background;
+#[cfg(desktop)]
+mod backup;
 mod convert;
 mod cookies;
 mod download;
 mod errors;
+#[cfg(test)]
+mod fuzz;
 mod guard;
 mod history;
 #[cfg(desktop)]
 mod integrity;
 #[cfg(mobile)]
 mod mobile;
+mod netlog;
 mod persist;
 mod playlist;
 mod privacy;
@@ -126,7 +131,11 @@ pub fn run() {
             }
             // ما تجاوز مدة بقاء السجلّ يُحذف عند الفتح، حتى لو لم يُفتح قسم السجلّ
             let pruning = handle.clone();
-            tauri::async_runtime::spawn_blocking(move || history::prune(&pruning));
+            tauri::async_runtime::spawn_blocking(move || {
+                cookies::expire(&pruning);
+                history::protect_existing(&pruning);
+                history::prune(&pruning);
+            });
             // في الخلفية: جهّز yt-dlp (نسخة قابلة للتحديث على الكمبيوتر، أو فكّ الأدوات على الهاتف)
             tauri::async_runtime::spawn(async move {
                 // بقفل التحديث: الفحص الأسبوعي يبدأ مع الإعدادات وينسخ إلى الملف المؤقت نفسه، فكان أحدهما يفشل
@@ -181,6 +190,9 @@ macro_rules! handlers_with {
             history::remove_history,
             history::remove_history_many,
             history::clear_history,
+            netlog::connections,
+            netlog::clear_connections,
+            netlog::note_update_check,
             history::get_scheduled,
             history::save_scheduled,
             privacy::stored_data,

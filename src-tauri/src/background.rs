@@ -267,52 +267,7 @@ pub fn link_target(link: &str) -> Option<String> {
     let raw = query.split('&').find_map(|kv| kv.strip_prefix("url="))?;
     let url = percent_decode(raw)?;
     let parsed = tauri::Url::parse(&url).ok()?;
-    (matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some_and(public_host)).then_some(url)
-}
-
-/// موقع على الإنترنت، لا الجهاز ولا الشبكة المحلية: الحقل يُعاين وحده (yt-dlp ومعه الكوكيز)، فرابط من صفحة ويب
-/// إلى ‎192.168.1.1‎ أو ‎127.0.0.1‎ كان يجعل الجهاز يطلبه متجاوزًا حماية المتصفح للشبكة المحلية
-fn public_host(host: &str) -> bool {
-    use std::net::{Ipv4Addr, Ipv6Addr};
-    // 100.64/10: شبكة المزوّد المشتركة وTailscale، عناوين داخلية لا عامة
-    let cgnat = |ip: Ipv4Addr| ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
-    // ومثل isPublicUrl في format.ts (SEC-14): ‎0.0.0.0/8‎ كله (‎0.1.2.3‎ يصل الجهاز نفسه على Linux وmacOS)،
-    // والبث المتعدد والمحجوز (‎224.0.0.0‎ فما فوق)
-    let v4 = |ip: Ipv4Addr| {
-        !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.octets()[0] == 0 || ip.octets()[0] >= 224 || cgnat(ip))
-    };
-    if let Ok(ip) = host.parse::<Ipv4Addr>() {
-        return v4(ip);
-    }
-    if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<Ipv6Addr>() {
-        let first = ip.segments()[0];
-        // ‎64:ff9b::/96‎ (NAT64) يترجمه الراوتر إلى العنوان الداخلي المكتوب في آخره، و‎ff00::/8‎ بث متعدد
-        let nat64 = first == 0x64 && ip.segments()[1] == 0xff9b;
-        return !(ip.is_loopback()
-            || ip.is_unspecified()
-            || first & 0xfe00 == 0xfc00
-            || first & 0xffc0 == 0xfe80
-            || first >= 0xff00
-            || nat64)
-            && ip.to_ipv4_mapped().is_none_or(v4);
-    }
-    let d = host.trim_end_matches('.').to_ascii_lowercase();
-    // نطاقات الشبكات المنزلية والراوترات (fritz.box، router.lan، nas.home.arpa)، وأسماء تُترجم لعنوان داخلي
-    // مكتوب فيها (192.168.1.1.nip.io)
-    const LOCAL: &[&str] = &[
-        ".localhost",
-        ".local",
-        ".internal",
-        ".lan",
-        ".home",
-        ".home.arpa",
-        ".box",
-        ".corp",
-        ".intranet",
-        ".nip.io",
-        ".sslip.io",
-    ];
-    d.contains('.') && !LOCAL.iter().any(|s| d.ends_with(s))
+    (matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some_and(crate::guard::public_host)).then_some(url)
 }
 
 fn percent_decode(s: &str) -> Option<String> {

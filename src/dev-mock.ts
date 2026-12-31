@@ -37,6 +37,8 @@ const settings = {
   cookiesOnDemand: true,
   stripLocation: true,
   historyDays: 0,
+  cookiesDays: 0,
+  allowLocalNetwork: false,
   acceptedNotice: true,
   seenTour: false,
   convertDest: "output",
@@ -339,6 +341,12 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       history.length = 0;
       mockCookies = [];
       return null;
+    case "connections":
+      return [
+        { host: "youtube.com", why: "link", count: 12, last: Date.now() - 5 * 60_000 },
+        { host: "github.com", why: "update", count: 3, last: Date.now() - 26 * 3_600_000 },
+        { host: "huggingface.co", why: "model", count: 1, last: Date.now() - 6 * 86_400_000 },
+      ];
     case "stored_data":
       return { history: history.length, logBytes: 4842, tempBytes: 182_300_000 };
     case "take_deep_link": {

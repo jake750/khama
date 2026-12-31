@@ -14,6 +14,7 @@ import {
   type QuickInfo,
   type Settings,
   type VideoFormat,
+  reading,
 } from "../api";
 import { extractUrls, formatBytes, formatDuration, isHttpUrl, mediaKey } from "../format";
 import { limiter } from "../limit";
@@ -139,6 +140,9 @@ export const DownloadView = memoView(function DownloadView(props: {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<AppError | null>(null);
   const [priv, setPriv] = useState(session.private);
+  useEffect(() => {
+    reading.private = priv;
+  }, [priv]);
   const togglePrivate = () => {
     session.private = !priv;
     setPriv(!priv);

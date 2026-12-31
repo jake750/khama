@@ -82,6 +82,7 @@ pub async fn erase_all_data(app: AppHandle) -> Result<(), AppError> {
         // الكوكيز أولًا: الأهم، ولو تعذّر ما بعدها
         crate::cookies::delete_cookies(app2.clone())?;
         history::erase(&app2)?;
+        crate::netlog::erase(&app2)?;
         settings::erase(&app2)?;
         let scans = settings::config_dir(&app2)?.join("watch-scans.json");
         crate::persist::remove_with_leftovers(&scans)?;

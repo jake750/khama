@@ -73,15 +73,45 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Loaded<T> {
     }
 }
 
+/// كـ read_json لملف يُحفظ مشفّرًا (vault). نسخة نصّية من إصدار سابق تُقرأ كما هي.
+/// ملف لا يُفتح على هذا الحساب يُنقل جانبًا كالتالف
+pub fn read_private_json<T: DeserializeOwned>(path: &Path) -> Loaded<T> {
+    let raw = match retrying(|| fs::read(path)) {
+        Ok(r) => r,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Loaded::Missing,
+        Err(_) => return quarantine(path),
+    };
+    match crate::vault::open(&raw).and_then(|t| serde_json::from_slice(&t).ok()) {
+        Some(v) => Loaded::Ok(v),
+        None => quarantine(path),
+    }
+}
+
+/// يكتب مشفّرًا. إن رفض النظام التشفير لا يُكتب مكشوفًا، بل تفشل الكتابة
+pub fn write_private_json<T: serde::Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    let json = serde_json::to_vec(value)?;
+    let sealed = crate::vault::seal(&json).ok_or_else(|| io::Error::other("the system refused to encrypt"))?;
+    write_atomic_private(path, &sealed)
+}
+
+/// ملف كتبه إصدار سابق نصًّا؟
+pub fn is_unprotected(path: &Path) -> bool {
+    crate::vault::ENCRYPTS && fs::read(path).is_ok_and(|raw| !crate::vault::is_sealed(&raw))
+}
+
 /// قفل مؤقت (مضاد فيروسات أو مزامنة سحابية تفتح الملف على Windows) ليس تلفًا (RD15):
 /// نعيد المحاولة قليلًا قبل أن نعدّه تالفًا وننقله جانبًا. نص غير UTF-8 تالف فورًا.
 fn read_retrying(path: &Path) -> io::Result<String> {
+    retrying(|| fs::read_to_string(path))
+}
+
+fn retrying<T>(read: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut last = None;
     for wait in [0u64, 50, 150, 400] {
         if wait > 0 {
             std::thread::sleep(std::time::Duration::from_millis(wait));
         }
-        match fs::read_to_string(path) {
+        match read() {
             Ok(t) => return Ok(t),
             Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => return Err(e),
             Err(e) => last = Some(e),

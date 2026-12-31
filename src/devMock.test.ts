@@ -22,6 +22,8 @@ const NULL_IS_FINE = new Set([
   // الحافظة الخاصة: null = ليست خاصة، فيعمل اللصق التلقائي في المعاينة (SEC-19)
   "clipboard_is_private",
   "export_settings",
+  "clear_connections",
+  "note_update_check",
   "save_scheduled",
   "save_cookies",
   "delete_cookies",

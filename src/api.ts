@@ -37,6 +37,10 @@ export interface Settings {
   stripLocation: boolean;
   /** كم يومًا يبقى التنزيل في السجلّ: 0 (دائمًا) | 7 | 30 | 90 */
   historyDays: number;
+  /** بعد كم يومًا من حفظها تُحذف الكوكيز: 0 (تبقى) | 7 | 30 | 90 */
+  cookiesDays: number;
+  /** روابط إلى أجهزة في الشبكة المحلية */
+  allowLocalNetwork: boolean;
   acceptedNotice: boolean;
   /** هل رأى المستخدم الترحيب وعرض الجولة */
   seenTour: boolean;
@@ -424,12 +428,24 @@ export function asAppError(e: unknown): AppError {
   return { code: "unknown", detail: String(e) };
 }
 
+/** موقع اتصلت به خامة، ولماذا، وآخر مرة */
+export interface Contact {
+  host: string;
+  why: "link" | "update" | "model";
+  count: number;
+  last: number;
+}
+
+/** «خاص» مفعّل في شاشة التنزيل: ما يُقرأ الآن لا يُكتب في سجلّ الاتصالات */
+export const reading = { private: false };
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   /** نسخة احتياطية من الإعدادات في ملف (M-99) */
-  exportSettings: (path: string) => invoke<void>("export_settings", { path }),
-  readSettingsFile: (path: string) => invoke<Settings>("read_settings_file", { path }),
+  exportSettings: (path: string, password?: string) => invoke<void>("export_settings", { path, password }),
+  /** ملف بكلمة سر بدونها: الخطأ backupLocked */
+  readSettingsFile: (path: string, password?: string) => invoke<Settings>("read_settings_file", { path, password }),
   defaultOutputDir: () => invoke<string | null>("default_output_dir"),
   /** المواقع في نص كوكيز لم يُحفظ بعد */
   cookieSites: (content: string) => invoke<CookieSite[]>("cookie_sites", { content }),
@@ -441,6 +457,9 @@ export const api = {
   /** أحجام ما يُحفظ على الجهاز، ومسحه كله */
   storedData: () => invoke<StoredData>("stored_data"),
   eraseAllData: () => invoke<void>("erase_all_data"),
+  connections: () => invoke<Contact[]>("connections"),
+  clearConnections: () => invoke<void>("clear_connections"),
+  noteUpdateCheck: () => invoke<void>("note_update_check"),
   /** رقم {n} القادم في المشروع النشط، وتصفيره (T-66) */
   counterNext: () => invoke<number>("counter_next"),
   resetCounter: () => invoke<number>("reset_counter"),
@@ -449,7 +468,8 @@ export const api = {
   toolsInfo: () => invoke<ToolsInfo>("tools_info"),
   updateYtdlp: () => invoke<{ version?: string; updated: boolean }>("update_ytdlp"),
   /** replace: معاينة شاشة التنزيل؛ كل معاينة جديدة توقف السابقة في Rust */
-  probe: (url: string, opts?: { replace?: boolean }) => invoke<ProbeInfo>("probe", { url, replace: opts?.replace ?? false }),
+  probe: (url: string, opts?: { replace?: boolean }) =>
+    invoke<ProbeInfo>("probe", { url, replace: opts?.replace ?? false, private: reading.private }),
   /** على الهاتف: ينسخ ملفات اختارها المستخدم (content://) داخل التطبيق ويعيد مساراتها */
   importFiles: (paths: string[]) => invoke<string[]>("import_files", { paths }),
   /** نرسل فرق التوقيت ليكون {today} في اسم الملف تاريخ اليوم المحلي */
@@ -486,7 +506,7 @@ export const api = {
     invoke<PreviewFrames | null>("preview_frame", { path, presetId, options, at }),
   hwEncoders: () => invoke<string[]>("hw_encoders"),
   startConvert: (request: ConvertRequest, id?: number) => invoke<number>("start_convert", { request, id }),
-  saveThumbnail: (url: string) => invoke<string>("save_thumbnail", { url }),
+  saveThumbnail: (url: string) => invoke<string>("save_thumbnail", { url, private: reading.private }),
   getHistory: () => invoke<HistoryEntry[]>("get_history"),
   removeHistory: (id: number) => invoke<void>("remove_history", { id }),
   removeHistoryMany: (ids: number[]) => invoke<void>("remove_history_many", { ids }),

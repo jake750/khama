@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, asAppError, type Settings, type StoredData } from "../api";
+import { api, asAppError, type Contact, type Settings, type StoredData } from "../api";
 import { formatBytes } from "../format";
-import { errorText, useI18n } from "../i18n";
+import { errorText, numLocale, useI18n } from "../i18n";
 import { logError } from "../log";
 import type { Toast } from "../toast";
 import { useConfirm } from "./Dialog";
@@ -13,7 +13,8 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** «الخصوصية والأمان»: ما يُحفظ على الجهاز، ومن يتصل به التطبيق، ومسح كل ذلك */
 export function PrivacySection(props: { settings: Settings; update: (p: Partial<Settings>) => void; toast: Toast; onCookies: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const [contacts, setContacts] = useState<Contact[] | null>(null);
   const { settings: s, update } = props;
   const [stored, setStored] = useState<StoredData | null>(null);
   const [cookies, setCookies] = useState(0);
@@ -86,6 +87,26 @@ export function PrivacySection(props: { settings: Settings; update: (p: Partial<
             options={[0, 7, 30, 90].map((d) => ({ value: String(d), label: d ? t.days(d) : t.keepForever }))}
           />
         </div>
+        <div className="setting-row">
+          <div>
+            <div>{t.keepCookies}</div>
+            <Hint className="hint-plain" text={t.keepCookiesHint} />
+          </div>
+          <Segmented<string>
+            label={t.keepCookies}
+            value={String(s.cookiesDays)}
+            onChange={(v) => update({ cookiesDays: Number(v) })}
+            options={[0, 7, 30, 90].map((d) => ({ value: String(d), label: d ? t.days(d) : t.keepUntilDeleted }))}
+          />
+        </div>
+        <div className="setting-row">
+          <Toggle
+            checked={s.allowLocalNetwork}
+            onChange={(allowLocalNetwork) => update({ allowLocalNetwork })}
+            title={t.allowLocal}
+            hint={t.allowLocalHint}
+          />
+        </div>
         <div className="setting-row column">
           <div>{t.storedTitle}</div>
           <dl className="stored-list">
@@ -112,13 +133,52 @@ export function PrivacySection(props: { settings: Settings; update: (p: Partial<
             </div>
           </dl>
         </div>
-        <details className="tech fs-meta">
+        <details
+          className="tech fs-meta"
+          onToggle={(e) => {
+            if (e.currentTarget.open) api.connections().then(setContacts).catch(logError("connections"));
+          }}
+        >
           <summary>{t.connectsTitle}</summary>
           <ul className="mt-2">
             {t.connectsList.map((x) => (
               <li key={x}>{x}</li>
             ))}
           </ul>
+          <h3 className="fs-meta mt-2">{t.contactsTitle}</h3>
+          <Hint className="hint-plain" text={t.contactsHint} />
+          {contacts && !contacts.length && <p className="faint">{t.contactsNone}</p>}
+          {!!contacts?.length && (
+            <>
+              <dl className="stored-list mt-2">
+                {contacts.map((c) => (
+                  <div key={`${c.host} ${c.why}`}>
+                    <dt className="ltr">{c.host}</dt>
+                    <dd>
+                      {t.contactWhy[c.why]} · {t.contactTimes(c.count)} ·{" "}
+                      {new Date(c.last).toLocaleString(numLocale(lang), {
+                        day: "numeric",
+                        month: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <button
+                className="btn mt-2"
+                onClick={() =>
+                  api
+                    .clearConnections()
+                    .then(() => setContacts([]))
+                    .catch((e) => props.toast(errorText(t, asAppError(e))))
+                }
+              >
+                {t.contactsClear}
+              </button>
+            </>
+          )}
         </details>
         <div className="setting-row">
           <div>

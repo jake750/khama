@@ -3,6 +3,16 @@ use crate::errors::LockExt;
 
 // ======================= أوامر تستدعيها الواجهة =======================
 
+/// قبل أي طلب لرابط: ليس إلى الشبكة المحلية، ويُكتب موقعه في سجلّ الاتصالات (إلا مع «خاص»)
+async fn open_link(app: &AppHandle, url: &str, private: bool) -> Result<(), AppError> {
+    let allow = app.state::<SettingsState>().0.lock_ok().allow_local_network;
+    crate::guard::check_public(url, allow).await?;
+    if !private {
+        crate::netlog::record(app, crate::netlog::Why::Link, url);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn start_download(
     app: AppHandle,
@@ -14,6 +24,7 @@ pub async fn start_download(
 ) -> Result<u64, AppError> {
     let mut req = request;
     req.url = validate_url(&req.url)?;
+    open_link(&app, &req.url, req.private).await?;
     let (history_url, history_kind, history_start) = (req.url.clone(), req.kind.clone(), req.history.take());
     let settings = settings.0.lock_ok().clone();
     let (id, mut rx) = jobs.claim(id);
@@ -734,8 +745,15 @@ fn probe_failure(ok: bool, out: &str, err: &str) -> Option<&'static str> {
 /// يقرأ معلومات الرابط (العنوان، الصورة، الدقات المتاحة) دون تنزيل.
 /// رابط قائمة تشغيل: يعيد عناصرها في entries.
 #[tauri::command]
-pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: String, replace: Option<bool>) -> Result<ProbeInfo, AppError> {
+pub async fn probe(
+    app: AppHandle,
+    settings: State<'_, SettingsState>,
+    url: String,
+    replace: Option<bool>,
+    private: Option<bool>,
+) -> Result<ProbeInfo, AppError> {
     let url = validate_url(&url)?;
+    open_link(&app, &url, private.unwrap_or(false)).await?;
     let s = settings.0.lock_ok().clone();
     let tools = tools::resolve(&app)?;
     if let Some(embed) = playlist::spotify_embed_url(&url) {
@@ -768,6 +786,9 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
         return Err(friendly_ytdlp_error(&err));
     }
     let j: Value = serde_json::from_str(&out).map_err(|e| AppError::with_detail("probeParse", e.to_string()))?;
+    if !used.allow_local_network && crate::guard::names_local_media(&j) {
+        return Err(AppError::with_detail("localNetwork", "the page names a local address as its video"));
+    }
     // التنزيل بعدها يبدأ من هنا بدل قراءة الموقع مرة ثانية (المتقمّص لا: تقمّصه من سطر الأوامر لا من المعلومات)
     if !wants_browser(&site) {
         keep_info(&site, &used, &j, &out);
@@ -842,8 +863,14 @@ pub async fn probe(app: AppHandle, settings: State<'_, SettingsState>, url: Stri
 
 /// يحفظ الصورة المصغّرة بأعلى دقة (JPG) في مجلد الحفظ، دون تنزيل الفيديو
 #[tauri::command]
-pub async fn save_thumbnail(app: AppHandle, settings: State<'_, SettingsState>, url: String) -> Result<String, AppError> {
+pub async fn save_thumbnail(
+    app: AppHandle,
+    settings: State<'_, SettingsState>,
+    url: String,
+    private: Option<bool>,
+) -> Result<String, AppError> {
     let url = validate_url(&url)?;
+    open_link(&app, &url, private.unwrap_or(false)).await?;
     let s = settings.0.lock_ok().clone();
     let tools = tools::resolve(&app)?;
     let first = first_attempt(&url, &s);

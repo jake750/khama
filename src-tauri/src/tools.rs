@@ -404,6 +404,7 @@ pub struct UpdateResult {
 #[cfg(mobile)]
 #[tauri::command]
 pub async fn update_ytdlp(app: AppHandle) -> Result<UpdateResult, AppError> {
+    crate::netlog::record(&app, crate::netlog::Why::Update, crate::ytdlp_update::RELEASES);
     let r = tauri::async_runtime::spawn_blocking(move || crate::mobile::update_ytdlp(&app))
         .await
         .map_err(|e| AppError::with_detail("updateFailed", e.to_string()))??;
@@ -455,6 +456,7 @@ async fn replace_ytdlp(app: &AppHandle) -> Result<UpdateResult, AppError> {
     let _free = crate::standby::pause().await;
     let before = first_line(&path, "--version").await.unwrap_or_default();
     // لا ‎`yt-dlp -U`‎: هو يثق ببصمة منشورة مع الملف نفسه. هنا التوقيع أولًا، ثم البصمة، ثم التشغيل (ytdlp_update.rs)
+    crate::netlog::record(app, crate::netlog::Why::Update, crate::ytdlp_update::RELEASES);
     let Some(new) = crate::ytdlp_update::download(&before).await? else {
         return Ok(UpdateResult {
             updated: false,

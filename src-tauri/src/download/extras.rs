@@ -207,6 +207,10 @@ async fn deliver_side_files(
                     std::fs::copy(e.path(), to.join(e.file_name()))?;
                 }
             }
+            for e in std::fs::read_dir(&to)?.flatten() {
+                crate::sandbox::close(&e.path());
+            }
+            crate::sandbox::close(&to);
             Ok(())
         })
         .await?;

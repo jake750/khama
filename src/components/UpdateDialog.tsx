@@ -5,6 +5,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { api } from "../api";
 import { useI18n } from "../i18n";
 import { useBackdropClose } from "../backdrop";
 import { ANTICIPATE, BOUNCE, D_BOUNCE, EASE_IN, EASE_OUT, reducedMotion, usePresence } from "../motion";
@@ -68,6 +69,7 @@ export function isNewer(latest: string, current: string): boolean {
 }
 
 async function checkDesktop(): Promise<Available | null> {
+  void api.noteUpdateCheck().catch(logError("noteUpdateCheck"));
   const u = await check({ timeout: 15_000 });
   return u && { version: u.version, current: u.currentVersion, notes: u.body, native: u };
 }
@@ -77,6 +79,7 @@ async function checkDesktop(): Promise<Available | null> {
  * ولا نعرض النافذة إلا إن كان فيه ملف APK يمكن تنزيله.
  */
 async function checkMobile(): Promise<Available | null> {
+  void api.noteUpdateCheck().catch(logError("noteUpdateCheck"));
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), 15_000);
   try {

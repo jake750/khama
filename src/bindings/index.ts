@@ -1,5 +1,6 @@
 export type { AppError } from "./AppError";
 export type { AudioInfo } from "./AudioInfo";
+export type { Contact } from "./Contact";
 export type { ConvertOptions } from "./ConvertOptions";
 export type { ConvertRequest } from "./ConvertRequest";
 export type { CookieSite } from "./CookieSite";
