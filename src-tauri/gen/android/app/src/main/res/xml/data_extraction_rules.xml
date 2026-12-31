@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 وما بعده: نفس قاعدة backup_rules.xml للنسخ السحابي والنقل بين الأجهزة -->
+<!-- Android 12 وما بعده: النسخ السحابي كقاعدة backup_rules.xml. والنقل المباشر من هاتف إلى هاتف لا يمرّ
+     بخادم، فينقل السجل والمجدول أيضًا، بلا الكوكيز -->
 <data-extraction-rules>
   <cloud-backup>
     <exclude domain="root" path="cookies.txt" />
     <exclude domain="root" path="cookies.txt.tmp" />
+    <exclude domain="root" path="history.json" />
+    <exclude domain="root" path="history.json.tmp" />
+    <exclude domain="root" path="scheduled.json" />
+    <exclude domain="root" path="scheduled.json.tmp" />
+    <exclude domain="root" path="connections.json" />
+    <exclude domain="root" path="connections.json.tmp" />
   </cloud-backup>
   <device-transfer>
     <exclude domain="root" path="cookies.txt" />
