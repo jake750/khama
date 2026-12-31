@@ -10,20 +10,22 @@ The React interface only talks to Rust through `src/api.ts`. Every command below
 |---|---|---|---|
 | `get_settings` | — | `Settings` | Runs migrations on first read. |
 | `save_settings` | `settings` | — | Atomic write. |
-| `export_settings` | `path` | — | Backup file of settings and projects (no cookies). |
-| `read_settings_file` | `path` | `Settings` | Reads a backup, migrated and sanitised; fails with `settingsFile` if it isn't one. The interface then saves it. |
+| `export_settings` | `path`, `password?` | — | Backup file of settings and projects (no cookies), encrypted when a password is given (`backupPasswordShort` under 8 characters). |
+| `read_settings_file` | `path`, `password?` | `Settings` | Reads a backup, migrated and sanitised; fails with `settingsFile` if it isn't one, `backupLocked` if it needs a password, `backupPassword` if the password doesn't open it. The interface then saves it. |
 | `default_output_dir` | — | `string \| null` | The system Downloads folder. |
 | `cookie_sites` | `content` | `CookieSite[]` | The sites in a pasted cookies file, before anything is saved. |
 | `save_cookies` | `content`, `sites` | — | Keeps only the cookies of `sites`; encrypted on Windows (`cookiesEncrypt` if that fails). |
 | `saved_cookies` / `remove_cookie_site` | — / `site` | `SavedCookies \| null` | Site names and counts only, never values. |
 | `delete_cookies` | — | — | |
 | `stored_data` | — | `StoredData` | Number of history entries, sizes of the log and of temporary files. |
+| `connections` / `clear_connections` | — | `Contact[]` / — | Sites contacted in the last 30 days: host, count, last time, reason. |
+| `note_update_check` | — | — | The interface checked for a Khama update: listed with the connections. |
 | `erase_all_data` | — | — | See docs/DATA.md. Fails with `eraseBusy` while a job runs; the interface reloads after it. |
 | `counter_next` / `reset_counter` | — | `number` | The `{n}` file-name counter. |
 | `get_scheduled` / `save_scheduled` | `items` (save) | `ScheduledItem[]` / — | Survives restarts. |
 | `tools_info` | — | `ToolsInfo` | Versions and paths of yt-dlp, FFmpeg, Deno. |
 | `update_ytdlp` | — | `{ version?, updated }` | Downloads the official release into the data folder. |
-| `probe` | `url`, `replace` | `ProbeInfo` | Reads title, formats, chapters, playlist entries. `replace` cancels a running probe. |
+| `probe` | `url`, `replace`, `private` | `ProbeInfo` | Reads title, formats, chapters, playlist entries. `localNetwork` for an address on the local network. `private` keeps the site out of the connections list. `replace` cancels a running probe. |
 | `cancel_probe` | — | — | |
 | `quick_info` | `url` | `QuickInfo \| null` | Title, thumbnail and uploader from the site's public oEmbed (YouTube, Vimeo, Dailymotion, TikTok, SoundCloud), shown while `probe` runs. `null` on any failure. On Android the request goes through `fetchText` in `ToolsPlugin.kt` (https only, 256 KB, 4 s). |
 | `new_job_id` | — | `number` | Reserve an ID so the card exists before the first update. |
@@ -36,7 +38,7 @@ The React interface only talks to Rust through `src/api.ts`. Every command below
 | `analyze_file` | `path` | `MediaInfo` | ffprobe summary for the converter. |
 | `hw_encoders` | — | `string[]` | Working GPU encoders, cached. |
 | `ai_ready` | — | `boolean` | Is the AI model downloaded? |
-| `save_thumbnail` | `url` | `string` (path) | |
+| `save_thumbnail` | `url`, `private` | `string` (path) | |
 | `read_links_file` | `path` | `string` | A `.txt` of links for batch download. |
 | `get_history` / `remove_history` / `clear_history` | `id` (remove) | `HistoryEntry[]` / — | |
 | `reveal_file` / `open_file` / `open_output_dir` | `path` | — | Opens the system file manager or player. |

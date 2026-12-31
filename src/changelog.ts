@@ -7,6 +7,31 @@ export type ReleaseNotes = { version: string; en: string[]; ar: string[] };
 
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.3.80",
+    en: [
+      "Links that lead to a device on your own network (a router, a camera) are refused. You can allow them in Settings → Privacy & security.",
+      "If a site sends a program in place of a video, Khama deletes it and tells you.",
+      "Exporting settings and projects can be protected with a password.",
+      "On Windows, History, scheduled downloads and the list of contacted sites are encrypted with your account.",
+      "New list in Privacy & security: the sites Khama contacted in the last 30 days, how often and why.",
+      "Saved cookies can be deleted by themselves after a time you choose.",
+      "On Windows, the tool that opens videos (FFmpeg) runs isolated: a harmful video can't change your files or start another program.",
+      "Khama checks that its tools are the ones it came with, and that a yt-dlp update is signed by its developers, before running them.",
+      "Subtitle files with hidden direction marks in the time line no longer merge two lines into one.",
+    ],
+    ar: [
+      "الروابط التي تؤدي إلى جهاز في شبكتك (الراوتر أو الكاميرا) لا تُفتح. ويمكنك السماح بها من الإعدادات ← الخصوصية والأمان.",
+      "إن أرسل موقع برنامجًا بدل الفيديو حذفته خامة وأخبرتك.",
+      "تصدير الإعدادات والمشاريع يمكن حمايته بكلمة سر.",
+      "على Windows يُحفظ السجلّ والتنزيلات المجدولة وقائمة المواقع مشفّرة بحسابك.",
+      "قائمة جديدة في الخصوصية والأمان: المواقع التي اتصلت بها خامة في آخر 30 يومًا، وعدد المرات والسبب.",
+      "الكوكيز المحفوظة يمكن أن تُحذف وحدها بعد مدة تختارها.",
+      "على Windows تعمل أداة فتح الفيديو (FFmpeg) معزولة: فيديو ضار لا يغيّر ملفاتك ولا يشغّل برنامجًا آخر.",
+      "تتأكد خامة أن أدواتها هي التي جاءت معها، وأن تحديث yt-dlp موقّع من مطوّريه، قبل أن تشغّلها.",
+      "ملفات الترجمة التي فيها علامات اتجاه خفية في سطر التوقيت لم تعد تدمج جملتين في واحدة.",
+    ],
+  },
+  {
     version: "0.3.79",
     en: [
       "Converted videos no longer carry the place they were filmed (the GPS position phones write inside the file). The filming date is now kept, and you can turn this off.",

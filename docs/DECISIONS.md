@@ -162,3 +162,14 @@ Format: **Decision** · Why · Instead of · Revisit when
 - **On the phone the link list shows the title and picture from the site's public oEmbed address**, not from a full yt-dlp run per link. Sites without one still go through yt-dlp. **Cost**: no duration in that list on the phone.
 - **YouTube links on the phone are read with yt-dlp's `visionos` client first**, which needs no JavaScript. Measured on an Android emulator: 4 s instead of 32 s per link (76 s while the device was busy, against a 90 s limit), with the same qualities up to 2160p. QuickJS alone took 15 s of that. A refusal reads the link again in full, once. **Not on the computer**: Deno is fast there and the full way lists a few more audio formats. **Not with an account**: that client takes no cookies.
 - **Revisit when**: youtubedl-android publishes a release with a current yt-dlp and a newer QuickJS, or YouTube closes that client.
+
+### D27. Tools run confined, and only if they are the ones we shipped (0.3.80)
+- **FFmpeg and ffprobe run confined on Windows**: low integrity, no privileges, one process per job, writing only inside the job's own folder. FFmpeg parses files from strangers, in C, so it is where a hostile file would strike. **AppContainer was not used**: it would need read permission granted on every folder the user picks. **Cost**: none measurable (docs/PERFORMANCE.md).
+- **yt-dlp is not confined.** It needs the network, its own unpacking folder and Deno, which already runs without permissions.
+- **Bundled tools are checked against fingerprints built into Khama** before their first run. This catches a damaged or replaced tool. It does not stop a program that can already rewrite Khama itself.
+- **The yt-dlp update is checked with the developers' signature by Khama**, not by `yt-dlp -U`: the old copy would have been judging its own replacement.
+- **Links to the local network are refused** unless the user allows them. A page or a shared list could otherwise make Khama talk to a router. A name that can't be resolved passes, so a proxy keeps working.
+- **History is encrypted with the Windows account, not a password**: nobody would type a password to see their downloads. The backup file leaves the computer, so that one takes a password.
+- **Parsers are fuzzed in the normal test run**, without `cargo-fuzz`, which needs nightly Rust and doesn't run on Windows MSVC without extra setup. It found three faults in the first run: a hidden direction mark that merged two subtitle cues, subtitle text that could turn into a time line, and malformed cookie domains shown under another site's name.
+- **CodeQL and gitleaks don't block a release**: a new CodeQL rule would stop a fix from going out. `check.yml` stays the only gate.
+- **Revisit when**: macOS offers a supported way to confine a child process, or yt-dlp can hand FFmpeg to Khama.

@@ -147,4 +147,65 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(d);
     }
+
+    /// كلفة الحماية على هذا الجهاز (docs/PERFORMANCE.md). وسيط خمس مرات، والأدوات من مجلد البناء:
+    /// ‎cargo test --release --lib -- --ignored --nocapture protection_cost
+    #[test]
+    #[ignore = "قياس"]
+    fn protection_cost() {
+        let median = |name: &str, f: &dyn Fn()| {
+            let mut ms: Vec<f64> = (0..5)
+                .map(|_| {
+                    let at = std::time::Instant::now();
+                    f();
+                    at.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            println!("{name:<40} {:>9.2} ms  ({:.2} to {:.2})", ms[2], ms[0], ms[4]);
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries");
+        let mut tools: Vec<PathBuf> = BUNDLED
+            .iter()
+            .filter(|(n, _)| !n.starts_with("khama-"))
+            .map(|(n, _)| root.join("ffmpeg/bin").join(n))
+            .collect();
+        for t in ["khama-yt-dlp", "khama-deno"] {
+            tools.push(root.join(format!("{t}-x86_64-pc-windows-msvc.exe")));
+        }
+        let mb: u64 = tools.iter().map(|t| std::fs::metadata(t).unwrap().len()).sum();
+        println!("{} files, {:.0} MB", tools.len(), mb as f64 / 1e6);
+        median("SHA-256 of all tools, in parallel", &|| {
+            std::thread::scope(|s| {
+                for t in &tools {
+                    s.spawn(|| crate::separate::sha256_file(t).unwrap());
+                }
+            })
+        });
+        // سجلّ ممتلئ: ألف تنزيل
+        let row = r#"{"id":"1767139200000","title":"عنوان فيديو طويل نسبيًا A fairly long video title","url":"https://www.youtube.com/watch?v=aqz-KE-bpKQ","path":"C:\\Users\\someone\\Downloads\\Khama\\video.mp4","at":1767139200000}"#;
+        let history = format!("[{}]", vec![row; 1000].join(","));
+        println!("history of 1000 entries: {} KB", history.len() / 1024);
+        let sealed = vault::seal(history.as_bytes()).unwrap();
+        median("history: encrypt", &|| drop(vault::seal(history.as_bytes()).unwrap()));
+        median("history: decrypt", &|| drop(vault::open(&sealed).unwrap()));
+        let backup = crate::backup::seal("{}", "long password").unwrap();
+        median("backup: encrypt with a password", &|| {
+            crate::backup::seal("{}", "long password").unwrap();
+        });
+        median("backup: decrypt with a password", &|| {
+            crate::backup::open(&backup, "long password").unwrap();
+        });
+        median("yt-dlp signature check", &|| {
+            let sums = include_bytes!("fixtures/ytdlp-2026.12.12-SHA2-256SUMS");
+            assert!(crate::ytdlp_update::is_signed(
+                sums,
+                include_bytes!("fixtures/ytdlp-2026.12.12-SHA2-256SUMS.sig")
+            ));
+        });
+        let f = std::env::temp_dir().join(format!("khama-cost-{}", std::process::id()));
+        std::fs::write(&f, vec![0u8; 4096]).unwrap();
+        median("file type check", &|| assert!(!crate::guard::is_program(&f)));
+        let _ = std::fs::remove_file(f);
+    }
 }

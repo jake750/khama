@@ -249,3 +249,27 @@ test("عدة روابط على عرض الهاتف: لا سطر يخرج من ا
     expect(box.x + box.width).toBeLessThanOrEqual(360);
   }
 });
+
+test("تصدير الإعدادات: كلمة سر قصيرة تُرفض برسالة", async ({ page }) => {
+  await open(page);
+  await tab(page, "Settings").click();
+  await page.getByRole("button", { name: "Export…" }).click();
+  const ask = page.getByRole("dialog", { name: "Protect the backup with a password?" });
+  const pw = ask.getByLabel("Password (optional)");
+  await pw.fill("short");
+  await pw.press("Enter");
+  await expect(ask.getByRole("alert")).toHaveText("Choose a password of 8 characters or more.");
+  await pw.fill("long enough");
+  await expect(ask.getByRole("alert")).toHaveCount(0);
+});
+
+test("الخصوصية: روابط الشبكة المحلية تُسمح بخيار، وقائمة المواقع تظهر", async ({ page }) => {
+  await open(page);
+  await tab(page, "Settings").click();
+  await page.getByRole("switch", { name: "Allow links to devices on my network" }).press("Space");
+  await saved(page, { allowLocalNetwork: true });
+  await page.getByText("Who does Khama connect to?").click();
+  await expect(page.getByText("huggingface.co", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Clear this list" }).click();
+  await expect(page.getByText("No connections yet.")).toBeVisible();
+});

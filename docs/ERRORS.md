@@ -76,6 +76,8 @@ Failed job cards show the same fix button (cookies, update yt-dlp) as the main e
 | `noDownloadsDir` | Couldn't find your Downloads folder. Choose a save folder in Settings. | — |
 | `outputDirCreate` | Couldn't create the save folder. Choose another one in Settings. | — |
 | `invalidUrl` | Paste a valid link starting with http:// or https:// | — |
+| `localNetwork` | This link leads to a device on your own network, so Khama didn't open it. If the device is yours, allow it in Settings → Privacy & security. | — |
+| `unsafeFile` | The site sent a program instead of a video or audio file, so Khama deleted it without opening it. Look for the video on another site. | — |
 | `toolMissing` | The {param} tool is missing. Reinstall Khama to bring it back. | — |
 | `toolChanged` | {param} isn't the file Khama was installed with, so Khama didn't run it. Scan the computer for viruses, then reinstall Khama. | — |
 | `probeFileFailed` | Couldn't inspect the file after downloading. The file is saved; try opening it, or download it again. | — |
@@ -91,6 +93,9 @@ Failed job cards show the same fix button (cookies, update yt-dlp) as the main e
 | `playlistEmpty` | This playlist is empty, private, or couldn't be read. | — |
 | `spotifyFailed` | Couldn't read this Spotify link. Make sure the playlist is public and try again. | — |
 | `openFolder` | Couldn't open the folder. | — |
+| `backupLocked` | This backup has a password. Enter it to open the file. | — |
+| `backupPassword` | The password is wrong, or the file was changed after it was exported. Check the password and try again. | — |
+| `backupPasswordShort` | Choose a password of 8 characters or more. | — |
 | `updateFailed` | Couldn't update yt-dlp. Check your internet connection and try again. | — |
 | `updateUnverified` | Khama couldn't confirm that this yt-dlp update comes from its developers, so it wasn't installed. The current version still works. Try again tomorrow. | — |
 | `toolsSetup` | Couldn't prepare the download tools on this phone. Restart the app and try again. | — |
