@@ -120,6 +120,7 @@ pub(super) async fn run_denoise(
         let _ = std::fs::remove_file(&dest);
         AppError::with_detail("moveFailed", e.to_string())
     })?;
+    crate::sandbox::close(&dest);
     Ok(Some((deliver(c.app, dest).await?, None)))
 }
 

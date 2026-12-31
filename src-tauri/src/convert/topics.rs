@@ -1721,7 +1721,7 @@ pub(super) async fn run_topics(
         let mut cmd = tools::command(&c.tools.ffmpeg);
         cmd.args(a).arg(&out);
         // ملف كبير على قرص شبكة: الإلغاء يوقفه، ولا ينتظر ffmpeg عالقًا للأبد (يُقتل بإسقاط أمره)
-        let run = tokio::time::timeout(std::time::Duration::from_secs(600), cmd.output());
+        let run = tokio::time::timeout(std::time::Duration::from_secs(600), crate::sandbox::output(&mut cmd));
         let done = tokio::select! {
             r = run => r.ok().and_then(|r| r.ok()),
             _ = download::canceled(cancel) => return Ok(None),

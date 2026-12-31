@@ -60,11 +60,19 @@ class ImportArgs {
     lateinit var dir: String
 }
 
+@InvokeArg
+class VerifyArgs {
+    lateinit var message: String
+    lateinit var signature: String
+    lateinit var modulus: String
+    lateinit var exponent: String
+}
+
 /**
  * جسر صغير بين Rust وأندرويد:
  * - setup: يفكّ Python و yt-dlp و FFmpeg (من مكتبة youtubedl-android) ويعيد مساراتها،
  *   ثم يشغّلها كود Rust نفسه الذي يعمل على الكمبيوتر.
- * - updateYtdlp: يحدّث yt-dlp عند طلب المستخدم فقط.
+ * - verifySignature: يتحقق من توقيع تحديث yt-dlp (التحديث نفسه في mobile.rs، عند طلب المستخدم فقط).
  * - publish: ينقل الملف المنتهي إلى مجلد الحفظ العام (Download/Khama افتراضيًا) ليظهر في المعرض ومدير الملفات.
  * - importFile: ينسخ ملفًا اختاره المستخدم داخل التطبيق (للمحوّل).
  */
@@ -167,19 +175,26 @@ class ToolsPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** توقيع قائمة بصمات yt-dlp (RSA/SHA-512). Rust يقرأ التوقيع ويقرر، وهنا الحساب بمكتبة النظام */
     @Command
-    fun updateYtdlp(invoke: Invoke) {
-        thread {
-            try {
-                val ctx = activity.applicationContext
-                val status = YoutubeDL.updateYoutubeDL(ctx, YoutubeDL.UpdateChannel.STABLE)
-                val ret = JSObject()
-                ret.put("updated", status == YoutubeDL.UpdateStatus.DONE)
-                ret.put("version", YoutubeDL.versionName(ctx))
-                invoke.resolve(ret)
-            } catch (e: Throwable) {
-                invoke.reject(e.message ?: e.toString())
-            }
+    fun verifySignature(invoke: Invoke) {
+        val args = invoke.parseArgs(VerifyArgs::class.java)
+        try {
+            fun bytes(s: String) = android.util.Base64.decode(s, android.util.Base64.NO_WRAP)
+            val key = java.security.KeyFactory.getInstance("RSA").generatePublic(
+                java.security.spec.RSAPublicKeySpec(
+                    java.math.BigInteger(1, bytes(args.modulus)),
+                    java.math.BigInteger(1, bytes(args.exponent)),
+                ),
+            )
+            val check = java.security.Signature.getInstance("SHA512withRSA")
+            check.initVerify(key)
+            check.update(bytes(args.message))
+            val ret = JSObject()
+            ret.put("valid", check.verify(bytes(args.signature)))
+            invoke.resolve(ret)
+        } catch (e: Throwable) {
+            invoke.reject(e.message ?: e.toString())
         }
     }
 

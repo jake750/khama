@@ -387,7 +387,7 @@ pub async fn small_jpeg(tools: &Tools, input: &std::ffi::OsStr, seek: f64, width
         &quality.to_string(),
         "-",
     ]);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output())
+    let out = tokio::time::timeout(std::time::Duration::from_secs(20), crate::sandbox::output(&mut cmd))
         .await
         .ok()?
         .ok()?;
@@ -449,6 +449,7 @@ pub(super) async fn detect_hw(tools: &Tools, root: &Path) -> Vec<String> {
         }
     }
     let _ = std::fs::create_dir_all(&dir);
+    crate::sandbox::open_dir(&dir);
     // كل صانع وحده في مهمة (SPD): NVIDIA وIntel وAMD لا يتقاسمون شيئًا، فلا ينتظر أحدهم مهلة الآخر.
     // ومشفّرا الصانع نفسه واحدًا بعد الآخر: بعض الكروت تحدّ الجلسات المفتوحة معًا
     let vendor = |e: &str| e.rsplit('_').next().unwrap_or_default().to_string();
@@ -485,27 +486,26 @@ pub(super) async fn detect_hw(tools: &Tools, root: &Path) -> Vec<String> {
 async fn encoder_works(tools: &Tools, enc: &str, dir: &Path) -> bool {
     let fmt = if enc.ends_with("_qsv") { "nv12" } else { "yuv420p" };
     let out = dir.join(format!("{enc}.mp4"));
-    let ok = tools::command(&tools.ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=s=320x240:r=30:d=0.5",
-            "-pix_fmt",
-            fmt,
-            "-c:v",
-            enc,
-            "-b:v",
-            "1M",
-        ])
-        .arg(&out)
-        .output();
-    if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(20), ok).await
+    let mut cmd = tools::command(&tools.ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=320x240:r=30:d=0.5",
+        "-pix_fmt",
+        fmt,
+        "-c:v",
+        enc,
+        "-b:v",
+        "1M",
+    ])
+    .arg(&out);
+    if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(20), crate::sandbox::output(&mut cmd)).await
         && o.status.success()
         && video_packets(tools, &out).await > 0
     {

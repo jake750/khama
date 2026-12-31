@@ -8,11 +8,14 @@ mod download;
 mod errors;
 mod guard;
 mod history;
+#[cfg(desktop)]
+mod integrity;
 #[cfg(mobile)]
 mod mobile;
 mod persist;
 mod playlist;
 mod privacy;
+mod sandbox;
 pub mod scenes;
 pub mod separate;
 /// لأداة khama-bench: تحليل المواضيع بالكود نفسه على ملفات تجربة
@@ -38,6 +41,7 @@ mod standby;
 mod timeline;
 mod tools;
 mod vault;
+mod ytdlp_update;
 
 use std::sync::Mutex;
 

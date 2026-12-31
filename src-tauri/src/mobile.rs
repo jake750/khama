@@ -71,18 +71,93 @@ pub fn paths(app: &AppHandle) -> Result<Paths, AppError> {
     Ok(p)
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct UpdateOut {
     pub updated: bool,
     pub version: Option<String>,
 }
 
 pub fn update_ytdlp(app: &AppHandle) -> Result<UpdateOut, AppError> {
-    paths(app)?;
-    bridge(app)?
-        .0
-        .run_mobile_plugin("updateYtdlp", ())
-        .map_err(|e| AppError::with_detail("updateFailed", e.to_string()))
+    use crate::ytdlp_update as up;
+    let p = paths(app)?;
+    let run = |file: &str| {
+        let out = std::process::Command::new(&p.python).args([file, "--version"]).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).lines().next()?.trim().to_string())
+    };
+    let before = run(&p.ytdlp).unwrap_or_default();
+    let api = fetch_text(app, "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest").map_err(as_update)?;
+    let version = serde_json::from_str::<serde_json::Value>(&api)
+        .ok()
+        .and_then(|j| Some(j["tag_name"].as_str()?.to_string()))
+        .filter(|v| up::is_version(v))
+        .ok_or_else(|| up::failed("unexpected answer from GitHub"))?;
+    if !up::is_newer(&version, &before) {
+        return Ok(UpdateOut {
+            updated: false,
+            version: Some(before),
+        });
+    }
+    // مثل الكمبيوتر (ytdlp_update.rs): التوقيع أولًا، ثم البصمة، ثم التشغيل
+    let base = format!("{}/download/{version}", up::RELEASES);
+    let fresh = Path::new(&p.ytdlp).with_file_name("yt-dlp-update");
+    let result = (|| {
+        let sums = fetch_text(app, &format!("{base}/SHA2-256SUMS")).map_err(as_update)?;
+        fetch_file(app, &format!("{base}/SHA2-256SUMS.sig"), &fresh).map_err(as_update)?;
+        let (message, value) = up::signed_parts(sums.as_bytes(), &std::fs::read(&fresh)?)
+            .ok_or_else(|| up::unverified("the signature is not from the yt-dlp team"))?;
+        verify_rsa(app, &message, &value)?;
+        let want = up::hash_of(&sums, "yt-dlp").ok_or_else(|| up::unverified("no checksum for this system"))?;
+        fetch_file(app, &format!("{base}/yt-dlp"), &fresh).map_err(as_update)?;
+        if crate::separate::sha256_file(&fresh)? != want {
+            return Err(up::unverified("the file does not match its signed checksum"));
+        }
+        let runs = run(&fresh.to_string_lossy()).unwrap_or_default();
+        if runs != version {
+            return Err(up::unverified(&format!("it reports version {runs:?}, not {version}")));
+        }
+        std::fs::rename(&fresh, &p.ytdlp)?;
+        // تقرأه ToolsPlugin.kt كي لا تضع النسخة المضمّنة مكان أحدث منها
+        std::fs::write(Path::new(&p.ytdlp).with_file_name("khama-bundled.txt"), &version)?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&fresh);
+    result.map(|()| UpdateOut {
+        updated: true,
+        version: Some(version),
+    })
+}
+
+fn as_update(e: AppError) -> AppError {
+    crate::ytdlp_update::failed(e.detail.unwrap_or_default())
+}
+
+#[derive(Serialize)]
+struct VerifyArgs {
+    message: String,
+    signature: String,
+    modulus: String,
+    exponent: String,
+}
+
+/// RSA/SHA-512 بمكتبة النظام على أندرويد (java.security)
+fn verify_rsa(app: &AppHandle, message: &[u8], signature: &[u8]) -> Result<(), AppError> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+    let ok = bridge(app)?.0.run_mobile_plugin::<serde_json::Value>(
+        "verifySignature",
+        VerifyArgs {
+            message: B64.encode(message),
+            signature: B64.encode(signature),
+            modulus: B64.encode(crate::ytdlp_update::key_n()),
+            exponent: B64.encode(crate::ytdlp_update::KEY_E),
+        },
+    );
+    match ok {
+        Ok(v) if v["valid"] == true => Ok(()),
+        Ok(_) => Err(crate::ytdlp_update::unverified(
+            "the checksum list is not signed by the yt-dlp team",
+        )),
+        Err(e) => Err(crate::ytdlp_update::unverified(&e.to_string())),
+    }
 }
 
 #[derive(Serialize)]

@@ -72,7 +72,7 @@ mod job {
 
 /// يشغّل الأمر ويضمّه إلى مجموعة يمكن قتلها كاملة (انظر kill_tree)
 pub(crate) fn spawn_tree(cmd: &mut Command) -> std::io::Result<TreeChild> {
-    let child = cmd.spawn()?;
+    let child = crate::sandbox::spawn(cmd)?;
     #[cfg(windows)]
     job::attach(&child);
     let pid = child.id();

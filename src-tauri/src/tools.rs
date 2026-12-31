@@ -92,18 +92,25 @@ fn forget_resolved() {
 #[cfg(desktop)]
 pub fn resolve(app: &AppHandle) -> Result<Tools, AppError> {
     use crate::errors::LockExt;
-    if let Some(t) = RESOLVED.lock_ok().as_ref().filter(|t| t.ytdlp.exists()) {
+    // القفل حتى النهاية: أول نداء يحسب بصمات الأدوات (integrity.rs)، ومن يأتي معه ينتظره بدل أن يعيد الحساب
+    let mut resolved = RESOLVED.lock_ok();
+    if let Some(t) = resolved.as_ref().filter(|t| t.ytdlp.exists()) {
         return Ok(t.clone());
     }
     let tools = resolve_uncached(app)?;
-    *RESOLVED.lock_ok() = Some(tools.clone());
+    *resolved = Some(tools.clone());
     Ok(tools)
 }
 
 #[cfg(desktop)]
 fn resolve_uncached(app: &AppHandle) -> Result<Tools, AppError> {
     let managed = managed_ytdlp(app)?;
-    let ytdlp = if managed.exists() { managed } else { bundled_ytdlp()? };
+    // نسخة تغيّرت بعد أن كتبنا بصمتها لا تُشغَّل: المضمّنة مكانها، وتُستبدل عند الإقلاع القادم
+    let ytdlp = if managed.exists() && crate::integrity::is_recorded(&managed) {
+        managed
+    } else {
+        bundled_ytdlp()?
+    };
     let deno = exe_dir()?.join(format!("khama-deno{EXE}"));
     let ffmpeg_dir = app
         .path()
@@ -128,6 +135,9 @@ fn resolve_uncached(app: &AppHandle) -> Result<Tools, AppError> {
             return Err(missing(name, p));
         }
     }
+    let mut files = crate::integrity::bundled_in(&tools.ffmpeg_dir);
+    files.extend([deno, tools.ytdlp.clone()]);
+    crate::integrity::check_bundled(&files)?;
     Ok(tools)
 }
 
@@ -208,12 +218,7 @@ pub async fn run_ytdlp(tools: &Tools, args: &[&str]) -> Result<(bool, String, St
 
 /// يشغّل أداة وينتظر مخرجاتها كاملة
 pub async fn run_capture(program: &Path, args: &[&str]) -> Result<(bool, String, String), AppError> {
-    let out = command(program)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .await?;
+    let out = crate::sandbox::output(command(program).args(args)).await?;
     Ok((
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -285,10 +290,16 @@ pub async fn ensure_managed_ytdlp(app: &AppHandle) -> Result<(), AppError> {
     // كل إقلاع كان يشغّل النسختين ليعرف إصدارهما (3 إلى 5 ثوانٍ من المعالج مع فتح التطبيق)
     let stamp_file = managed.with_file_name("bundled.txt");
     let stamp = file_stamp(&bundled);
-    if managed.exists() && stamp.is_some() && std::fs::read_to_string(&stamp_file).ok() == stamp {
+    let check = managed.clone();
+    let intact = managed.exists()
+        && tauri::async_runtime::spawn_blocking(move || crate::integrity::is_recorded(&check))
+            .await
+            .unwrap_or(false);
+    if intact && stamp.is_some() && std::fs::read_to_string(&stamp_file).ok() == stamp {
         return Ok(());
     }
-    let copy = if !managed.exists() {
+    // بلا سجل صحيح لا نشغّل الملف ولو لنعرف إصداره
+    let copy = if !intact {
         true
     } else {
         // إصدارات yt-dlp بصيغة YYYY.MM.DD، فالمقارنة النصية تكفي
@@ -299,13 +310,16 @@ pub async fn ensure_managed_ytdlp(app: &AppHandle) -> Result<(), AppError> {
     if copy {
         // نسخ إلى ملف جانبي ثم إعادة تسمية: معاينة تبدأ أثناء النسخ لا تشغّل ملفًا نصف مكتوب
         let _free = crate::standby::pause().await;
+        crate::integrity::check_bundled(std::slice::from_ref(&bundled))?;
         let fresh = managed.with_extension("new");
         tokio::fs::copy(&bundled, &fresh).await?;
+        let copied = crate::separate::sha256_async(&fresh).await?;
         if let Err(e) = tokio::fs::rename(&fresh, &managed).await {
             // Windows: yt-dlp يعمل الآن فالملف مقفل. نحاول في التشغيل القادم
             let _ = tokio::fs::remove_file(&fresh).await;
             return Err(e.into());
         }
+        crate::integrity::record(&managed, &copied)?;
         forget_resolved();
         #[cfg(unix)]
         {
@@ -419,10 +433,6 @@ pub async fn ensure_managed_ytdlp_locked(app: &AppHandle) -> Result<(), AppError
     ensure_managed_ytdlp(app).await
 }
 
-/// وسائط التحديث الذاتي: بلا ملفات إعدادات yt-dlp، فالمصدر قناة النسخة نفسها على GitHub دائمًا
-#[cfg_attr(mobile, allow(dead_code))]
-const UPDATE_ARGS: [&str; 2] = ["--ignore-config", "-U"];
-
 /// تحديث yt-dlp: يتصل بـ GitHub فقط عندما يضغط المستخدم الزر
 #[cfg(desktop)]
 #[tauri::command]
@@ -443,43 +453,42 @@ async fn replace_ytdlp(app: &AppHandle) -> Result<UpdateResult, AppError> {
     }
     // النسخة المنتظرة تُقفل الملف على Windows، فتُغلق ولا تُجهَّز غيرها حتى ينتهي التحديث
     let _free = crate::standby::pause().await;
-    let before = first_line(&path, "--version").await;
-    // نسخة احتياطية قبل التحديث (T-99): إن فشل التحديث أو لم تعمل النسخة الجديدة نعيد القديمة
-    let backup = path.with_extension("bak");
-    tokio::fs::copy(&path, &backup).await?;
-    let restore = || async {
-        let _ = tokio::fs::copy(&backup, &path).await;
-        let _ = tokio::fs::remove_file(&backup).await;
+    let before = first_line(&path, "--version").await.unwrap_or_default();
+    // لا ‎`yt-dlp -U`‎: هو يثق ببصمة منشورة مع الملف نفسه. هنا التوقيع أولًا، ثم البصمة، ثم التشغيل (ytdlp_update.rs)
+    let Some(new) = crate::ytdlp_update::download(&before).await? else {
+        return Ok(UpdateResult {
+            updated: false,
+            version: Some(before),
+        });
     };
-    // --ignore-config كبقية الاستدعاءات (SEC-2): ملف إعدادات yt-dlp على الجهاز (‎%APPDATA%\yt-dlp\config.txt‎،
-    // أو yt-dlp.conf بجانب الملف) فيه ‎--update-to owner/repo‎ كان يجعل «تحديث» ينزّل الملف التنفيذي من مستودع آخر
-    let (ok, out, err) = match run_capture(&path, &UPDATE_ARGS).await {
-        Ok(r) => r,
-        Err(e) => {
-            restore().await;
-            return Err(e);
+    let fresh = path.with_file_name(format!("yt-dlp-new{EXE}"));
+    let swap = async {
+        tokio::fs::write(&fresh, &new.bytes).await?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o755))?;
         }
+        // إصدار قديم موقّع قُدّم باسم الأحدث، أو نسخة لا تعمل على هذا الجهاز: تبقى الحالية كما هي
+        let runs = first_line(&fresh, "--version").await.unwrap_or_default();
+        if runs != new.version {
+            return Err(crate::ytdlp_update::unverified(&format!(
+                "it reports version {runs:?}, not {}",
+                new.version
+            )));
+        }
+        tokio::fs::rename(&fresh, &path).await?;
+        crate::integrity::record(&path, &new.sha256)
     };
-    if !ok {
-        restore().await;
-        let raw = format!("{out}\n{err}");
-        return Err(AppError::with_detail("updateFailed", crate::errors::tail(&raw, 12)));
+    if let Err(e) = swap.await {
+        let _ = tokio::fs::remove_file(&fresh).await;
+        return Err(e);
     }
-    let after = first_line(&path, "--version").await;
-    if after.as_deref().is_none_or(str::is_empty) {
-        restore().await;
-        return Err(AppError::with_detail(
-            "updateFailed",
-            "yt-dlp did not run after the update; the previous version was restored",
-        ));
-    }
-    let _ = tokio::fs::remove_file(&backup).await;
-    if before != after {
-        new_ytdlp();
-    }
+    forget_resolved();
+    new_ytdlp();
     Ok(UpdateResult {
-        updated: before != after,
-        version: after,
+        updated: true,
+        version: Some(new.version),
     })
 }
 
@@ -578,12 +587,6 @@ pub async fn can_impersonate(tools: &Tools) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn self_update_ignores_config_files() {
-        assert_eq!(UPDATE_ARGS, ["--ignore-config", "-U"]);
-        assert!(!UPDATE_ARGS.iter().any(|a| a.starts_with("--update-to")));
-    }
 
     #[test]
     fn ytdlp_always_ignores_user_config_and_gets_our_tools() {

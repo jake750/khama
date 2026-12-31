@@ -368,6 +368,7 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
         cleanup();
         return Err(AppError::with_detail("moveFailed", e.to_string()));
     }
+    crate::sandbox::close(&dest);
     if let Some(srt) = srt.keep() {
         // الاسم محجوز بجانبه (unique_path_beside لا يعطي اسمًا بجانبه .srt)
         let to = dest.with_extension("srt");
@@ -378,6 +379,7 @@ pub(super) async fn run_convert(app: &AppHandle, id: u64, req: ConvertRequest, c
             }
             // الهاتف: الترجمة تُنقل إلى مجلد الحفظ العام مع المقطع (كانت تُكتب بجانب مساره داخل التطبيق)
             Ok(()) => {
+                crate::sandbox::close(&to);
                 if let Err(e) = deliver(app, to).await {
                     log::error!("convert {id}: srt: {e:?}");
                 }
@@ -509,6 +511,7 @@ impl PartDir {
                 Err(e) => return Err(AppError::with_detail("outputDirCreate", e.to_string())),
             }
         }
+        crate::sandbox::open_dir(&p);
         // بقايا تحويل انقطع (إغلاق، انهيار، انقطاع كهرباء) قد تكون غيغابايتات في مجلد مخفي.
         // لا تحويل يبقى يومًا بلا كتابة (مؤقّت التعليق T-93)، فما هو أقدم من ذلك يُحذف
         if let Ok(rd) = std::fs::read_dir(&p) {
@@ -988,6 +991,7 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
         let _ = std::fs::remove_file(&music_temp);
         AppError::with_detail("moveFailed", e.to_string())
     })?;
+    crate::sandbox::close(&dest);
     if two_files {
         let music = unique_path(&dir, &format!("{stem} [music only].{ext}"));
         // ملف الصوت سُلِّم فعلًا: فشل نقل ملف الموسيقى لا يجعل المهمة «فشلت» (إعادتها كانت تصنع نسخًا «(1)»)
@@ -996,8 +1000,11 @@ async fn run_stems(c: &Ctx<'_>, p: &Preset, info: &MediaInfo, o: &ConvertOptions
             log::warn!("convert {}: music file: {e}", c.id);
             let _ = std::fs::remove_file(&music);
             let _ = std::fs::remove_file(&music_temp);
-        } else if let Err(e) = deliver(c.app, music).await {
-            log::warn!("convert {}: music file: {e:?}", c.id);
+        } else {
+            crate::sandbox::close(&music);
+            if let Err(e) = deliver(c.app, music).await {
+                log::warn!("convert {}: music file: {e:?}", c.id);
+            }
         }
     }
     Ok(Some((deliver(c.app, dest).await?, None)))

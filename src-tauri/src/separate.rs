@@ -826,7 +826,7 @@ fn wav_writer(ffmpeg: &Path, out: &Path) -> std::io::Result<std::process::Child>
     enc.arg(out);
     enc.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
     no_window(&mut enc);
-    enc.spawn()
+    crate::sandbox::spawn_std(&mut enc)
 }
 
 /// Separates the voice (and/or the music) in one pass of the model. Each output is optional.
@@ -886,7 +886,7 @@ pub fn separate_stems(
     dec.args(&args);
     dec.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     no_window(&mut dec);
-    let mut dec = dec.spawn()?;
+    let mut dec = crate::sandbox::spawn_std(&mut dec)?;
     // stderr يُقرأ من أوله في خيط: ملف تالف يجعل ffmpeg يكتب خطأً لكل حزمة، فإن امتلأ الأنبوب
     // توقّف ffmpeg عن الكتابة في stdout ونحن ننتظره، فيعلق الفصل وطابور التحويل كله
     let dec_err = drain_stderr(&mut dec);

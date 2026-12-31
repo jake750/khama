@@ -77,6 +77,7 @@ Failed job cards show the same fix button (cookies, update yt-dlp) as the main e
 | `outputDirCreate` | Couldn't create the save folder. Choose another one in Settings. | — |
 | `invalidUrl` | Paste a valid link starting with http:// or https:// | — |
 | `toolMissing` | The {param} tool is missing. Reinstall Khama to bring it back. | — |
+| `toolChanged` | {param} isn't the file Khama was installed with, so Khama didn't run it. Scan the computer for viruses, then reinstall Khama. | — |
 | `probeFileFailed` | Couldn't inspect the file after downloading. The file is saved; try opening it, or download it again. | — |
 | `convertFailed` | The download finished but converting it for editing failed. Try again with Edit-ready off to keep the original file, then convert it in the Convert tab. | — |
 | `moveFailed` | Couldn't move the file to the save folder. Check write permission and free space. | — |
@@ -91,6 +92,7 @@ Failed job cards show the same fix button (cookies, update yt-dlp) as the main e
 | `spotifyFailed` | Couldn't read this Spotify link. Make sure the playlist is public and try again. | — |
 | `openFolder` | Couldn't open the folder. | — |
 | `updateFailed` | Couldn't update yt-dlp. Check your internet connection and try again. | — |
+| `updateUnverified` | Khama couldn't confirm that this yt-dlp update comes from its developers, so it wasn't installed. The current version still works. Try again tomorrow. | — |
 | `toolsSetup` | Couldn't prepare the download tools on this phone. Restart the app and try again. | — |
 | `saveFailed` | The download finished but couldn't be saved to Download/Khama. Check free storage and try again. | — |
 | `cookiesInvalid` | That isn't a valid cookies file. Khama needs the Netscape cookies.txt format (e.g. from “Get cookies.txt LOCALLY”). | — |

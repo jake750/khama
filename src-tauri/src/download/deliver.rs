@@ -59,5 +59,6 @@ pub(super) async fn move_into(src: &Path, dir: &Path) -> Result<PathBuf, AppErro
         }
         let _ = tokio::fs::remove_file(src).await;
     }
+    crate::sandbox::close(&dest);
     Ok(dest)
 }

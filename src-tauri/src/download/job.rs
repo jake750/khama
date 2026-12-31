@@ -3,11 +3,18 @@ use super::*;
 // ======================= العملية الكاملة =======================
 
 pub(crate) fn jobs_root(app: &AppHandle) -> Result<PathBuf, AppError> {
-    Ok(app
+    let dir = app
         .path()
         .app_cache_dir()
         .map_err(|e| AppError::with_detail("cacheDir", e.to_string()))?
-        .join("jobs"))
+        .join("jobs");
+    // هنا يكتب FFmpeg المعزول (sandbox.rs). مرة لكل تشغيل، ومرة أخرى إن حُذف المجلد («امحُ كل بياناتي»)
+    static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !OPENED.swap(true, Ordering::SeqCst) || !dir.is_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        crate::sandbox::open_dir(&dir);
+    }
+    Ok(dir)
 }
 
 /// كم يبقى تنزيل منقطع قابلًا للاستكمال

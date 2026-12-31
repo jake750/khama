@@ -268,7 +268,7 @@ fn levels_with_stall(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let mut child = cmd.spawn()?;
+    let mut child = crate::sandbox::spawn_std(&mut cmd)?;
     let mut out = child.stdout.take().expect("piped");
     let err = child.stderr.take().expect("piped");
     let child = Mutex::new(child);

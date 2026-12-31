@@ -1220,6 +1220,8 @@ const en = {
     outputDirCreate: "Couldn't create the save folder. Choose another one in Settings.",
     invalidUrl: "Paste a valid link starting with http:// or https://",
     toolMissing: "The {param} tool is missing. Reinstall Khama to bring it back.",
+    toolChanged:
+      "{param} isn't the file Khama was installed with, so Khama didn't run it. Scan the computer for viruses, then reinstall Khama.",
     probeFileFailed: "Couldn't inspect the file after downloading. The file is saved; try opening it, or download it again.",
     convertFailed:
       "The download finished but converting it for editing failed. Try again with Edit-ready off to keep the original file, then convert it in the Convert tab.",
@@ -1238,6 +1240,8 @@ const en = {
     fileGone: "The file is no longer there: it was moved or deleted.",
     fileGoneFolderOpened: "The file is no longer in its folder (moved or deleted). Opened the folder it was in.",
     updateFailed: "Couldn't update yt-dlp. Check your internet connection and try again.",
+    updateUnverified:
+      "Khama couldn't confirm that this yt-dlp update comes from its developers, so it wasn't installed. The current version still works. Try again tomorrow.",
     toolsSetup: "Couldn't prepare the download tools on this phone. Restart the app and try again.",
     saveFailed: "The download finished but couldn't be saved to the save folder. Check free storage and try again.",
     cookiesInvalid: "That isn't a valid cookies file. Khama needs the Netscape cookies.txt format (e.g. from “Get cookies.txt LOCALLY”).",
@@ -2434,6 +2438,7 @@ const ar: Dict = {
     outputDirCreate: "تعذّر إنشاء مجلد الحفظ. اختر مجلدًا آخر من الإعدادات.",
     invalidUrl: "الصق رابطًا صحيحًا يبدأ بـ http://‎ أو https://‎",
     toolMissing: "الأداة {param} غير موجودة. أعد تثبيت خامة لتعود.",
+    toolChanged: "تغيّر ملف {param} بعد تثبيت خامة، فلم تشغّله. افحص الكمبيوتر من الفيروسات ثم أعد تثبيت خامة.",
     probeFileFailed: "تعذّر فحص الملف بعد التنزيل. الملف محفوظ؛ جرّب فتحه، أو نزّله من جديد.",
     convertFailed:
       "اكتمل التنزيل لكن فشل تحويل الملف لصيغة المونتاج. أعد المحاولة مع إطفاء «جاهز للمونتاج» لتبقى النسخة الأصلية، ثم حوّلها من تبويب التحويل.",
@@ -2451,6 +2456,7 @@ const ar: Dict = {
     fileGone: "الملف لم يعد موجودًا: نُقل أو حُذف.",
     fileGoneFolderOpened: "الملف لم يعد في مجلده (نُقل أو حُذف). فتحت خامة المجلد الذي كان فيه.",
     updateFailed: "تعذّر تحديث yt-dlp. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.",
+    updateUnverified: "لم تتأكد خامة أن تحديث yt-dlp من مطوّريه، فلم تثبّته. النسخة الحالية تعمل كما هي. أعد المحاولة غدًا.",
     toolsSetup: "تعذّر تجهيز أدوات التنزيل على هذا الهاتف. أعد تشغيل التطبيق ثم أعد المحاولة.",
     saveFailed: "اكتمل التنزيل لكن تعذّر حفظه في مجلد الحفظ. تحقق من المساحة الفارغة ثم أعد المحاولة.",
     cookiesInvalid: "هذا ليس ملف كوكيز صالحًا. تحتاج خامة صيغة Netscape (cookies.txt) كما تصدّرها إضافة «Get cookies.txt LOCALLY».",
